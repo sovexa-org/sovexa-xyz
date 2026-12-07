@@ -69,24 +69,45 @@ function sampleMarkFrames(): string[][] {
 
 /** Lazily sampled Ardor mark animation frames.
  * Sampling needs a DOM canvas, so it is deferred until first paint.
+ *
+ * The cache is `$state.raw`: it is assigned exactly once, then read-only. A
+ * deep proxy would cost per-glyph tracking across thousands of strings for a
+ * value that never mutates after sampling. `ready` and `length` are plain
+ * getters over that raw value, so a consumer sees the sampled result without
+ * paying for deep reactivity.
  */
 export class ArdorMarkFrames {
-  private frames: string[][] | null = null;
+  private frames = $state.raw<string[][] | null>(null);
 
   /** Returns the glyph frame for a given animation step.
    * @param index number frame index
    * @returns string[] glyphs for that frame
    */
   frame(index: number): string[] {
-    this.frames ??= sampleMarkFrames();
-    return this.frames[Math.max(0, Math.min(this.frames.length - 1, index))] ?? [];
+    const sampled = this.ensureSampled();
+    return sampled[Math.max(0, Math.min(sampled.length - 1, index))] ?? [];
   }
 
   /** Number of sampled animation frames.
    * @returns number frame count
    */
   get length(): number {
-    this.frames ??= sampleMarkFrames();
-    return this.frames.length;
+    return this.ensureSampled().length;
+  }
+
+  /** Reports whether sampling has already run.
+   * @returns boolean whether the frame cache is populated
+   */
+  get ready(): boolean {
+    return this.frames !== null;
+  }
+
+  /** Samples once and caches; safe to call repeatedly.
+   * @returns string[][] the sampled frame cache
+   */
+  private ensureSampled(): string[][] {
+    if (!this.frames) this.frames = sampleMarkFrames();
+    return this.frames;
   }
 }
+

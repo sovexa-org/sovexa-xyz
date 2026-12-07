@@ -1,5 +1,5 @@
-import { ArdorMarkFrames } from "./ardor-mark";
-import { AmbientAudio } from "./audio";
+import { ArdorMarkFrames } from "./ardor-mark.svelte";
+import { AmbientAudio } from "./audio.svelte";
 import {
   categories,
   freePlan,
@@ -446,8 +446,8 @@ export class TerminalRuntime {
    */
   toggleSound = async (): Promise<void> => {
     try {
-      this.state.sound = await this.audio.toggle();
-      this.setStatus(this.state.sound ? "Ambient audio on." : "Ambient audio off.");
+      const on = await this.audio.toggle();
+      this.setStatus(on ? "Ambient audio on." : "Ambient audio off.");
     } catch {
       this.setStatus("Audio is unavailable in this browser.");
     }
@@ -906,6 +906,7 @@ export class TerminalRuntime {
         if (typed) this.runCommand(typed);
         else this.focusCommand();
       },
+      audio: this.audio,
     };
   }
 

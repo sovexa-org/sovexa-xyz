@@ -16,7 +16,7 @@ import {
   type Phosphor,
   type Story,
 } from "./content";
-import { ArdorMarkFrames } from "./ardor-mark";
+import { ArdorMarkFrames } from "./ardor-mark.svelte";
 import type { GlyphMatrix } from "./glyph-matrix.svelte";
 import type { Region } from "./regions";
 import { RickrollPlayer } from "./rickroll.svelte";
@@ -38,7 +38,6 @@ export class TerminalState {
   colorPreview = $state<PaletteId | null>(null);
   palette = $state<Phosphor>(phosphors[2]);
   auto = $state(true);
-  sound = $state(false);
   mosaic = $state(false);
   crt = $state(true);
   gain = $state(1);
@@ -135,6 +134,9 @@ export interface PaintDeps {
   focusRegion: (id: string) => void;
   hoverRegion: (id: string | null) => void;
   submitCommand: () => void;
+  /** Reactive audio handle; the painter reads `active` as the single source of
+   * truth for whether the drone is audible. */
+  audio: { readonly active: boolean };
 }
 
 /** Wraps text on word boundaries, preserving explicit blank lines.
@@ -534,7 +536,7 @@ function paintFooter(deps: PaintDeps, out: Region[]): void {
     );
     consumed += logLines[index].length;
   }
-  if (mobile) grid.text(3, 53, `ARDOR.CLOUD / ${state.sound ? "AUDIO ON" : "? FOR HELP"}`, 2);
+  if (mobile) grid.text(3, 53, `ARDOR.CLOUD / ${deps.audio.active ? "AUDIO ON" : "? FOR HELP"}`, 2);
 }
 
 /** Paints the running visual field sweep indicator over the 3D viewport.
@@ -816,7 +818,7 @@ function paintConfig(deps: PaintDeps, out: Region[], x: number, y: number, w: nu
   out.push(plain(deps, "config-orbit", left, y + 20, width, `Y ROTATION: ${state.auto ? "ON" : "OFF"} \u21B5`, deps.toggleAuto));
   out.push(plain(deps, "config-crt", left, y + 22, width, `SCANLINES: ${state.crt ? "ON" : "OFF"} \u21B5`, deps.toggleCrt));
   out.push(
-    plain(deps, "config-sound", left, y + 24, width, `AMBIENT AUDIO: ${state.sound ? "ON" : "OFF"} \u21B5`, deps.toggleSound),
+    plain(deps, "config-sound", left, y + 24, width, `AMBIENT AUDIO: ${deps.audio.active ? "ON" : "OFF"} \u21B5`, deps.toggleSound),
   );
   out.push(plain(deps, "config-reset", left, y + h - 5, width, "RESTORE DISPLAY DEFAULTS \u21BA", deps.resetConfig));
   out.push(plain(deps, "config-return", left, y + h - 3, width, "RETURN TO TERMINAL \u21B5", deps.close));

@@ -1,12 +1,20 @@
 /** Ambient terminal hum: detuned sine stack, filtered noise and a slow LFO.
  * Mirrors the reference's four-oscillator drone plus tape-style noise bed.
+ *
+ * Reactive (`$state`): `active`. It is the audible on/off state a transport
+ * control or a probe may want to observe directly.
+ *
+ * Plain: the `AudioContext` and every Web Audio node. Those are live host
+ * handles with internal engine state; deep-proxying them would both cost real
+ * work on every node property access and risk breaking the audio graph's
+ * identity checks. They are owned privately and only ever called through.
  */
 export class AmbientAudio {
+  active = $state(false);
   private context: AudioContext | null = null;
   private master: GainNode | null = null;
   private noiseFilter: BiquadFilterNode | null = null;
   private readonly nodes: AudioScheduledSourceNode[] = [];
-  active = false;
 
   /** Starts or stops the drone, creating the graph on first use.
    * @returns boolean whether the drone is now audible
