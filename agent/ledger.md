@@ -1,5 +1,9 @@
 # Self-improvement ledger
 
+- 2026-12-07 — Linter-parser coverage seam (`G:/vovaport`, Oxlint on `.svelte`): a design-system linter appeared to run clean over a Svelte app. Root cause: Oxlint parses only the `<script>` block of `.svelte` files, so every markup-shaped rule (JSX elements, `class=`/`style=` attributes, Svelte `<style>` blocks) is silently inert while still exiting 0. Canonical fix: prove parser coverage before trusting a green run — plant a file containing the violation the rules target, confirm a finding, and delete it. Validation: the same class strings reported in a `.tsx` probe and zero findings in a `.svelte` probe, which is what exposed the gap rather than a config tuning issue.
+
+- 2026-12-07 — Lint-suppression honesty check (`src/style.css:18`): a `stylelint-disable-line` comment may coincide with a rule that stopped matching, hiding a real regression. Root cause: accepting a clean run as proof the suppression, not a broken rule, produced it. Canonical fix: remove the suppression, confirm the finding returns, then restore it. Validation: the `prefer-dvh` warning reappeared without the comment and disappeared with it.
+
 - 2026-12-07 — Repository cleanup seam (`G:/vovaport` generated captures): PowerShell `Remove-Item` was unavailable in the Bash shell. Root cause: assuming the command adapter's shell type. Canonical fix: use Bash `rm -f`/`rm -rf` on the known generated files. Validation: `git status --short` no longer listed `.reference/` or `target-source.html`.
 
 - 2026-12-07 — Kernel cleanup-call seam (`eval` invoking `bash`): the Scheme parser rejected a command with an extra closing parenthesis. Root cause: mismatched outer form delimiters. Canonical fix: balance the single `bash` call. Validation: the corrected Bash cleanup completed and `git status --short` returned the expected source changes.
