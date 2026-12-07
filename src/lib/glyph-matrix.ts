@@ -224,6 +224,7 @@ export class GlyphMatrix {
       }
     }
     this.dirty = changed;
+    if (changed) this.paints += 1;
     return changed;
   }
 
@@ -233,4 +234,13 @@ export class GlyphMatrix {
   get needsFlush(): boolean {
     return this.dirty;
   }
+
+  /** Monotonic paint counter, so a texture can tell the canvas changed.
+   * @returns number number of flushes that drew something
+   */
+  get paintCount(): number {
+    return this.paints;
+  }
+
+  private paints = 0;
 }

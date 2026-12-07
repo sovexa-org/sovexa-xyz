@@ -1,17 +1,38 @@
 <script lang="ts">
+  import { Canvas } from "@threlte/core";
   import { onMount } from "svelte";
-  import { phosphors } from "./lib/content";
-  import { CrtScreen } from "./lib/crt-screen";
+  import { WebGLRenderer } from "three";
+  import Scene from "./lib/Scene.svelte";
+  import { display, syncDisplay } from "./lib/display.svelte";
   import { regionStep, regionToward } from "./lib/regions";
   import { TerminalRuntime } from "./lib/runtime";
 
   let host: HTMLDivElement;
-  let screenHost: HTMLDivElement;
   let statusNode: HTMLDivElement;
   let copyNode: HTMLDivElement;
   let controlsNode: HTMLDivElement;
   let commandInput = $state<HTMLInputElement | null>(null);
   let runtime = $state<TerminalRuntime | null>(null);
+  let grid = $state.raw<TerminalRuntime["grid"] | null>(null);
+  let gridVersion = $state(0);
+  let hostSize = $state({ width: 300, height: 150 });
+
+  const CELL_WIDTH = 12;
+  const CELL_HEIGHT = 18;
+
+  /** Creates the single WebGL renderer that every pass shares.
+   * @param canvas HTMLCanvasElement supplied by Threlte
+   * @returns WebGLRenderer configured for multi-pass compositing
+   */
+  function createRenderer(canvas: HTMLCanvasElement): WebGLRenderer {
+    return new WebGLRenderer({
+      canvas,
+      antialias: false,
+      alpha: false,
+      preserveDrawingBuffer: true,
+      powerPreference: "high-performance",
+    });
+  }
 
   /** Routes keyboard input into terminal commands, dialog navigation and focus moves.
    * @param event KeyboardEvent browser key event
@@ -47,7 +68,7 @@
         input.blur();
         state.commandFocused = false;
         state.focus = null;
-        host.focus();
+        host.querySelector("canvas")?.focus();
         return;
       }
       return;
@@ -74,15 +95,11 @@
       return;
     }
     if (event.shiftKey && event.key.startsWith("Arrow")) {
-      const world = instance.screen?.world;
-      if (world) {
-        let next = world.rotation;
-        if (event.key === "ArrowLeft") next += 0.16;
-        if (event.key === "ArrowRight") next -= 0.16;
-        if (event.key === "ArrowUp") next = Math.max(-0.9, next - 0.08);
-        if (event.key === "ArrowDown") next = Math.min(0.9, next + 0.08);
-        world.setRotation(next);
-      }
+      const step = 0.16;
+      if (event.key === "ArrowLeft") display.rotation += step;
+      if (event.key === "ArrowRight") display.rotation -= step;
+      if (event.key === "ArrowUp") display.rotation = Math.max(-0.9, display.rotation - 0.08);
+      if (event.key === "ArrowDown") display.rotation = Math.min(0.9, display.rotation + 0.08);
       event.preventDefault();
       return;
     }
@@ -126,37 +143,67 @@
       t: () => instance.toggleMosaic(),
       b: () => instance.replayIntro(),
       s: () => instance.startScan(),
-      r: () => instance.screen?.resetView(),
-      "+": () => instance.screen?.zoom(-1),
-      "-": () => instance.screen?.zoom(1),
+      r: () => {
+        display.rotation = 0;
+        display.curvature = 0.11;
+      },
+      "+": () => {
+        display.curvature = Math.max(0.02, display.curvature - 0.02);
+      },
+      "-": () => {
+        display.curvature = Math.min(0.24, display.curvature + 0.02);
+      },
       "/": () => commandInput?.focus(),
     };
     if (state.dialog && !["config", "rickroll", "colors"].includes(state.dialog)) return;
     hotkeys[key]?.();
   }
 
-  /** Resizes the CRT grid and world target after a viewport change.
+  /** Resizes the terminal grid and fits the CRT canvas to the viewport.
+   * Mirrors the reference: scale so the whole grid fits, capped at 1.72x.
    * @returns void
    */
   function resize(): void {
     runtime?.resize();
+    if (!runtime) return;
+    const cols = runtime.grid.cols;
+    const rows = runtime.grid.rows;
+    const margin = innerWidth < 650 ? 8 : 30;
+    const scale = Math.min(
+      (innerWidth - margin) / (cols * CELL_WIDTH),
+      (innerHeight - margin) / (rows * CELL_HEIGHT),
+      1.72,
+    );
+    hostSize = {
+      width: Math.floor(cols * CELL_WIDTH * scale),
+      height: Math.floor(rows * CELL_HEIGHT * scale),
+    };
+    if (runtime.grid !== grid) {
+      grid = runtime.grid;
+    }
+    gridVersion = runtime.gridGeneration();
+    display.cols = cols;
+    display.rows = rows;
+    display.worldRect = { ...runtime.worldRect };
   }
 
   onMount(() => {
     const reduced = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
-    const mobile = innerWidth < 700;
     const instance = new TerminalRuntime({ reduced });
-    const screen = new CrtScreen({
-      cols: mobile ? 40 : 84,
-      rows: mobile ? 56 : 46,
-      worldRect: mobile ? { x: 2, y: 14, w: 36, h: 17 } : { x: 3, y: 14, w: 54, h: 18 },
-      palette: phosphors[2],
-      reducedMotion: reduced,
-    });
-    screenHost.append(screen.canvas);
-    instance.attach(screen, { status: statusNode, copy: copyNode, controls: controlsNode });
-    instance.setCommandFocus(() => commandInput?.focus());
     runtime = instance;
+    grid = instance.grid;
+    instance.attach({ status: statusNode, copy: copyNode, controls: controlsNode });
+    instance.setCommandFocus(() => commandInput?.focus());
+    const canvas = host.querySelector("canvas");
+    if (canvas) {
+      canvas.tabIndex = 0;
+      canvas.setAttribute("role", "application");
+      canvas.setAttribute(
+        "aria-label",
+        "Ardor character terminal. Arrow keys select controls; Enter opens them.",
+      );
+      instance.bindCanvas(canvas);
+    }
     instance.start();
     resize();
     const observer = new ResizeObserver(resize);
@@ -164,13 +211,40 @@
     window.addEventListener("resize", resize);
     window.addEventListener("keydown", handleKeyDown);
     void document.fonts.load("24px Terminal");
-    void document.fonts.ready.then(() => instance.resize());
+    void document.fonts.ready.then(resize);
     return () => {
       observer.disconnect();
       window.removeEventListener("resize", resize);
       window.removeEventListener("keydown", handleKeyDown);
       instance.dispose();
     };
+  });
+
+  $effect(() => {
+    if (!runtime) return;
+    // The runtime calls this from its own frame loop, outside reactive scope,
+    // so writing display runes here cannot self-invalidate the effect.
+    const instance = runtime;
+    instance.onFrame((state) => {
+      syncDisplay({
+        mode: state.mode,
+        palette: state.palette,
+        auto: state.auto,
+        reduced: instance.reduced,
+        curvature: state.lens,
+        glow: state.glow,
+        gain: state.gain,
+        crt: state.crt,
+        boot: state.boot,
+        worldVisibility: state.worldVisibility,
+        mosaic: state.mosaic ? 1 : 0,
+        scan: state.scanning ? state.scanProgress : -1,
+        intro: state.introMark,
+        cols: instance.grid.cols,
+        rows: instance.grid.rows,
+        worldRect: { ...instance.worldRect },
+      });
+    });
   });
 </script>
 
@@ -186,8 +260,47 @@
   <div
     bind:this={host}
     class="crt-host"
+    style={`width:${hostSize.width}px;height:${hostSize.height}px`}
   >
-    <div bind:this={screenHost} class="crt-surface"></div>
+    {#if grid}
+      {#key gridVersion}
+      <Canvas {createRenderer} autoRender={false} dpr={[0.7, 1.6]}>
+        <Scene
+          {grid}
+          mode={display.mode}
+          palette={display.palette}
+          auto={display.auto}
+          reduced={display.reduced}
+          rotation={display.rotation}
+          curvature={display.curvature}
+          glow={display.glow}
+          gain={display.gain}
+          crt={display.crt}
+          boot={display.boot}
+          worldVisibility={display.worldVisibility}
+          mosaic={display.mosaic}
+          scan={display.scan}
+          intro={display.intro}
+          worldRect={display.worldRect}
+          liveGlass={() => ({
+            boot: runtime?.state.boot ?? 0,
+            gain: runtime?.state.gain ?? 1,
+            glow: runtime?.state.glow ?? 0.9,
+            crt: runtime?.state.crt ? 1 : 0,
+            curvature: runtime?.state.lens ?? 0.11,
+            time: performance.now() / 1000,
+          })}
+          live={() => ({
+            visibility: runtime?.state.worldVisibility ?? 0,
+            mosaic: runtime?.state.mosaic ? 1 : 0,
+            scan: runtime?.state.scanning ? runtime.state.scanProgress : -1,
+            intro: runtime?.state.introMark ?? null,
+          })}
+          onReady={(handle) => runtime?.setSceneHandle(handle)}
+        />
+      </Canvas>
+      {/key}
+    {/if}
   </div>
   <div bind:this={copyNode} class="accessible" role="document" aria-label="Current product content"></div>
   <div bind:this={controlsNode} class="accessible" aria-label="Terminal controls"></div>

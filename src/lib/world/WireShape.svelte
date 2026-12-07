@@ -1,0 +1,64 @@
+<script lang="ts">
+  import { T } from "@threlte/core";
+  import { BoxGeometry, EdgesGeometry, SphereGeometry, type BufferGeometry } from "three";
+
+  interface Props {
+    kind: "box" | "sphere";
+    size: [number, number, number];
+    position?: [number, number, number];
+    rotation?: [number, number, number];
+    tone?: number;
+    edge?: number;
+  }
+
+  let { kind, size, position, rotation, tone = 0.2, edge = 0.6 }: Props = $props();
+
+  /** Maps a 0-1 tone to a greyscale colour the ASCII shader reads as luminance.
+   * @param value number 0-1 tone
+   * @returns number packed RGB colour
+   */
+  function grey(value: number): number {
+    const channel = Math.round(Math.max(0, Math.min(1, value)) * 255);
+    return (channel << 16) | (channel << 8) | channel;
+  }
+
+  let geometry = $derived<BufferGeometry>(
+    kind === "box"
+      ? new BoxGeometry(size[0], size[1], size[2])
+      : new SphereGeometry(size[0], size[1], size[2]),
+  );
+  let edges = $derived(edge ? new EdgesGeometry(geometry, 28) : null);
+
+  let mesh = $state<import("three").Mesh | undefined>(undefined);
+  let lines = $state<import("three").LineSegments | undefined>(undefined);
+
+  $effect(() => {
+    if (mesh) mesh.geometry = geometry;
+    if (lines && edges) lines.geometry = edges;
+  });
+
+  $effect(() => {
+    if (!mesh) return;
+    mesh.position.set(...(position ?? [0, 0, 0]));
+    mesh.rotation.set(...(rotation ?? [0, 0, 0]));
+    if (lines) {
+      lines.position.copy(mesh.position);
+      lines.rotation.copy(mesh.rotation);
+    }
+  });
+
+  $effect(() => () => {
+    geometry.dispose();
+    edges?.dispose();
+  });
+</script>
+
+<T.Mesh bind:ref={mesh} frustumCulled={false}>
+  <T.MeshBasicMaterial color={grey(tone)} />
+</T.Mesh>
+
+{#if edges}
+  <T.LineSegments bind:ref={lines} frustumCulled={false}>
+    <T.LineBasicMaterial color={grey(edge)} />
+  </T.LineSegments>
+{/if}

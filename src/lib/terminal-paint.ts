@@ -61,6 +61,16 @@ export interface TerminalState {
   log: string;
   logAt: number;
   command: string;
+  palette: import("./content").Phosphor;
+  rotation: number;
+  pointerX: number;
+  pointerY: number;
+  boot: number;
+  worldVisibility: number;
+  gridVersion: number;
+  delta: number;
+  frame: number;
+  introMark: { x: number; y: number; opacity: number } | null;
   saved: string[];
 }
 
@@ -483,7 +493,6 @@ function paintFooter(deps: PaintDeps, out: Region[]): void {
       deps.submitCommand(),
     ),
   );
-  out.push(linkControl(deps, "send", cols - 17, commandY, 13, "SEND \u21B5", "start"));
   const logLines = wrapText(state.log, mobile ? 32 : cols - 11);
   const logReveal = reduced ? Infinity : Math.floor((state.now - state.logAt) / 12);
   let consumed = 0;

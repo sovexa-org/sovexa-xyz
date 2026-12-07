@@ -14,11 +14,12 @@ import {
   type PaletteId,
   type Story,
 } from "./content";
-import { CrtScreen } from "./crt-screen";
+import { GlyphMatrix } from "./glyph-matrix";
 import { resolveLayout } from "./layout";
 import type { Region } from "./regions";
 import { RickrollPlayer } from "./rickroll";
 import { installDebugHook } from "./debug-hooks";
+import type { SceneView } from "./scene-view";
 import { paintTerminal, wrapText, type TerminalState } from "./terminal-paint";
 
 const SAVED_KEY = "ardor-ideas-v1";
@@ -33,7 +34,10 @@ export class TerminalRuntime {
   readonly rick: RickrollPlayer;
   readonly audio = new AmbientAudio();
   regions: Region[] = [];
-  screen: CrtScreen | null = null;
+  grid: GlyphMatrix;
+  worldRect = { x: 3, y: 14, w: 54, h: 18 };
+  private view: SceneView | null = null;
+  private gridVersion = 0;
   private frame = 0;
   private lastTime = 0;
   private introStarted = performance.now();
@@ -94,8 +98,22 @@ export class TerminalRuntime {
       log: "START WITH ONE TASK. GROW INTO A WORKSPACE.",
       logAt: 0,
       command: "",
+      palette: phosphors[2],
+      rotation: 0,
+      pointerX: 0,
+      pointerY: 0,
+      boot: 0,
+      worldVisibility: 0,
+      gridVersion: 0,
+      delta: 0.016,
+      frame: 0,
+      introMark: null,
       saved: stored,
     };
+    const layout = resolveLayout(innerWidth);
+    this.grid = new GlyphMatrix(layout.cols, layout.rows);
+    this.worldRect = { ...layout.worldRect };
+    this.state.mobile = layout.mobile;
     this.state.ready = this.reduced;
   }
 
@@ -120,38 +138,66 @@ export class TerminalRuntime {
    * @param nodes {status,copy,controls} hidden DOM mirrors
    * @returns void
    */
-  attach(
-    screen: CrtScreen,
-    nodes: { status: HTMLElement; copy: HTMLElement; controls: HTMLElement },
-  ): void {
-    this.screen = screen;
+  /** Attaches the accessibility mirror nodes and the shared character grid.
+   * @param nodes {status,copy,controls} hidden DOM mirrors
+   * @returns void
+   */
+  attach(nodes: { status: HTMLElement; copy: HTMLElement; controls: HTMLElement }): void {
     this.statusNode = nodes.status;
     this.copyNode = nodes.copy;
     this.controlsNode = nodes.controls;
     installDebugHook("runtime", this);
     installDebugHook("state", this.state);
-    screen.canvas.addEventListener("pointermove", (event) => this.handlePointerMove(event));
-    screen.canvas.addEventListener("pointerdown", (event) => this.handlePointerDown(event));
-    screen.canvas.addEventListener("pointerup", () => {
-      this.dragging = false;
-    });
-    screen.canvas.addEventListener("pointercancel", () => {
-      this.dragging = false;
-    });
-    screen.canvas.addEventListener("wheel", (event) => {
-      event.preventDefault();
-      this.screen?.zoom(Math.sign(event.deltaY));
-    }, { passive: false });
     this.resize();
   }
 
-  /** Registers the callback that supplies the live 3D world texture.
-   * @param ready () => void invoked once the world render target exists
+  /** Wires pointer, wheel and focus handling onto the WebGL canvas.
+   * @param canvas HTMLCanvasElement the Threlte renderer draws into
    * @returns void
    */
-  onWorldReady(ready: () => void): void {
-    this.worldTextureReady = ready;
+  bindCanvas(canvas: HTMLCanvasElement): void {
+    this.canvas = canvas;
+    canvas.addEventListener("pointermove", (event) => this.handlePointerMove(event));
+    canvas.addEventListener("pointerdown", (event) => this.handlePointerDown(event));
+    canvas.addEventListener("pointerup", () => {
+      this.dragging = false;
+    });
+    canvas.addEventListener("pointercancel", () => {
+      this.dragging = false;
+    });
+    canvas.addEventListener("wheel", (event) => {
+      event.preventDefault();
+      this.view?.zoom(Math.sign(event.deltaY));
+    }, { passive: false });
   }
+
+  private frameHandlers: Array<(state: TerminalState) => void> = [];
+
+  /** Registers a callback invoked after every painted frame.
+   * @param handler (state: TerminalState) => void frame handler
+   * @returns void
+   */
+  onFrame(handler: (state: TerminalState) => void): void {
+    this.frameHandlers.push(handler);
+  }
+
+  /** Registers the Threlte scene so runtime actions can reach it.
+   * @param view SceneView handle published by the scene
+   * @returns void
+   */
+  setSceneView(view: SceneView): void {
+    this.view = view;
+  }
+
+  /** Alias kept for the app's scene-ready callback.
+   * @param view SceneView handle published by the Threlte scene
+   * @returns void
+   */
+  setSceneHandle(view: SceneView): void {
+    this.setSceneView(view);
+  }
+
+  private canvas: HTMLCanvasElement | null = null;
 
   private dragging = false;
   private dragX = 0;
@@ -161,15 +207,11 @@ export class TerminalRuntime {
    * @returns void
    */
   private handlePointerMove(event: PointerEvent): void {
-    if (!this.screen) return;
-    const point = this.screen.locate(event.clientX, event.clientY);
-    this.screen.setPointer(point.u, point.v);
+    const point = this.locate(event.clientX, event.clientY);
+    this.view?.setPointer(point.u, point.v);
     if (this.dragging) {
       const delta = event.clientX - this.dragX;
-      if (Math.abs(delta) > 2 && this.screen)
-        this.screen.world.setRotation(
-          Math.max(-0.9, Math.min(0.9, this.screen.world.rotation - delta * 0.008)),
-        );
+      if (Math.abs(delta) > 2) this.setRotation(this.state.rotation - delta * 0.008);
       this.dragX = event.clientX;
       return;
     }
@@ -191,11 +233,10 @@ export class TerminalRuntime {
    * @returns void
    */
   private handlePointerDown(event: PointerEvent): void {
-    this.screen?.canvas.focus({ preventScroll: true });
-    if (!this.screen) return;
+    this.canvas?.focus({ preventScroll: true });
     this.dragX = event.clientX;
     this.dragging = true;
-    const point = this.screen.locate(event.clientX, event.clientY);
+    const point = this.locate(event.clientX, event.clientY);
     if (this.activateAt(point)) this.dragging = false;
   }
 
@@ -207,13 +248,25 @@ export class TerminalRuntime {
   }
 
   /** Recomputes grid size and world viewport for the current window size.
+   * The grid is replaced only when the cell count actually changes.
    * @returns void
    */
   resize(): void {
     const layout = resolveLayout(innerWidth);
     this.state.mobile = layout.mobile;
-    this.screen?.reflow(layout.cols, layout.rows, layout.worldRect);
-    this.screen?.resizeCanvas();
+    this.worldRect = { ...layout.worldRect };
+    if (!this.grid || this.grid.cols !== layout.cols || this.grid.rows !== layout.rows) {
+      this.grid = new GlyphMatrix(layout.cols, layout.rows);
+      this.gridVersion += 1;
+    }
+    this.view?.reflow(layout.cols, layout.rows, layout.worldRect);
+  }
+
+  /** Increments whenever the grid instance is replaced.
+   * @returns number current grid version
+   */
+  gridGeneration(): number {
+    return this.gridVersion;
   }
 
   /** Publishes a status line to the terminal log and screen readers.
@@ -243,7 +296,7 @@ export class TerminalRuntime {
     this.state.listPage = 0;
     this.state.detailPage = 0;
     this.state.detailPages = 1;
-    if (this.screen) this.screen.worldVisibility = 0;
+    this.state.worldVisibility = 0;
     this.state.commandFocused = false;
     this.state.focus = null;
     this.state.pendingFocus =
@@ -277,7 +330,7 @@ export class TerminalRuntime {
     if (this.reduced) {
       this.state.dialog = null;
       this.state.dialogClosing = 0;
-      if (this.screen) this.screen.worldVisibility = 1;
+      this.state.worldVisibility = 1;
       this.state.pendingFocus = this.state.modalOrigin;
       then?.();
     } else {
@@ -309,7 +362,7 @@ export class TerminalRuntime {
     this.state.mode = mode;
     this.state.category = modes[mode].category;
     this.state.pageStart = performance.now();
-    this.screen?.world.setMode(mode);
+
     try {
       history.replaceState(null, "", `#${modes[mode].slug}`);
     } catch {
@@ -328,7 +381,7 @@ export class TerminalRuntime {
     if (!phosphor) return;
     this.state.color = id;
     this.state.colorPreview = null;
-    this.screen?.setColor(phosphor, true);
+    this.state.palette = phosphor;
     this.setStatus(`${phosphor.label} phosphor selected.`);
     this.audio.tick();
   };
@@ -343,7 +396,7 @@ export class TerminalRuntime {
     const phosphor = phosphors.find((entry) => entry.id === id);
     if (!phosphor || this.state.colorPreview === phosphor.id) return;
     this.state.colorPreview = phosphor.id;
-    this.screen?.setColor(phosphor, true);
+    this.state.palette = phosphor;
     if (this.statusNode)
       this.statusNode.textContent = `${phosphor.label} live preview. Enter keeps it; Escape restores ${this.state.color}.`;
   };
@@ -366,7 +419,7 @@ export class TerminalRuntime {
     this.state.colorReturn = null;
     this.state.colorPreview = null;
     const phosphor = phosphors.find((entry) => entry.id === this.state.color);
-    if (phosphor) this.screen?.setColor(phosphor, true);
+    if (phosphor) this.state.palette = phosphor;
     this.close(() => {
       if (!previous) return;
       this.open(previous);
@@ -433,10 +486,6 @@ export class TerminalRuntime {
    */
   toggleAuto = (): void => {
     this.state.auto = !this.state.auto;
-    if (this.screen) {
-      this.screen.autoRotate = this.state.auto;
-      this.screen.world.auto = this.state.auto;
-    }
     this.setStatus(
       this.state.auto
         ? "Continuous Y rotation on."
@@ -450,7 +499,6 @@ export class TerminalRuntime {
    */
   toggleMosaic = (): void => {
     this.state.mosaic = !this.state.mosaic;
-    if (this.screen) this.screen.targetMosaic = this.state.mosaic ? 1 : 0;
     this.setStatus(`Raster: ${this.state.mosaic ? "character blocks" : "ASCII characters"}.`);
     this.audio.tick();
   };
@@ -460,7 +508,6 @@ export class TerminalRuntime {
    */
   toggleCrt = (): void => {
     this.state.crt = !this.state.crt;
-    if (this.screen) this.screen.crt = this.state.crt ? 1 : 0;
     this.setStatus(`Scanlines ${this.state.crt ? "on" : "off"}.`);
     this.audio.tick();
   };
@@ -505,15 +552,8 @@ export class TerminalRuntime {
     this.state.crt = true;
     this.state.mosaic = false;
     this.state.auto = !this.reduced;
-    if (this.screen) {
-      this.screen.gain = 1;
-      this.screen.curvature = 0.11;
-      this.screen.crt = 1;
-      this.screen.glow = 0.9;
-      this.screen.targetMosaic = 0;
-      this.screen.world.auto = this.state.auto;
-      this.screen.resetView();
-    }
+    this.state.rotation = 0;
+    this.view?.resetView();
     this.setColor("orange");
     this.setStatus("Orange phosphor and original display settings restored.");
     this.audio.tick();
@@ -534,11 +574,7 @@ export class TerminalRuntime {
     this.state.focus = null;
     this.state.pendingFocus = null;
     this.introStarted = performance.now();
-    if (this.screen) {
-      this.screen.worldVisibility = 0;
-      this.screen.visibility = 0;
-      this.screen.started = performance.now();
-    }
+    this.state.worldVisibility = 0;
     this.setStatus(
       this.reduced
         ? "Introduction is skipped because reduced motion is enabled."
@@ -560,7 +596,7 @@ export class TerminalRuntime {
    */
   setGain = (value: number): void => {
     this.state.gain = 0.6 + value * 1.2;
-    if (this.screen) this.screen.gain = this.state.gain;
+
   };
 
   /** Sets lens curvature.
@@ -569,7 +605,7 @@ export class TerminalRuntime {
    */
   setLens = (value: number): void => {
     this.state.lens = value * 0.18;
-    if (this.screen) this.screen.curvature = this.state.lens;
+
   };
 
   /** Sets glyph glow.
@@ -578,7 +614,7 @@ export class TerminalRuntime {
    */
   setGlow = (value: number): void => {
     this.state.glow = value * 1.4;
-    if (this.screen) this.screen.glow = this.state.glow;
+
   };
 
   /** Pages the detail dialog.
@@ -680,6 +716,38 @@ export class TerminalRuntime {
     this.state.hoverStart = performance.now();
   };
 
+  /** Converts a client pointer position into a barrel-distorted grid cell.
+   * @param clientX number pointer x in client space
+   * @param clientY number pointer y in client space
+   * @returns {x,y,u,v} grid coordinate plus normalised device position
+   */
+  locate(clientX: number, clientY: number): { x: number; y: number; u: number; v: number } {
+    const bounds = this.canvas?.getBoundingClientRect();
+    if (!bounds || !bounds.width || !bounds.height) return { x: 0, y: 0, u: 0, v: 0 };
+    const s = (clientX - bounds.left) / bounds.width;
+    const r = 1 - (clientY - bounds.top) / bounds.height;
+    const a = s * 2 - 1;
+    const o = r * 2 - 1;
+    const l = a * (1 + o * o * this.state.lens);
+    const c = o * (1 + a * a * this.state.lens * 0.72);
+    const u = 1 - Math.min((a * a + o * o) * 0.45, 1);
+    return {
+      x: ((l + this.state.pointerX * 0.009 * u) * 0.5 + 0.5) * this.grid.cols,
+      y: (1 - ((c + this.state.pointerY * 0.009 * u) * 0.5 + 0.5)) * this.grid.rows,
+      u: s * 2 - 1,
+      v: r * 2 - 1,
+    };
+  }
+
+  /** Sets the world orbit to an absolute rotation, clamped to the reference limits.
+   * @param value number radians of orbit
+   * @returns void
+   */
+  setRotation(value: number): void {
+    this.state.rotation = Math.max(-0.9, Math.min(0.9, value));
+    this.view?.setRotation(this.state.rotation);
+  }
+
   /** Moves focus to the region nearest a pointer position.
    * @param point {x,y} grid coordinate
    * @returns void
@@ -735,16 +803,15 @@ export class TerminalRuntime {
       this.link(word.toLowerCase() as keyof typeof LINKS);
     else if (word === "SCAN") this.startScan();
     else if (word === "RESET") {
-      this.screen?.resetView();
+      this.state.rotation = 0;
+      this.view?.resetView();
       this.setStatus("View returned to its original projection.");
     } else if (word === "CLEAR") this.setStatus("Start with one task. Grow into a workspace.");
     else if (word === "ASCII") {
       this.state.mosaic = false;
-      if (this.screen) this.screen.targetMosaic = 0;
       this.setStatus("ASCII character raster on.");
     } else if (word === "MOSAIC") {
       this.state.mosaic = true;
-      if (this.screen) this.screen.targetMosaic = 1;
       this.setStatus("Character block raster on.");
     } else this.setStatus(`Unknown command: ${word.slice(0, 18)}. Type HELP.`);
     this.audio.tick();
@@ -766,7 +833,7 @@ export class TerminalRuntime {
     if (this.state.scanning) return;
     this.state.scanning = true;
     this.state.scanProgress = 0;
-    this.screen?.beginScan(performance.now());
+    this.scanStartedAt = performance.now();
     this.setStatus("Sweeping the visual field. Explore ideas with CASES.");
     this.audio.tick("scan");
   };
@@ -775,42 +842,45 @@ export class TerminalRuntime {
    * @returns void
    */
   paint = (): void => {
-    if (!this.screen) return;
-    const reveal =
-      this.state.phase === "reveal"
-        ? Math.max(0, Math.min(1, (this.state.now - this.revealAt) / REVEAL_DURATION))
-        : 1;
     this.regions = paintTerminal(this.paintDeps());
+    this.grid.flush(this.reveal(), this.reveal() < 1);
+    this.state.gridVersion += 1;
+    this.state.frame += 1;
+    for (const handler of this.frameHandlers) handler(this.state);
     this.syncAccessibility();
-    this.screen.draw(this.state.now, 0.016, reveal);
   };
 
-  /** Starts the animation loop.
+  /** Radial reveal progress for the current phase.
+   * @returns number 0-1 reveal amount
+   */
+  private reveal(): number {
+    return this.state.phase === "reveal"
+      ? Math.max(0, Math.min(1, (this.state.now - this.revealAt) / REVEAL_DURATION))
+      : 1;
+  }
+
+  /** Starts the paint loop that keeps the character grid current.
    * @returns void
    */
   start(): void {
     const tick = (now: number): void => {
       this.frame = requestAnimationFrame(tick);
-      if (!this.screen || document.hidden) {
+      if (document.hidden || !this.grid) {
         this.lastTime = now;
         return;
       }
       const delta = Math.min(0.15, (now - this.lastTime) / 1000 || 0.016);
       this.lastTime = now;
       this.state.now = now;
+      this.state.delta = delta;
       this.advance(now);
-      this.regions = paintTerminal(this.paintDeps());
-      this.syncAccessibility();
-      const reveal =
-        this.state.phase === "reveal"
-          ? Math.max(0, Math.min(1, (now - this.revealAt) / REVEAL_DURATION))
-          : 1;
-      if (this.state.phase === "ready") this.screen.boot = 1;
-      this.screen.draw(now, delta, reveal);
+      this.paint();
     };
     this.lastTime = performance.now();
     this.frame = requestAnimationFrame(tick);
   }
+
+  private scanStartedAt = 0;
 
   /** Advances timers, intro phases and the sweep for one frame.
    * @param now number animation-frame timestamp
@@ -822,7 +892,7 @@ export class TerminalRuntime {
       state.dialog = null;
       state.dialogClosing = 0;
       state.focus = null;
-      if (this.screen) this.screen.worldVisibility = 1;
+      state.worldVisibility = 1;
       state.pendingFocus = state.modalOrigin;
       const then = this.pendingClose;
       this.pendingClose = null;
@@ -830,10 +900,8 @@ export class TerminalRuntime {
     }
     if (state.phase === "intro") {
       const elapsed = now - this.introStarted;
-      if (this.screen) {
-        this.screen.boot = Math.min(1, (elapsed + 60) / 480);
-        this.screen.worldVisibility = 0;
-      }
+      state.boot = Math.min(1, (elapsed + 60) / 480);
+      state.worldVisibility = 0;
       if (elapsed >= INTRO_DURATION) {
         state.phase = "reveal";
         this.revealAt = now;
@@ -851,8 +919,8 @@ export class TerminalRuntime {
       document.body.dataset.ready = "true";
     }
     if (state.scanning) {
-      const progress = this.screen?.tickScan(now) ?? -1;
-      if (progress < 0) {
+      const progress = this.scanStartedAt ? Math.min(1, (now - this.scanStartedAt) / 3000) : -1;
+      if (progress < 0 || progress >= 1) {
         state.scanning = false;
         state.scanCount += 1;
         this.setStatus("Field sweep complete. One agent. Every app. Any task.");
@@ -868,7 +936,7 @@ export class TerminalRuntime {
       } else if (!state.pendingFocus.startsWith("@")) state.pendingFocus = null;
       else state.pendingFocus = null;
     }
-    if (this.screen) this.screen.worldVisibility = state.dialog ? 0 : reveal;
+    state.worldVisibility = state.dialog ? 0 : reveal;
   }
 
   /** Builds the painter dependency bundle for the current state.
@@ -877,7 +945,7 @@ export class TerminalRuntime {
   private paintDeps() {
     return {
       state: this.state,
-      grid: this.screen!.grid,
+      grid: this.grid,
       reduced: this.reduced,
       mark: this.mark,
       rick: this.rick,
@@ -968,7 +1036,6 @@ export class TerminalRuntime {
     cancelAnimationFrame(this.frame);
     this.audio.dispose();
     this.rick.close();
-    this.screen?.dispose();
   }
 }
 

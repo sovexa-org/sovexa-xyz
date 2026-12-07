@@ -48,30 +48,10 @@ body {
   cursor: default;
 }
 
-.crt-host:focus-visible {
-  outline: 1px dashed #494949;
-  outline-offset: 6px;
-}
-
-.crt-surface {
-  position: relative;
-  display: block;
-  line-height: 0;
-}
-
-.crt-canvas {
+.crt-host canvas {
   display: block;
   image-rendering: pixelated;
   cursor: default;
-}
-
-.world-layer {
-  position: absolute;
-  inset: 0;
-  display: block;
-  opacity: 0;
-  pointer-events: none;
-  visibility: hidden;
 }
 
 .accessible {
