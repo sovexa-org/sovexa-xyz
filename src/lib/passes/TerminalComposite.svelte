@@ -11,8 +11,8 @@
     type Texture as TextureType,
   } from "three";
   import type { GlyphMatrix } from "../glyph-matrix.svelte";
-  import { buildDensityAtlas, CELL_HEIGHT, CELL_WIDTH } from "../glyphs";
-  import { COMPOSITE_FRAGMENT_SHADER, GLASS_VERTEX_SHADER } from "../crt-shaders";
+  import { buildDensityAtlas, CELL_HEIGHT, CELL_WIDTH } from "../glyphs.svelte";
+  import { COMPOSITE_FRAGMENT_SHADER, GLASS_VERTEX_SHADER } from "../crt-shaders.svelte";
 
   interface Props {
     grid: GlyphMatrix;

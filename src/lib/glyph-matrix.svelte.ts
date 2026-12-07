@@ -4,8 +4,8 @@ import {
   GLYPH_INDEX,
   GLYPH_SET,
   TONE_COLORS,
-  buildGlyphAtlas,
-} from "./glyphs";
+  toneAtlasSet,
+} from "./glyphs.svelte";
 
 const TONE_SHIFT = 10;
 const BACKDROP_SHIFT = 14;
@@ -70,11 +70,12 @@ export class GlyphMatrix {
 
   /** Builds the tone atlases on first paint rather than at construction.
    * Sampling needs a live 2D context, so deferring keeps construction DOM-free
-   * and repeatable, matching the lazy discipline used for the Ardor mark.
+   * and repeatable. The set itself is cached by font family in the atlas
+   * module, so crossing a breakpoint reuses the raster instead of redrawing it.
    * @returns HTMLCanvasElement[] one atlas strip per tone
    */
   private toneAtlases(): HTMLCanvasElement[] {
-    this.atlases ??= TONE_COLORS.map((color) => buildGlyphAtlas(color, this.fontFamily));
+    this.atlases ??= toneAtlasSet(this.fontFamily, TONE_COLORS);
     return this.atlases;
   }
 

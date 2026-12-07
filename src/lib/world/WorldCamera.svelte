@@ -1,7 +1,7 @@
 <script lang="ts">
   import { useTask } from "@threlte/core";
   import type { PerspectiveCamera } from "three";
-  import type { ModeId } from "../content";
+  import type { ModeId } from "../content.svelte";
 
   interface Props {
     worldCamera: PerspectiveCamera;

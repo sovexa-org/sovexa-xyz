@@ -3,7 +3,7 @@
   import { onMount } from "svelte";
   import { WebGLRenderer } from "three";
   import Scene from "./lib/Scene.svelte";
-  import { regionStep, regionToward } from "./lib/regions";
+  import { regionStep, regionToward } from "./lib/regions.svelte";
   import { TerminalRuntime } from "./lib/runtime.svelte";
 
   let host: HTMLDivElement;

@@ -17,9 +17,9 @@
   import AppsWorld from "./world/AppsWorld.svelte";
   import WorldCamera from "./world/WorldCamera.svelte";
   import type { GlyphMatrix } from "./glyph-matrix.svelte";
-  import { CELL_HEIGHT, CELL_WIDTH } from "./glyphs";
-  import type { ModeId, Phosphor } from "./content";
-  import type { SceneView } from "./scene-view";
+  import { CELL_HEIGHT, CELL_WIDTH } from "./glyphs.svelte";
+  import type { ModeId, Phosphor } from "./content.svelte";
+  import type { SceneView } from "./scene-view.svelte";
   import { installDebugHook } from "./debug-hooks.svelte";
 
   interface Props {

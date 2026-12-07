@@ -13,13 +13,13 @@ import {
   type ModeId,
   type PaletteId,
   type Story,
-} from "./content";
+} from "./content.svelte";
 import { installDebugHook, clearDebugHook } from "./debug-hooks.svelte";
 import { GlyphMatrix } from "./glyph-matrix.svelte";
 import { resolveLayout, setViewportWidth, viewLayout } from "./layout.svelte";
-import type { Region } from "./regions";
+import type { Region } from "./regions.svelte";
 import { RickrollPlayer } from "./rickroll.svelte";
-import type { SceneView } from "./scene-view";
+import type { SceneView } from "./scene-view.svelte";
 import { paintTerminal, TerminalState, wrapText } from "./terminal-paint.svelte";
 
 const SAVED_KEY = "ardor-ideas-v1";

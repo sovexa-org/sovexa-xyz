@@ -15,10 +15,10 @@ import {
   type PaletteId,
   type Phosphor,
   type Story,
-} from "./content";
+} from "./content.svelte";
 import { ArdorMarkFrames } from "./ardor-mark.svelte";
 import type { GlyphMatrix } from "./glyph-matrix.svelte";
-import type { Region } from "./regions";
+import type { Region } from "./regions.svelte";
 import { RickrollPlayer } from "./rickroll.svelte";
 
 /** Everything the terminal paints from and the scene renders with.

@@ -1,4 +1,4 @@
-import { rickrollData, type RickrollVariant } from "./rickroll-data";
+import { rickrollData, type RickrollVariant } from "./rickroll-data.svelte";
 
 const DENSITY = " .,:;-=+*ox%#@MW";
 

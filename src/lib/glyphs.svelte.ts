@@ -28,6 +28,27 @@ export const GLYPH_INDEX = new Map(GLYPH_SET.map((glyph, index) => [glyph, index
 
 export const DENSITY_RAMP = " .,:;-=+*ox%#@MW";
 
+/** Atlases keyed by font family and tone, so a grid rebuild reuses the
+ * raster instead of redrawing every glyph strip. The atlas depends only on
+ * the font stack, never on the grid size, so a breakpoint crossing should
+ * not pay for it twice.
+ */
+const atlasCache = new Map<string, HTMLCanvasElement[]>();
+
+/** Returns the tone atlases for a font stack, building them once.
+ * @param fontFamily string font stack resolved by the browser
+ * @param colors readonly string[] one CSS colour per tone index
+ * @returns HTMLCanvasElement[] cached atlas strip per tone
+ */
+export function toneAtlasSet(fontFamily: string, colors: readonly string[]): HTMLCanvasElement[] {
+  const key = `${fontFamily}\u0000${colors.join(",")}`;
+  const cached = atlasCache.get(key);
+  if (cached) return cached;
+  const built = colors.map((color) => buildGlyphAtlas(color, fontFamily));
+  atlasCache.set(key, built);
+  return built;
+}
+
 /** Rasterises one horizontal atlas strip containing every addressable glyph.
  * @param color string CSS color the glyph atlas is painted with
  * @param fontFamily string font stack resolved by the browser

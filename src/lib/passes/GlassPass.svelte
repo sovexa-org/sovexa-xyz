@@ -2,8 +2,8 @@
   import { T, useTask, useThrelte } from "@threlte/core";
   import { untrack } from "svelte";
   import { Vector2, Vector3, type Texture } from "three";
-    import { GLASS_FRAGMENT_SHADER, GLASS_VERTEX_SHADER } from "../crt-shaders";
-  import type { Phosphor } from "../content";
+    import { GLASS_FRAGMENT_SHADER, GLASS_VERTEX_SHADER } from "../crt-shaders.svelte";
+  import type { Phosphor } from "../content.svelte";
 
   interface Props {
     terminalTexture: Texture;
