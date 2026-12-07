@@ -1,7 +1,7 @@
 <script lang="ts">
   import { onMount } from "svelte";
   import { phosphors } from "./lib/content";
-  import { CrtScreen, type LocateResult } from "./lib/crt-screen";
+  import { CrtScreen } from "./lib/crt-screen";
   import { regionStep, regionToward } from "./lib/regions";
   import { TerminalRuntime } from "./lib/runtime";
 
@@ -12,9 +12,6 @@
   let controlsNode: HTMLDivElement;
   let commandInput = $state<HTMLInputElement | null>(null);
   let runtime = $state<TerminalRuntime | null>(null);
-  let sceneRotation = $state(0);
-  let dragging = false;
-  let dragX = 0;
 
   /** Routes keyboard input into terminal commands, dialog navigation and focus moves.
    * @param event KeyboardEvent browser key event
@@ -77,10 +74,15 @@
       return;
     }
     if (event.shiftKey && event.key.startsWith("Arrow")) {
-      if (event.key === "ArrowLeft") sceneRotation += 0.16;
-      if (event.key === "ArrowRight") sceneRotation -= 0.16;
-      if (event.key === "ArrowUp") sceneRotation = Math.max(-0.9, sceneRotation - 0.08);
-      if (event.key === "ArrowDown") sceneRotation = Math.min(0.9, sceneRotation + 0.08);
+      const world = instance.screen?.world;
+      if (world) {
+        let next = world.rotation;
+        if (event.key === "ArrowLeft") next += 0.16;
+        if (event.key === "ArrowRight") next -= 0.16;
+        if (event.key === "ArrowUp") next = Math.max(-0.9, next - 0.08);
+        if (event.key === "ArrowDown") next = Math.min(0.9, next + 0.08);
+        world.setRotation(next);
+      }
       event.preventDefault();
       return;
     }
@@ -131,77 +133,6 @@
     };
     if (state.dialog && !["config", "rickroll", "colors"].includes(state.dialog)) return;
     hotkeys[key]?.();
-  }
-
-  /** Converts a pointer event into a grid coordinate and normalised device position.
-   * @param event PointerEvent pointer over the CRT canvas
-   * @returns LocateResult | null grid coordinate plus NDC
-   */
-  function gridPoint(event: PointerEvent): LocateResult | null {
-    if (!runtime?.screen) return null;
-    return runtime.screen.locate(event.clientX, event.clientY);
-  }
-
-  /** Updates hover, live colour preview and drag rotation from pointer movement.
-   * @param event PointerEvent pointer movement
-   * @returns void
-   */
-  function handlePointerMove(event: PointerEvent): void {
-    const instance = runtime;
-    if (!instance?.screen) return;
-    const point = gridPoint(event);
-    if (!point) return;
-    instance.screen.setPointer(point.u, point.v);
-    if (dragging) {
-      const delta = event.clientX - dragX;
-      if (Math.abs(delta) > 2)
-        instance.screen.world.setRotation(
-          Math.max(-0.9, Math.min(0.9, instance.screen.world.rotation - delta * 0.008)),
-        );
-      dragX = event.clientX;
-      return;
-    }
-    const region = instance.regions.find(
-      (entry) =>
-        point.x >= entry.x &&
-        point.x < entry.x + entry.w &&
-        point.y >= entry.y - 0.2 &&
-        point.y < entry.y + entry.h + 0.2,
-    );
-    instance.hoverRegion(region?.id ?? null);
-    if (instance.state.dialog === "colors" && region?.id.startsWith("color-")) {
-      instance.previewColor(region.id.slice(6));
-    }
-  }
-
-  /** Begins a click or orbit drag over the CRT canvas.
-   * @param event PointerEvent pointer press
-   * @returns void
-   */
-  function handlePointerDown(event: PointerEvent): void {
-    (event.currentTarget as HTMLElement).setPointerCapture(event.pointerId);
-    host.focus();
-    const instance = runtime;
-    if (!instance?.screen) return;
-    dragX = event.clientX;
-    dragging = true;
-    const point = gridPoint(event);
-    if (point && instance.activateAt(point)) dragging = false;
-  }
-
-  /** Ends a pointer gesture.
-   * @returns void
-   */
-  function handlePointerUp(): void {
-    dragging = false;
-  }
-
-  /** Zooms the world camera while the terminal layout stays fixed.
-   * @param event WheelEvent wheel input
-   * @returns void
-   */
-  function handleWheel(event: WheelEvent): void {
-    runtime?.screen?.zoom(Math.sign(event.deltaY));
   }
 
   /** Resizes the CRT grid and world target after a viewport change.
@@ -255,14 +186,6 @@
   <div
     bind:this={host}
     class="crt-host"
-    role="application"
-    tabindex="0"
-    aria-label="Ardor character terminal. Arrow keys select controls; Enter opens them. Keys 1, 2 and 3 explore cloud work, private team collaboration and real serverless apps. C chooses a color. U opens the current story. K opens a secret ASCII signal. Shift with arrow keys rotates the 3D image. Press question mark for all shortcuts. Enter or Escape skips the introduction."
-    onpointermove={handlePointerMove}
-    onpointerdown={handlePointerDown}
-    onpointerup={handlePointerUp}
-    onpointercancel={handlePointerUp}
-    onwheel={handleWheel}
   >
     <div bind:this={screenHost} class="crt-surface"></div>
   </div>

@@ -18,6 +18,7 @@ import { CrtScreen } from "./crt-screen";
 import { resolveLayout } from "./layout";
 import type { Region } from "./regions";
 import { RickrollPlayer } from "./rickroll";
+import { installDebugHook } from "./debug-hooks";
 import { paintTerminal, wrapText, type TerminalState } from "./terminal-paint";
 
 const SAVED_KEY = "ardor-ideas-v1";
@@ -94,7 +95,6 @@ export class TerminalRuntime {
       logAt: 0,
       command: "",
       saved: stored,
-      logShown: "",
     };
     this.state.ready = this.reduced;
   }
@@ -128,8 +128,20 @@ export class TerminalRuntime {
     this.statusNode = nodes.status;
     this.copyNode = nodes.copy;
     this.controlsNode = nodes.controls;
-    (globalThis as unknown as { __ardorState?: TerminalState }).__ardorState = this.state;
-    (globalThis as unknown as { __ardorRuntime?: TerminalRuntime }).__ardorRuntime = this;
+    installDebugHook("runtime", this);
+    installDebugHook("state", this.state);
+    screen.canvas.addEventListener("pointermove", (event) => this.handlePointerMove(event));
+    screen.canvas.addEventListener("pointerdown", (event) => this.handlePointerDown(event));
+    screen.canvas.addEventListener("pointerup", () => {
+      this.dragging = false;
+    });
+    screen.canvas.addEventListener("pointercancel", () => {
+      this.dragging = false;
+    });
+    screen.canvas.addEventListener("wheel", (event) => {
+      event.preventDefault();
+      this.screen?.zoom(Math.sign(event.deltaY));
+    }, { passive: false });
     this.resize();
   }
 
@@ -139,6 +151,52 @@ export class TerminalRuntime {
    */
   onWorldReady(ready: () => void): void {
     this.worldTextureReady = ready;
+  }
+
+  private dragging = false;
+  private dragX = 0;
+
+  /** Handles pointer movement over the canvas: hover, live preview and orbit.
+   * @param event PointerEvent pointer movement
+   * @returns void
+   */
+  private handlePointerMove(event: PointerEvent): void {
+    if (!this.screen) return;
+    const point = this.screen.locate(event.clientX, event.clientY);
+    this.screen.setPointer(point.u, point.v);
+    if (this.dragging) {
+      const delta = event.clientX - this.dragX;
+      if (Math.abs(delta) > 2 && this.screen)
+        this.screen.world.setRotation(
+          Math.max(-0.9, Math.min(0.9, this.screen.world.rotation - delta * 0.008)),
+        );
+      this.dragX = event.clientX;
+      return;
+    }
+    const region = this.regions.find(
+      (entry) =>
+        point.x >= entry.x &&
+        point.x < entry.x + entry.w &&
+        point.y >= entry.y - 0.2 &&
+        point.y < entry.y + entry.h + 0.2,
+    );
+    this.hoverRegion(region?.id ?? null);
+    if (this.state.dialog === "colors" && region?.id.startsWith("color-")) {
+      this.previewColor(region.id.slice(6));
+    }
+  }
+
+  /** Handles a pointer press: focus the canvas, then activate or start a drag.
+   * @param event PointerEvent pointer press
+   * @returns void
+   */
+  private handlePointerDown(event: PointerEvent): void {
+    this.screen?.canvas.focus({ preventScroll: true });
+    if (!this.screen) return;
+    this.dragX = event.clientX;
+    this.dragging = true;
+    const point = this.screen.locate(event.clientX, event.clientY);
+    if (this.activateAt(point)) this.dragging = false;
   }
 
   /** Notifies the runtime that the 3D world texture is available.

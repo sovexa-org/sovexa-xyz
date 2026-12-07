@@ -21,6 +21,7 @@ import {
   GLASS_FRAGMENT_SHADER,
   GLASS_VERTEX_SHADER,
 } from "./crt-shaders";
+import { installDebugHook } from "./debug-hooks";
 import { GlyphMatrix } from "./glyph-matrix";
 import { buildDensityAtlas, CELL_HEIGHT, CELL_WIDTH } from "./glyphs";
 
@@ -102,6 +103,12 @@ export class CrtScreen {
     this.rect = { ...options.worldRect };
     this.canvas = document.createElement("canvas");
     this.canvas.className = "crt-canvas";
+    this.canvas.tabIndex = 0;
+    this.canvas.setAttribute("role", "application");
+    this.canvas.setAttribute(
+      "aria-label",
+      "Ardor character terminal. Arrow keys select controls; Enter opens them. Keys 1, 2 and 3 explore cloud work, private team collaboration and real serverless apps. C chooses a color. U opens the current story. K opens a secret ASCII signal. Shift with arrow keys rotates the 3D image. Press question mark for all shortcuts. Enter or Escape skips the introduction.",
+    );
     this.grid = new GlyphMatrix(options.cols, options.rows);
     const palette = options.palette ?? FALLBACK_PALETTE;
     this.color.set(...palette.rgb);
@@ -193,7 +200,7 @@ export class CrtScreen {
     this.glassScene.material = this.glassMaterial;
 
     this.resizeCanvas();
-    (globalThis as unknown as { __ardor?: CrtScreen }).__ardor = this;
+    installDebugHook("screen", this);
   }
 
   /** Exposes the painted grid as plain text rows for probes and tests.
@@ -337,8 +344,6 @@ export class CrtScreen {
   }
 
   private auto = true;
-  private dragLastX = 0;
-  private dragDistance = 0;
 
   /** Returns the camera back to its default projection.
    * @returns void
@@ -346,33 +351,6 @@ export class CrtScreen {
   resetView(): void {
     this.targetDistance = this.baseDistance;
     this.auto = !this.reduced;
-  }
-
-  /** Starts a pointer drag so the world camera can orbit.
-   * @returns void
-   */
-  beginDrag(): this {
-    return this;
-  }
-
-  /** Records drag travel so click and drag gestures can be told apart.
-   * @param clientX number pointer x in client space
-   * @returns void
-   */
-  trackDrag(clientX: number): void {
-    this.dragDistance += Math.abs(clientX - this.dragLastX);
-    this.dragLastX = clientX;
-  }
-
-  /** Ends a drag gesture and reports whether it was a click.
-   * @param clientX number pointer x at release
-   * @returns boolean whether the gesture travelled far enough to be a drag
-   */
-  endDrag(clientX: number): boolean {
-    this.dragDistance += Math.abs(clientX - this.dragLastX);
-    const dragged = this.dragDistance > 5;
-    this.dragDistance = 0;
-    return dragged;
   }
 
   /** Adjusts the world camera distance by one zoom step.

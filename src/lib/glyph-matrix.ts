@@ -174,15 +174,6 @@ export class GlyphMatrix {
     return line;
   }
 
-  /** Reads one cell's tone so callers can assert shading decisions.
-   * @param x number zero-based column
-   * @param y number zero-based row
-   * @returns number phosphor tone index of the cell
-   */
-  toneAt(x: number, y: number): number {
-    return (this.current[y * this.cols + x] >> TONE_SHIFT) & TONE_MASK;
-  }
-
   /** Repaints cells that changed since the previous flush.
    * @param reveal number 0-1 radial reveal progress applied across the grid
    * @param animateReveal boolean whether the reveal mask is active

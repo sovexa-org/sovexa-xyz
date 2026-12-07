@@ -62,7 +62,6 @@ export interface TerminalState {
   logAt: number;
   command: string;
   saved: string[];
-  logShown: string;
 }
 
 export interface PaintDeps {
