@@ -1,5 +1,14 @@
 # Self-improvement ledger
 
+- 2026-12-07 — Callback-type edit seam (`fs-edit`, `src/TerminalRuns.svelte`): a combined insertion/replacement expression failed during Scheme parsing. Root cause: unbalanced delimiters in a long nested edit form. Canonical fix: insert the type alias separately and apply each exact replacement in its own top-level form. Validation: all callback properties changed, formatting and production build passed.
+
+- 2026-12-07 — Component extraction edit seam (`fs-edit`, `src/App.svelte`): the multi-range patch expression failed before touching the file. Root cause: nested replacement lists had an unmatched closing delimiter. Canonical fix: bind each anchored edit as a separate value, then apply one atomic list of edits. Validation: the 3-edit patch applied; production build and dialog/interaction browser checks passed.
+
+- 2026-12-07 — Todo creation seam (`todo merge:`): updating IDs on an empty todo list raised `no todo with id`. Root cause: using merge mode to create rather than update. Canonical fix: create the list without merge, then merge updates by existing ID. Validation: the new work items were returned and updated successfully.
+
+- 2026-12-07 — Todo/eval boundary seam (`todo` followed by source reads): a second top-level form was parsed as an extra todo argument. Root cause: the todo form lacked its closing delimiter. Canonical fix: balance and close each top-level form before starting the next. Validation: todo creation and subsequent source inspection completed.
+
+
 - 2026-12-07 — CSS selector edit seam (`src/style.css`): a font-size replacement matched both text and input rules, then a formatted shadow-line replacement failed. Root cause: non-unique and stale one-line anchors after rsvelte formatting. Canonical fix: re-read the current file and replace complete selector blocks. Validation: build passed and browser computed the grid-aligned 21.0348px type size.
 
 - 2026-12-07 — Browser DOM extraction seam (`agent-browser`): the Ardor mark query returned no element and navigation later aborted across separate Bash calls. Root cause: named browser state is not restored between invocations, and the mark is absent during intro/unmounted startup. Canonical fix: open, wait through hydration/intro, and query in one Bash invocation. Validation: extracted the exact 10×7 bitmap and the final production flow suite passed without browser errors.

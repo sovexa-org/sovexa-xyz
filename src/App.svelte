@@ -1,6 +1,7 @@
 <script lang="ts">
   import { Canvas } from "@threlte/core";
   import ArdorMark from "./ArdorMark.svelte";
+  import TerminalRuns from "./TerminalRuns.svelte";
   import { onMount } from "svelte";
   import { WebGLRenderer } from "three";
   import WorldScene from "./WorldScene.svelte";
@@ -479,6 +480,30 @@
     actions[id]?.();
   }
 
+  /** Sets terminal focus to the provided action.
+   * @param id string terminal action identifier
+   * @returns void
+   */
+  function setActionFocus(id: string): void {
+    terminal.focus = id;
+  }
+
+  /** Sets terminal hover state to the provided action.
+   * @param id string terminal action identifier
+   * @returns void
+   */
+  function setActionHover(id: string): void {
+    terminal.hover = id;
+  }
+
+  /** Clears hover state only when the matching action leaves.
+   * @param id string terminal action identifier
+   * @returns void
+   */
+  function clearActionHover(id: string): void {
+    if (terminal.hover === id) terminal.hover = "";
+  }
+
   /** Handles keyboard commands, dialog navigation, and terminal focus movement.
    * @param event KeyboardEvent browser keyboard event
    * @returns void
@@ -797,38 +822,17 @@
           style={`grid-column:${panel.x + 1}/span ${panel.width};grid-row:${panel.y + 1}/span ${panel.height}`}
         ></div>
       {/each}
-      {#each terminalView.runs as run, index (`${run.action ?? "text"}-${index}`)}
-        {#if run.action}
-          <button
-            type="button"
-            class:active={run.selected ||
-              terminal.focus === run.action ||
-              terminal.hover === run.action}
-            class="terminal-run terminal-action"
-            style={`grid-column:${run.x + 1}/span ${run.width};grid-row:${run.y + 1};color:${toneColors[run.tone]}`}
-            data-terminal-action={run.action}
-            aria-pressed={["cloud", "team", "apps"].includes(run.action)
-              ? run.action === terminal.mode
-              : undefined}
-            onclick={() => activate(run.action)}
-            onfocus={() => (terminal.focus = run.action ?? terminal.focus)}
-            onpointerenter={() => (terminal.hover = run.action ?? "")}
-            onpointerleave={() => {
-              if (terminal.hover === run.action) terminal.hover = "";
-            }}
-          >
-            {run.text}
-          </button>
-        {:else}
-          <span
-            class="terminal-run"
-            data-tone={run.tone}
-            style={`grid-column:${run.x + 1}/span ${run.width};grid-row:${run.y + 1};color:${toneColors[run.tone]}`}
-          >
-            {run.text}
-          </span>
-        {/if}
-      {/each}
+      <TerminalRuns
+        runs={terminalView.runs}
+        {toneColors}
+        focus={terminal.focus}
+        hover={terminal.hover}
+        mode={terminal.mode}
+        onActivate={activate}
+        onActionFocus={setActionFocus}
+        onActionHover={setActionHover}
+        onActionLeave={clearActionHover}
+      />
       {#if !terminal.intro}
         <form
           class="command-form"
@@ -868,35 +872,17 @@
             style={`grid-column:${panel.x + 1}/span ${panel.width};grid-row:${panel.y + 1}/span ${panel.height}`}
           ></div>
         {/each}
-        {#each terminalView.dialog.runs as run, index (`${run.action ?? "text"}-${index}`)}
-          {#if run.action}
-            <button
-              type="button"
-              class:active={run.selected ||
-                terminal.focus === run.action ||
-                terminal.hover === run.action}
-              class="terminal-run terminal-action"
-              style={`grid-column:${run.x + 1}/span ${run.width};grid-row:${run.y + 1};color:${toneColors[run.tone]}`}
-              data-terminal-action={run.action}
-              onclick={() => activate(run.action)}
-              onfocus={() => (terminal.focus = run.action ?? terminal.focus)}
-              onpointerenter={() => (terminal.hover = run.action ?? "")}
-              onpointerleave={() => {
-                if (terminal.hover === run.action) terminal.hover = "";
-              }}
-            >
-              {run.text}
-            </button>
-          {:else}
-            <span
-              class="terminal-run"
-              data-tone={run.tone}
-              style={`grid-column:${run.x + 1}/span ${run.width};grid-row:${run.y + 1};color:${toneColors[run.tone]}`}
-            >
-              {run.text}
-            </span>
-          {/if}
-        {/each}
+        <TerminalRuns
+          runs={terminalView.dialog.runs}
+          {toneColors}
+          focus={terminal.focus}
+          hover={terminal.hover}
+          mode={terminal.mode}
+          onActivate={activate}
+          onActionFocus={setActionFocus}
+          onActionHover={setActionHover}
+          onActionLeave={clearActionHover}
+        />
       </dialog>
     {/if}
     <div class="visually-hidden" role="status" aria-live="polite">{terminal.status}</div>
