@@ -1,19 +1,15 @@
-import type { DialogId, ModeId, Phosphor, Story } from './content';
-import { examples, freePlan, modes, phosphors, shortcuts } from './content';
+import type { DialogId, ModeId, Phosphor, Story } from "./content";
 
-export interface TerminalControl {
-  id: string;
-  label: string;
-  x: number;
-  y: number;
-  width: number;
+type ArtTone = 0 | 1 | 2 | 3 | 4;
+
+interface ArtCell {
+  glyph: string;
+  tone: ArtTone;
 }
 
 export interface TerminalState {
   cols: number;
   rows: number;
-  width: number;
-  height: number;
   mode: ModeId;
   dialog: DialogId;
   story: Story | null;
@@ -35,115 +31,100 @@ export interface TerminalState {
   scanProgress: number;
   sound: boolean;
   crt: boolean;
-  controls: TerminalControl[];
 }
 
-const glyphs = ' .,:;+=*%#@';
-const blocks = ' ░▒▓█';
+export interface TerminalArtRun {
+  x: number;
+  y: number;
+  width: number;
+  text: string;
+  tone: ArtTone;
+}
+
+const glyphs = " .,:;+=*%#@";
+const blocks = " ░▒▓█";
 let worldScratch: HTMLCanvasElement | null = null;
 let worldScratchContext: CanvasRenderingContext2D | null = null;
 
-/** Wraps text at word boundaries.
- * @param text string content to wrap
- * @param width number maximum character count
- * @returns string[] wrapped lines
- */
-function wrapText(text: string, width: number): string[] {
-  const lines: string[] = [];
-  let line = '';
-  text.split(/\s+/).filter(Boolean).forEach((word) => {
-    const candidate = line ? `${line} ${word}` : word;
-    if (candidate.length > width && line) {
-      lines.push(line);
-      line = word;
-    } else {
-      line = candidate;
-    }
-  });
-  if (line) lines.push(line);
-  return lines;
-}
-
-/** Draws one terminal glyph at a fixed-width grid coordinate.
- * @param ctx CanvasRenderingContext2D drawing surface
- * @param state TerminalState grid and phosphor configuration
+/** Writes non-space glyphs into a bounded terminal grid.
+ * @param cells ArtCell[] mutable destination cells
+ * @param state TerminalState current grid bounds
  * @param x number zero-based column
  * @param y number zero-based row
- * @param text string glyphs to draw
- * @param tone number phosphor intensity tier
- * @param width number maximum text columns
+ * @param text string glyph sequence to write
+ * @param tone ArtTone phosphor intensity tier
+ * @param width number maximum number of columns
  * @returns void
  */
-function write(ctx: CanvasRenderingContext2D, state: TerminalState, x: number, y: number, text: string, tone = 2, width = state.cols): void {
-  if (y < 0 || y >= state.rows || x >= state.cols) return;
-  const cellWidth = state.width / state.cols;
-  const cellHeight = state.height / state.rows;
-  const value = text.slice(0, Math.max(0, Math.min(width, state.cols - x)));
-  const shades = [state.palette.haze, state.palette.bleed, state.palette.color, '#ffc77a', '#fff0c6'];
-  ctx.fillStyle = shades[Math.max(0, Math.min(4, tone))];
-  ctx.shadowColor = state.palette.color;
-  ctx.shadowBlur = tone > 2 ? 7 : 3;
-  ctx.fillText(value, x * cellWidth, (y + 0.76) * cellHeight, Math.max(0, width) * cellWidth);
-  ctx.shadowBlur = 0;
-}
-
-/** Adds a clickable terminal action and draws its selected or idle state.
- * @param ctx CanvasRenderingContext2D drawing surface
- * @param state TerminalState grid and interaction state
- * @param id string stable action identifier
- * @param x number zero-based column
- * @param y number zero-based row
- * @param width number interactive cell width
- * @param label string visible action name
- * @param selected boolean whether the action is preselected
- * @param drawFill boolean whether an active action paints its own highlight
- * @returns void
- */
-function button(ctx: CanvasRenderingContext2D, state: TerminalState, id: string, x: number, y: number, width: number, label: string, selected = false, drawFill = true): void {
-  const active = selected || state.focus === id || state.hover === id;
-  state.controls.push({ id, label, x, y, width });
-  if (active && drawFill) {
-    ctx.fillStyle = state.palette.color;
-    ctx.shadowColor = state.palette.color;
-    ctx.shadowBlur = 10;
-    ctx.fillRect(x * state.width / state.cols, y * state.height / state.rows, width * state.width / state.cols, state.height / state.rows);
-    ctx.shadowBlur = 0;
+function write(
+  cells: ArtCell[],
+  state: TerminalState,
+  x: number,
+  y: number,
+  text: string,
+  tone: ArtTone = 2,
+  width = state.cols,
+): void {
+  if (y < 0 || y >= state.rows || x >= state.cols || x + width <= 0) return;
+  const start = Math.max(0, x);
+  const end = Math.min(state.cols, x + Math.min(width, text.length));
+  for (let column = start; column < end; column += 1) {
+    const glyph = text[column - x];
+    if (glyph !== " ") cells[y * state.cols + column] = { glyph, tone };
   }
-  write(ctx, state, x, y, `${state.focus === id ? '>' : ' '}${label}`, active ? 0 : 2, width);
 }
 
-/** Draws a dotted divider on the terminal grid.
- * @param ctx CanvasRenderingContext2D drawing surface
- * @param state TerminalState grid and phosphor configuration
- * @param x number zero-based column
- * @param y number zero-based row
- * @param width number divider length in cells
- * @param tone number phosphor intensity tier
- * @returns void
+/** Groups adjacent same-tone grid cells into DOM-friendly text runs.
+ * @param cells ArtCell[] terminal glyph grid
+ * @param state TerminalState grid dimensions
+ * @returns TerminalArtRun[] positioned monochrome text fragments
  */
-function rule(ctx: CanvasRenderingContext2D, state: TerminalState, x: number, y: number, width: number, tone = 1): void {
-  write(ctx, state, x, y, '·'.repeat(Math.max(0, width)), tone, width);
+function collectRuns(cells: ArtCell[], state: TerminalState): TerminalArtRun[] {
+  const runs: TerminalArtRun[] = [];
+  for (let y = 0; y < state.rows; y += 1) {
+    let x = 0;
+    while (x < state.cols) {
+      const cell = cells[y * state.cols + x];
+      if (cell.glyph === " ") {
+        x += 1;
+        continue;
+      }
+      const start = x;
+      const tone = cell.tone;
+      let text = "";
+      while (x < state.cols) {
+        const next = cells[y * state.cols + x];
+        if (next.glyph === " " || next.tone !== tone) break;
+        text += next.glyph;
+        x += 1;
+      }
+      runs.push({ x: start, y, width: text.length, text, tone });
+    }
+  }
+  return runs;
 }
 
-/** Maps a rendered 3D frame into phosphor glyphs within the world viewport.
- * @param ctx CanvasRenderingContext2D drawing surface
+/** Converts the Threlte frame into phosphor glyphs in the world viewport.
+ * @param cells ArtCell[] terminal glyph grid
  * @param state TerminalState grid, palette and gain
  * @param source HTMLCanvasElement rendered WebGL source or null
  * @returns void
  */
-function drawWorld(ctx: CanvasRenderingContext2D, state: TerminalState, source: HTMLCanvasElement | null): void {
+function drawWorld(cells: ArtCell[], state: TerminalState, source: HTMLCanvasElement | null): void {
   const mobile = state.cols < 60;
-  const rect = mobile ? { x: 2, y: 14, width: 36, height: 17 } : { x: 3, y: 14, width: 54, height: 18 };
+  const rect = mobile
+    ? { x: 2, y: 14, width: 36, height: 17 }
+    : { x: 3, y: 14, width: 54, height: 18 };
   if (!source || !source.width || !source.height) {
-    drawFallbackWorld(ctx, state, rect.x, rect.y, rect.width, rect.height);
+    drawFallbackWorld(cells, state, rect.x, rect.y, rect.width);
     return;
   }
-  worldScratch ??= document.createElement('canvas');
+  worldScratch ??= document.createElement("canvas");
   if (worldScratch.width !== source.width) worldScratch.width = source.width;
   if (worldScratch.height !== source.height) worldScratch.height = source.height;
-  worldScratchContext ??= worldScratch.getContext('2d', { willReadFrequently: true });
+  worldScratchContext ??= worldScratch.getContext("2d", { willReadFrequently: true });
   if (!worldScratchContext) {
-    drawFallbackWorld(ctx, state, rect.x, rect.y, rect.width, rect.height);
+    drawFallbackWorld(cells, state, rect.x, rect.y, rect.width);
     return;
   }
   worldScratchContext.clearRect(0, 0, source.width, source.height);
@@ -152,11 +133,11 @@ function drawWorld(ctx: CanvasRenderingContext2D, state: TerminalState, source: 
   const characters = state.mosaic ? blocks : glyphs;
   let visible = 0;
   for (let y = 0; y < rect.height; y += 1) {
-    const top = Math.floor(y * source.height / rect.height);
-    const bottom = Math.max(top + 1, Math.floor((y + 1) * source.height / rect.height));
+    const top = Math.floor((y * source.height) / rect.height);
+    const bottom = Math.max(top + 1, Math.floor(((y + 1) * source.height) / rect.height));
     for (let x = 0; x < rect.width; x += 1) {
-      const left = Math.floor(x * source.width / rect.width);
-      const right = Math.max(left + 1, Math.floor((x + 1) * source.width / rect.width));
+      const left = Math.floor((x * source.width) / rect.width);
+      const right = Math.max(left + 1, Math.floor(((x + 1) * source.width) / rect.width));
       let brightness = 0;
       for (let py = top; py < bottom; py += 1) {
         for (let px = left; px < right; px += 1) {
@@ -166,264 +147,227 @@ function drawWorld(ctx: CanvasRenderingContext2D, state: TerminalState, source: 
       }
       brightness = Math.min(255, Math.round(brightness * state.gain));
       if (brightness < 18) continue;
-      const level = Math.max(1, Math.min(characters.length - 1, Math.floor(brightness / 255 * characters.length)));
-      write(ctx, state, rect.x + x, rect.y + y, characters[level] || '*', brightness > 210 ? 4 : brightness > 130 ? 3 : 2, 1);
+      const level = Math.max(
+        1,
+        Math.min(characters.length - 1, Math.floor((brightness / 255) * characters.length)),
+      );
+      write(
+        cells,
+        state,
+        rect.x + x,
+        rect.y + y,
+        characters[level] || "*",
+        brightness > 210 ? 4 : brightness > 130 ? 3 : 2,
+        1,
+      );
       visible += 1;
     }
   }
-  if (visible < 12) drawFallbackWorld(ctx, state, rect.x, rect.y, rect.width, rect.height);
+  if (visible < 12) drawFallbackWorld(cells, state, rect.x, rect.y, rect.width);
 }
 
-/** Draws a legible ASCII cloud, laptop, and phone while WebGL initializes.
- * @param ctx CanvasRenderingContext2D drawing surface
- * @param state TerminalState grid and phosphor configuration
+/** Draws the fallback ASCII cloud, laptop and phone before WebGL initializes.
+ * @param cells ArtCell[] terminal glyph grid
+ * @param state TerminalState grid bounds
  * @param x number viewport column
  * @param y number viewport row
  * @param width number viewport width in cells
- * @param height number viewport height in cells
  * @returns void
  */
-function drawFallbackWorld(ctx: CanvasRenderingContext2D, state: TerminalState, x: number, y: number, width: number, height: number): void {
-  const cloud = ['        +*******+          ', '    +*************+       ', '  +*******************+   ', ' +*********************+  ', '  +*******************+   ', '     +*************+      '];
-  const laptop = ['  +****************+  ', '  |##+####+####+##|  ', '  |##+####+####+##|  ', '  |################|  ', '  +################+  ', '   ++++++++++++++++   ', ' ++++++++++++++++++++ '];
-  const phone = ['  +********+  ', '  |##+##+##|  ', '  |########|  ', '  |##+##+##|  ', '  |########|  ', '  +********+  ', '     +++      '];
+function drawFallbackWorld(
+  cells: ArtCell[],
+  state: TerminalState,
+  x: number,
+  y: number,
+  width: number,
+): void {
+  const cloud = [
+    "        +*******+          ",
+    "    +*************+       ",
+    "  +*******************+   ",
+    " +*********************+  ",
+    "  +*******************+   ",
+    "     +*************+      ",
+  ];
+  const laptop = [
+    "  +****************+  ",
+    "  |##+####+####+##|  ",
+    "  |##+####+####+##|  ",
+    "  |################|  ",
+    "  +################+  ",
+    "   ++++++++++++++++   ",
+    " ++++++++++++++++++++ ",
+  ];
+  const phone = [
+    "  +********+  ",
+    "  |##+##+##|  ",
+    "  |########|  ",
+    "  |##+##+##|  ",
+    "  |########|  ",
+    "  +********+  ",
+    "     +++      ",
+  ];
   const center = Math.floor(x + width / 2);
-  cloud.forEach((line, row) => write(ctx, state, center - Math.floor(line.length / 2), y + row, line, 2, line.length));
-  laptop.forEach((line, row) => write(ctx, state, center - 17 - Math.floor(line.length / 2), y + 8 + row, line, 2, line.length));
-  phone.forEach((line, row) => write(ctx, state, center + 13 - Math.floor(line.length / 2), y + 8 + row, line, 2, line.length));
+  cloud.forEach((line, row) =>
+    write(cells, state, center - Math.floor(line.length / 2), y + row, line, 2, line.length),
+  );
+  laptop.forEach((line, row) =>
+    write(
+      cells,
+      state,
+      center - 17 - Math.floor(line.length / 2),
+      y + 8 + row,
+      line,
+      2,
+      line.length,
+    ),
+  );
+  phone.forEach((line, row) =>
+    write(
+      cells,
+      state,
+      center + 13 - Math.floor(line.length / 2),
+      y + 8 + row,
+      line,
+      2,
+      line.length,
+    ),
+  );
 }
 
-/** Draws the identity and live product headline in the first terminal rows.
- * @param ctx CanvasRenderingContext2D drawing surface
- * @param state TerminalState grid and product mode
- * @returns void
- */
-function drawHeader(ctx: CanvasRenderingContext2D, state: TerminalState): void {
-  const mobile = state.cols < 60;
-  const headerX = mobile ? 3 : 2;
-  const headerY = mobile ? 2 : 1;
-  write(ctx, state, headerX, headerY, `${Math.floor(Date.now() / 1000) % 2 ? '→' : '↗'}ARDOR / IN COMMUNICATION`, 2);
-  if (!mobile) button(ctx, state, 'home', state.cols - 19, headerY, 17, 'ARDOR.CLOUD ↗');
-  const mark = ['   ***   ', '   ***   ', '#########', '#########', '   ***   ', '  *****  ', '   ***   '];
-  mark.forEach((line, row) => write(ctx, state, mobile ? 2 : 1, (mobile ? 4 : 3) + row, line, 4, 11));
-  const panelX = mobile ? 14 : 16;
-  const panelY = mobile ? 4 : 3;
-  const panelWidth = state.cols - panelX - 4;
-  const title = mobile
-    ? ['ONE AGENT. ANY TASK.', 'FREE: GPT-6 ASTRA', 'TOP GPT MODELS', '10X TOKEN LIMITS']
-    : ['ONE AGENT. EVERY APP. ANY TASK.', 'FREE PLAN: GPT-6 ASTRA AND TOP GPT MODELS. $0 TO START.', 'GENEROUS TOKEN LIMITS. 10x USAGE IN THE LIMITED-TIME PROMO.', 'ARROWS TO EXPLORE. ENTER TO OPEN.'];
-  ctx.fillStyle = '#ffb239';
-  ctx.globalAlpha = 0.86;
-  ctx.fillRect(panelX * state.width / state.cols, panelY * state.height / state.rows, panelWidth * state.width / state.cols, (title.length + 1) * state.height / state.rows);
-  ctx.globalAlpha = 1;
-  title.forEach((line, row) => write(ctx, state, panelX + 1, panelY + row, line, 0, panelWidth - 2));
-  write(ctx, state, mobile ? 3 : 0, mobile ? 11 : 10, `USP: ${modes[state.mode].number} / ${modes[state.mode].name}`, 2, state.cols - 6);
-  write(ctx, state, mobile ? 3 : 0, mobile ? 12 : 11, mobile ? modes[state.mode].shortField : modes[state.mode].field, 2, mobile ? 34 : 54);
-  if (!mobile) write(ctx, state, 62, 12, 'CLOUD / TEAM / APPS', 1, 20);
-}
+const signalGlyphs = " .,:;-=+*ox%#@MW";
 
-/** Draws product navigation, display controls, and the current 3D story.
- * @param ctx CanvasRenderingContext2D drawing surface
- * @param state TerminalState grid, mode and display state
+/** Generates the animated signal-genesis field in the terminal grid.
+ * @param cells ArtCell[] terminal glyph grid
+ * @param state TerminalState grid, palette and animation start time
+ * @param now number requestAnimationFrame timestamp in milliseconds
  * @returns void
  */
-function drawNavigation(ctx: CanvasRenderingContext2D, state: TerminalState): void {
-  const mobile = state.cols < 60;
-  const current = modes[state.mode];
-  if (mobile) {
-    write(ctx, state, 3, 13, `[ ${current.number} / ${current.mobileProjection} ]`, 1, 34);
-    current.mobile.forEach((line, index) => write(ctx, state, 3, 31 + index, line, index === 0 ? 2 : 1, 34));
-    button(ctx, state, 'cloud', 3, 34, 16, '1 ALWAYS ON', state.mode === 'cloud');
-    button(ctx, state, 'team', 22, 34, 15, '2 TOGETHER', state.mode === 'team');
-    button(ctx, state, 'apps', 3, 36, 16, '3 REAL APPS', state.mode === 'apps');
-    button(ctx, state, 'free', 22, 36, 15, '4 FREE ACCESS');
-    button(ctx, state, 'config', 3, 38, 16, '5 DISPLAY');
-    button(ctx, state, 'story', 22, 38, 15, 'STORY [U] ↵');
-    button(ctx, state, 'color', 3, 40, 18, `COLOR: ${state.palette.id.toUpperCase()} [C]`);
-    button(ctx, state, 'secret', 22, 40, 15, 'SECRET [K] ↵');
-  } else {
-    write(ctx, state, 0, 13, `[ ${current.number} / ${current.projection} ]`, 1);
-    write(ctx, state, 62, 14, 'WHY ARDOR / 3 USPs', 2, 20);
-    rule(ctx, state, 62, 15, 20, 1);
-    (Object.keys(modes) as ModeId[]).forEach((mode, index) => button(ctx, state, mode, 62, 17 + index * 2, 20, modes[mode].menu, state.mode === mode));
-    button(ctx, state, 'free', 62, 23, 20, '4 FREE ACCESS');
-    button(ctx, state, 'config', 62, 25, 20, '5 DISPLAY CONFIG.');
-    write(ctx, state, 62, 27, 'KEYBOARD READY', 1, 20);
-    write(ctx, state, 62, 28, '↑↓←→ SELECT / ↵ OPEN', 1, 20);
-    button(ctx, state, 'story', 62, 30, 20, 'READ THIS USP [U] ↵');
-    button(ctx, state, 'help', 62, 31, 20, 'ALL SHORTCUTS [?] ↵');
-    button(ctx, state, 'color', 62, 33, 20, `COLOR: ${state.palette.id.toUpperCase()} [C]`);
-    button(ctx, state, 'secret', 62, 35, 20, 'SECRET SIGNAL [K] ↵');
-    current.lines.forEach((line, index) => write(ctx, state, 0, 33 + index, line, index === 0 ? 2 : 1, 54));
-  }
-  if (state.scanning) {
-    const barWidth = mobile ? 28 : 42;
-    const fill = Math.round((barWidth - 2) * state.scanProgress);
-    write(ctx, state, 3, mobile ? 28 : 32, 'VISUAL FIELD SWEEP', 3, barWidth);
-    write(ctx, state, 3, mobile ? 29 : 33, `[${'█'.repeat(fill)}${'░'.repeat(barWidth - fill - 2)}] ${Math.floor(state.scanProgress * 100)}%`, 2, barWidth);
-  }
-}
+function drawSignalGenesis(cells: ArtCell[], state: TerminalState, now: number): void {
+  const { cols, rows } = state;
+  const elapsed = Math.max(0, now - state.startedAt);
+  const seconds = elapsed / 1000;
+  const progress = Math.min(1, elapsed / 5200);
+  const centerX = (cols - 1) / 2;
+  const centerY = rows * 0.47;
+  const presentationX = Math.floor(centerX) - 5;
+  const presentationY = Math.floor(centerY) - 3;
+  const depth = new Float32Array(cols * rows).fill(Number.NEGATIVE_INFINITY);
+  const intensity = new Float32Array(cols * rows);
+  const pulse = (Math.sin(seconds * 0.92 - 1.2) + 1) * 0.5;
+  const yaw = seconds * 0.39;
+  const pitch = seconds * 0.31;
+  const cosYaw = Math.cos(yaw);
+  const sinYaw = Math.sin(yaw);
+  const cosPitch = Math.cos(pitch);
+  const sinPitch = Math.sin(pitch);
+  const visibility = progress > 0.74 ? 1 - Math.min(1, (progress - 0.74) / 0.22) : 1;
+  const scale =
+    Math.min(cols * 0.28, rows * 0.45) *
+    (0.48 + Math.min(1, seconds * 0.9) * 0.52) *
+    (0.35 + visibility * 0.65);
 
-/** Draws the command line, quick actions, and terminal status.
- * @param ctx CanvasRenderingContext2D drawing surface
- * @param state TerminalState grid, input and status content
- * @returns void
- */
-function drawPrompt(ctx: CanvasRenderingContext2D, state: TerminalState): void {
-  const mobile = state.cols < 60;
-  const line = mobile ? 40 : 37;
-  const actionsY = mobile ? 42 : 38;
-  const commandY = mobile ? 47 : 42;
-  const statusY = mobile ? 49 : 44;
-  const commandX = mobile ? 5 : 11;
-  const commandWidth = mobile ? 22 : state.cols - commandX - 20;
-  rule(ctx, state, mobile ? 3 : 1, line, state.cols - (mobile ? 7 : 2), 1);
-  const actions = [['examples', 'EXAMPLES [E]'], ['overview', 'OVERVIEW [A]'], ['start', 'START FREE [G]']] as const;
-  const actionX = mobile ? 28 : 66;
-  const actionWidth = mobile ? 10 : 15;
-  ctx.fillStyle = state.palette.color;
-  ctx.shadowColor = state.palette.color;
-  ctx.shadowBlur = 10;
-  ctx.fillRect(actionX * state.width / state.cols, actionsY * state.height / state.rows, actionWidth * state.width / state.cols, 3 * state.height / state.rows);
-  ctx.shadowBlur = 0;
-  if (mobile) {
-    actions.forEach(([id, label], index) => {
-      write(ctx, state, 3, actionsY + index, label, 1, 20);
-      write(ctx, state, 23, actionsY + index, '·'.repeat(4), 0, 4);
-      button(ctx, state, id, 28, actionsY + index, 10, ['EXAMPLES', 'ABOUT', 'START'][index], true, false);
-    });
-  } else {
-    const copy = ['WHAT CAN YOU MAKE WITH ARDOR?', 'ONE AGENT, FROM IDEA TO A RUNNING APP', 'DESCRIBE IT ONCE. GIVE YOUR IDEA A HOME'];
-    copy.forEach((text, index) => {
-      write(ctx, state, 1, actionsY + index, text, index === 0 ? 2 : 1, 52);
-      write(ctx, state, 55, actionsY + index, '·'.repeat(9), 0, 9);
-      button(ctx, state, actions[index][0], 66, actionsY + index, 15, actions[index][1], true, false);
-    });
-  }
-  write(ctx, state, mobile ? 3 : 1, commandY, mobile ? '> ' : 'YOU > ', 2, 8);
-  write(ctx, state, commandX, commandY, state.command.toUpperCase() || '·'.repeat(commandWidth), state.command ? 3 : 1, commandWidth);
-  button(ctx, state, 'send', state.cols - (mobile ? 11 : 17), commandY, mobile ? 9 : 14, 'SEND ↵', true);
-  const statusWidth = state.cols - 8;
-  const lines = state.status.split('\n').flatMap((text) => wrapText(text, statusWidth));
-  lines.slice(0, mobile ? 2 : 1).forEach((text, index) => write(ctx, state, mobile ? 3 : 1, statusY + index, `${index === 0 ? '↳ ' : '  '}${text}`, 1, state.cols - 6));
-  if (mobile) write(ctx, state, 3, 53, `ARDOR.CLOUD / ${state.sound ? 'AUDIO ON' : '? FOR HELP'}`, 1, 34);
-}
-
-/** Draws the centered terminal dialog and registers its interactive rows.
- * @param ctx CanvasRenderingContext2D drawing surface
- * @param state TerminalState active dialog and its content
- * @returns void
- */
-function drawDialog(ctx: CanvasRenderingContext2D, state: TerminalState): void {
-  if (!state.dialog) return;
-  const mobile = state.cols < 60;
-  const width = state.dialog === 'colors' ? 40 : mobile ? 36 : 58;
-  const height = state.dialog === 'colors' ? 27 : mobile ? 39 : 30;
-  const x = Math.floor((state.cols - width) / 2);
-  const y = Math.max(mobile ? 9 : 7, Math.floor((state.rows - height) / 2));
-  ctx.fillStyle = 'rgba(0,0,0,.985)';
-  ctx.fillRect(x * state.width / state.cols, y * state.height / state.rows, width * state.width / state.cols, height * state.height / state.rows);
-  const title: Record<Exclude<DialogId, null>, string> = {
-    help: 'TERMINAL FIELD GUIDE', config: 'DISPLAY CONFIGURATION', colors: 'CHOOSE YOUR PHOSPHOR',
-    story: 'WHY ARDOR / THE FULL STORY', examples: 'WHAT CAN YOU MAKE?', saved: 'YOUR SAVED IDEAS',
-    overview: 'MEET YOUR CLOUD AGENT', free: 'FREE ACCESS / THE DETAILS', secret: 'SECRET SIGNAL / 1987'
+  /** Smooths one normalized phase interval.
+   * @param start number normalized phase start
+   * @param end number normalized phase end
+   * @returns number eased progress in the interval
+   */
+  const ease = (start: number, end: number): number => {
+    const value = Math.max(0, Math.min(1, (progress - start) / (end - start)));
+    return value * value * (3 - 2 * value);
   };
-  const titleY = y + 1;
-  write(ctx, state, x + 2, titleY, title[state.dialog], 3, width - 7);
-  button(ctx, state, 'close', x + width - 6, titleY, 3, '[X]');
-  rule(ctx, state, x + 1, y + 3, width - 2, 1);
-  const left = x + 3;
-  const textWidth = width - 6;
-  if (state.dialog === 'help') {
-    shortcuts.forEach(([keys, description], index) => {
-      write(ctx, state, left, y + 5 + index * (mobile ? 2 : 2), keys, 3, mobile ? textWidth : 19);
-      write(ctx, state, left + (mobile ? 0 : 20), y + 5 + index * 2 + (mobile ? 1 : 0), description, 2, mobile ? textWidth : textWidth - 20);
-    });
-  } else if (state.dialog === 'colors') {
-    phosphors.forEach((color, index) => button(ctx, state, `color-${color.id}`, left, y + 5 + index * 2, textWidth, `${index + 1} ${color.label}${state.palette.id === color.id ? ' / SELECTED' : ''}`, state.palette.id === color.id));
-    write(ctx, state, left, y + height - 4, 'HOVER / ARROWS = LIVE PREVIEW', 2, textWidth);
-  } else if (state.dialog === 'config') {
-    write(ctx, state, left, y + 5, `PHOSPHOR GAIN ........ ${Math.round(state.gain * 100)}%`, 2, textWidth);
-    button(ctx, state, 'gain-down', left, y + 7, 12, 'GAIN -');
-    button(ctx, state, 'gain-up', left + 15, y + 7, 12, 'GAIN +');
-    write(ctx, state, left, y + 10, `LENS CURVATURE ....... ${Math.round(990 / state.cameraDistance)}%`, 2, textWidth);
-    button(ctx, state, 'zoom-out', left, y + 12, 12, 'ZOOM -');
-    button(ctx, state, 'zoom-in', left + 15, y + 12, 12, 'ZOOM +');
-    button(ctx, state, 'color', left, y + 15, textWidth, `PHOSPHOR COLOR: ${state.palette.label} ↵`);
-    button(ctx, state, 'raster', left, y + 17, textWidth, `RASTER: ${state.mosaic ? 'CHARACTER BLOCKS' : 'ASCII CHARACTERS'} ↵`);
-    button(ctx, state, 'orbit', left, y + 19, textWidth, `Y ROTATION: ${state.autoRotate ? 'ON' : 'OFF'} ↵`);
-    button(ctx, state, 'crt', left, y + 21, textWidth, `SCANLINES: ${state.crt ? 'ON' : 'OFF'} ↵`);
-  } else if (state.dialog === 'story' || state.dialog === 'overview' || state.dialog === 'free') {
-    const story = state.story ?? (state.dialog === 'free'
-      ? { title: freePlan.title, tag: 'FREE PLAN / LIMITED-TIME PROMO', body: freePlan.body }
-      : state.dialog === 'story' ? modes[state.mode].story : { title: 'ONE AGENT. EVERY APP. ANY TASK.', tag: 'YOUR CLOUD COMPUTER', body: 'Ardor keeps working in the cloud, builds with your team, and runs real apps with serverless infrastructure included.' });
-    write(ctx, state, left, y + 5, story.title, 3, textWidth);
-    write(ctx, state, left, y + 7, story.tag, 1, textWidth);
-    story.body.split('\n').flatMap((line) => line ? wrapText(line, textWidth) : ['']).filter(Boolean).slice(0, mobile ? 7 : 10).forEach((line, index) => write(ctx, state, left, y + 9 + index, line, 2, textWidth));
-    button(ctx, state, 'source', left, y + height - 5, 22, 'SOURCE: ARDOR.CLOUD ↗');
-    button(ctx, state, 'start', x + width - 22, y + height - 5, 18, 'START FREE ↗');
-  } else if (state.dialog === 'examples' || state.dialog === 'saved') {
-    const visible = state.dialog === 'saved' ? examples.filter((example) => state.saved.includes(example.id)) : examples;
-    if (!visible.length) {
-      write(ctx, state, left, y + 7, 'NO IDEAS SAVED YET.', 3, textWidth);
-      write(ctx, state, left, y + 9, 'OPEN EXAMPLES TO SAVE ONE.', 2, textWidth);
-    } else {
-      visible.slice(state.page * 4, state.page * 4 + 4).forEach((example, index) => {
-        const row = y + 5 + index * 4;
-        write(ctx, state, left, row, `${String(index + 1 + state.page * 4).padStart(2, '0')} / ${example.category}`, 1, textWidth);
-        button(ctx, state, `example-${example.id}`, left, row + 1, textWidth, example.title);
-        write(ctx, state, left + 1, row + 2, example.teaser, 2, textWidth - 1);
-      });
-      if (state.dialog === 'examples') button(ctx, state, 'save-example', left, y + height - 5, 19, 'SAVE IDEA +');
-      if (visible.length > 4) button(ctx, state, 'page-next', x + width - 18, y + height - 5, 15, 'NEXT >');
+
+  /** Projects a signal point and keeps the frontmost glyph in its cell.
+   * @param x number world-space horizontal coordinate
+   * @param y number world-space vertical coordinate
+   * @param z number world-space depth coordinate
+   * @param brightness number point brightness before perspective gain
+   * @returns void
+   */
+  const plot = (x: number, y: number, z: number, brightness: number): void => {
+    const rotatedY = y * cosYaw - z * sinYaw;
+    const rotatedZ = y * sinYaw + z * cosYaw;
+    const projectedX = x * cosPitch + rotatedZ * sinPitch;
+    const projectedDepth = rotatedZ * cosPitch - x * sinPitch;
+    const perspective = 6.9 / (6.9 - projectedDepth);
+    const cellX = Math.round(centerX + projectedX * scale * 0.65 * perspective);
+    const cellY = Math.round(centerY - rotatedY * scale * 0.4 * perspective);
+    if (cellX < 2 || cellX >= cols - 2 || cellY < 7 || cellY >= rows - 8) return;
+    const index = cellY * cols + cellX;
+    if (projectedDepth > depth[index]) {
+      depth[index] = projectedDepth;
+      intensity[index] = Math.min(1, brightness * (0.56 + perspective * 0.35));
     }
-  } else {
-    write(ctx, state, left, y + 5, 'A QUIET SIGNAL FROM ANOTHER TIME.', 2, textWidth);
-    write(ctx, state, left, y + 7, 'NEVER GONNA GIVE YOU UP', 3, textWidth);
-    ['      .----.      ', '     / .--. \     ', '     | (oo) |     ', '      \ \__/ /     ', '       `----`      '].forEach((line, index) => write(ctx, state, left + 9, y + 10 + index, line, 2, textWidth));
-    button(ctx, state, 'secret-play', left, y + height - 5, 16, 'PLAY [P]');
-    button(ctx, state, 'close', x + width - 22, y + height - 5, 18, 'RETURN [ESC]');
+  };
+
+  for (let segment = 0; segment < 210; segment += 1) {
+    const angle = (segment / 210) * Math.PI * 2;
+    const radius = 1.5 + 0.52 * Math.cos(angle * 3 + seconds * 0.24);
+    const ringX = radius * Math.cos(angle * 2);
+    const ringY = radius * Math.sin(angle * 2);
+    const ringDepth = 0.78 * Math.sin(angle * 3);
+    for (let point = 0; point < 15; point += 1) {
+      const theta = (point / 15) * Math.PI * 2 + seconds * 0.23;
+      const bend = 0.26 + 0.15 * pulse;
+      const ringOffset = bend * Math.cos(theta);
+      const longitudeX = Math.cos(angle);
+      const longitudeY = Math.sin(angle);
+      plot(
+        (1.65 + ringOffset) * longitudeX * (1 - pulse) + (ringX + ringOffset * longitudeX) * pulse,
+        (1.65 + ringOffset) * longitudeY * (1 - pulse) + (ringY + ringOffset * longitudeY) * pulse,
+        bend * Math.sin(theta) + ringDepth * pulse,
+        0.27 + (0.65 * (Math.cos(theta - 0.65) + 1)) / 2,
+      );
+    }
   }
-  button(ctx, state, 'close-return', left, y + height - 2, textWidth, 'RETURN TO TERMINAL ↵');
+
+  for (let ring = 0; ring < 3; ring += 1) {
+    const rotation = ring * 0.86 + seconds * 0.12;
+    const radius = 2.35 + ring * 0.13;
+    for (let segment = 0; segment < 160; segment += 1) {
+      const angle = (segment / 160) * Math.PI * 2 + seconds * (ring % 2 ? -0.3 : 0.3);
+      plot(
+        Math.cos(angle) * radius,
+        Math.sin(angle) * radius * Math.cos(rotation),
+        Math.sin(angle) * radius * Math.sin(rotation),
+        0.2 + ring * 0.06,
+      );
+    }
+  }
+
+  for (let index = 0; index < intensity.length; index += 1) {
+    if (intensity[index] <= 0.015) continue;
+    const strength = intensity[index] * (progress > 0.85 ? Math.max(0, (1 - progress) / 0.15) : 1);
+    const x = index % cols;
+    const y = Math.floor(index / cols);
+    const distance = Math.hypot(x + 0.5 - presentationX - 5, (y + 0.5 - presentationY - 3.5) * 1.5);
+    const edge = Math.max(0, Math.min(1, (distance - 7.2) / 7.2));
+    const clearance = 1 - ease(0.66, 0.765) * (1 - edge * edge * (3 - 2 * edge));
+    const glyphIndex = Math.floor(
+      Math.max(0, Math.min(1, strength)) * clearance * (signalGlyphs.length - 1),
+    );
+    const glyph = signalGlyphs[glyphIndex];
+    if (glyph !== " ")
+      write(cells, state, x, y, glyph, strength > 0.72 ? 3 : strength > 0.38 ? 1 : 2, 1);
+  }
 }
 
-/** Renders one complete phosphor terminal frame from UI state and the 3D buffer.
- * @param ctx CanvasRenderingContext2D terminal raster surface
- * @param state TerminalState current layout and interaction state
- * @param world HTMLCanvasElement rendered 3D frame or null while loading
- * @returns void
+/** Builds DOM-ready phosphor art from the animated signal or live Threlte frame.
+ * @param state TerminalState current grid, palette and scene settings
+ * @param source HTMLCanvasElement rendered Threlte scene or null before initialization
+ * @param now number animation-frame timestamp in milliseconds
+ * @returns TerminalArtRun[] grid-positioned text runs for the Svelte renderer
  */
-export function renderTerminal(ctx: CanvasRenderingContext2D, state: TerminalState, world: HTMLCanvasElement | null): void {
-  const { width, height, cols, rows } = state;
-  if (!width || !height) return;
-  ctx.clearRect(0, 0, width, height);
-  ctx.fillStyle = '#000';
-  ctx.fillRect(0, 0, width, height);
-  ctx.font = `${Math.max(8, Math.floor(Math.min(height / rows * 1.18, width / cols * 2)))}px VT323, monospace`;
-  ctx.textBaseline = 'top';
-  ctx.textAlign = 'left';
-  state.controls = [];
-  if (state.intro) {
-    const pulse = Math.floor(Date.now() / 110) % 2;
-    write(ctx, state, Math.floor(cols / 2) - 8, Math.floor(rows / 2) - 2, 'SIGNAL GENESIS', 3, 18);
-    write(ctx, state, Math.floor(cols / 2) - 8, Math.floor(rows / 2), 'ARDOR / 1987', 2, 18);
-    write(ctx, state, Math.floor(cols / 2) - 15, rows - 4, pulse ? 'PRESS ENTER OR ESCAPE TO SKIP' : 'PRESS ENTER OR ESCAPE TO SKIP ', 1, 32);
-    return;
-  }
-  drawWorld(ctx, state, world);
-  drawHeader(ctx, state);
-  drawNavigation(ctx, state);
-  drawPrompt(ctx, state);
-  const dialogControlStart = state.controls.length;
-  drawDialog(ctx, state);
-  if (state.dialog) state.controls = state.controls.slice(dialogControlStart);
-  if (state.crt) {
-    ctx.fillStyle = 'rgba(0,0,0,.04)';
-    for (let y = 1; y < rows; y += 2) ctx.fillRect(0, y * height / rows, width, Math.max(1, height / rows * 0.16));
-    const gradient = ctx.createRadialGradient(width / 2, height / 2, height * 0.22, width / 2, height / 2, height * 0.65);
-    gradient.addColorStop(0, 'rgba(0,0,0,0)');
-    gradient.addColorStop(1, 'rgba(0,0,0,.14)');
-    ctx.fillStyle = gradient;
-    ctx.fillRect(0, 0, width, height);
-  }
+export function renderTerminalArt(
+  state: TerminalState,
+  source: HTMLCanvasElement | null,
+  now: number,
+): TerminalArtRun[] {
+  const cells = Array.from({ length: state.cols * state.rows }, (): ArtCell => ({
+    glyph: " ",
+    tone: 2,
+  }));
+  if (state.intro) drawSignalGenesis(cells, state, now);
+  else drawWorld(cells, state, source);
+  return collectRuns(cells, state);
 }

@@ -1,5 +1,20 @@
 # Self-improvement ledger
 
+- 2026-12-07 — CSS selector edit seam (`src/style.css`): a font-size replacement matched both text and input rules, then a formatted shadow-line replacement failed. Root cause: non-unique and stale one-line anchors after rsvelte formatting. Canonical fix: re-read the current file and replace complete selector blocks. Validation: build passed and browser computed the grid-aligned 21.0348px type size.
+
+- 2026-12-07 — Browser DOM extraction seam (`agent-browser`): the Ardor mark query returned no element and navigation later aborted across separate Bash calls. Root cause: named browser state is not restored between invocations, and the mark is absent during intro/unmounted startup. Canonical fix: open, wait through hydration/intro, and query in one Bash invocation. Validation: extracted the exact 10×7 bitmap and the final production flow suite passed without browser errors.
+
+- 2026-12-07 — Local bundle search seam (`bash`): `rg` exited 127 because ripgrep was not installed. Root cause: assuming a host utility existed. Canonical fix: use built-in Node `fs` to inspect saved artifacts. Validation: parsed the bundle and recovered the original Path2D logo and pixel-sampling threshold.
+
+- 2026-12-07 — Svelte dialog conversion seam (`src/App.svelte`): Vite HMR displayed an invalid `</section>` close after the opening element became `<dialog>`. Root cause: the element conversion left a mismatched closing tag in the dev view. Canonical fix: pair the native dialog opening and closing tags and reload a fresh production page. Validation: clean production build, dialog open/close, focus trap and focus return.
+
+- 2026-12-07 — Multi-replacement seam (`fs-edit`): a list of old/new pairs did not apply as a batch. Root cause: that form represents one replacement, not multiple replacements. Canonical fix: issue one exact replacement per call and verify the edited source. Validation: subsequent build and browser checks passed.
+
+- 2026-12-07 — Ranged-edit seam (`fs-edit`): line anchors became stale after earlier edits shifted the source. Root cause: reusing an old view after mutating the file. Canonical fix: re-read the current file before each ranged patch or use a unique exact snippet. Validation: fresh-view edits applied and the production build passed.
+
+- 2026-12-07 — Scheme search/help seam (`fs-grep` and `api-help`): an invalid regex escape and guessed help topic raised errors. Root cause: encoding a regex metacharacter incorrectly and guessing the API category. Canonical fix: prefer literal searches or correct double escaping, and query the documented `fs` help topic. Validation: targeted search returned the expected references and API help printed the filesystem contract.
+
+
 - 2026-12-07 — Todo-update evaluation seam (`todo` and `bash` cell): the combined form failed before evaluation due to an extra closing parenthesis. Root cause: wrapping separate top-level tool calls with an unmatched close. Canonical fix: isolate tool calls into separate top-level forms and balance delimiters before eval. Validation: the standalone todo update completed and `git status`/`git log` confirmed a clean tree and commit `55f01bd`.
 
 - 2026-12-07 — Temporary artifact enumeration seam (`C:/Users/bigmo/AppData/Local/Temp`): Bash `find` resolved to Windows `find.exe` and treated `ardor*` as a search string. Root cause: assuming the Bash adapter used GNU find. Canonical fix: use `ls -lt` with a constrained glob when inspecting files. Validation: the corrected listing returned the generated Ardor screenshots.

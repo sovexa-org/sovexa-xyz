@@ -1,8 +1,14 @@
-@import url('https://fonts.googleapis.com/css2?family=VT323&display=swap');
+@font-face {
+  font-family: "Terminal";
+  src: url("./assets/ardor-terminal.woff2") format("woff2");
+  font-style: normal;
+  font-weight: 400;
+  font-display: swap;
+}
 
 :root {
   color-scheme: dark;
-  font-family: 'VT323', monospace;
+  font-family: "Terminal", monospace;
   background: #000;
   color: #ff8c33;
   font-synthesis: none;
@@ -10,15 +16,24 @@
   -webkit-font-smoothing: antialiased;
 }
 
-* { box-sizing: border-box; }
-html, body, #app { width: 100%; height: 100%; margin: 0; overflow: hidden; background: #000; }
+* {
+  box-sizing: border-box;
+}
+
+html,
+body,
+#app {
+  width: 100%;
+  height: 100%;
+  margin: 0;
+  overflow: hidden;
+  background: #000;
+}
 
 .terminal-shell {
-  width: 100vw;
-  /* 100vh is the fallback for browsers without svh; 100svh below is what they get. */
-  height: 100vh; /* stylelint-disable-line systomic/prefer-dvh */
-  height: 100svh;
   display: grid;
+  width: 100vw;
+  height: 100svh;
   place-items: center;
   overflow: hidden;
   background: #000;
@@ -26,29 +41,42 @@ html, body, #app { width: 100%; height: 100%; margin: 0; overflow: hidden; backg
 
 .terminal-screen {
   position: relative;
+  display: grid;
+  grid-template-columns: repeat(var(--cols), minmax(0, 1fr));
+  grid-template-rows: repeat(var(--rows), minmax(0, 1fr));
+  container-type: size;
   width: min(960px, 100vw);
   height: min(820px, 100svh);
   overflow: hidden;
   isolation: isolate;
+  outline: none;
+  border-radius: 2.5% / 2%;
   background: #000;
-  box-shadow: 0 0 50px rgba(255, 75, 14, .08);
+  box-shadow: 0 0 58px color-mix(in srgb, var(--phosphor) 16%, transparent);
 }
 
-.terminal-screen::after {
+.terminal-screen.crt::after {
   position: absolute;
-  z-index: 3;
+  z-index: 8;
   inset: 0;
-  content: '';
+  content: "";
   pointer-events: none;
   border-radius: 2.5% / 2%;
-  background: repeating-linear-gradient(to bottom, rgba(255, 150, 45, .04) 0 1px, rgba(0, 0, 0, .08) 1px 2px, transparent 3px 4px), radial-gradient(ellipse at center, transparent 58%, rgba(0, 0, 0, .18) 100%);
+  background:
+    repeating-linear-gradient(
+      to bottom,
+      rgba(255, 150, 45, 0.04) 0 1px,
+      rgba(0, 0, 0, 0.08) 1px 2px,
+      transparent 3px 4px
+    ),
+    radial-gradient(ellipse at center, transparent 58%, rgba(0, 0, 0, 0.2) 100%);
 }
 
 .world-renderer {
   position: absolute;
   z-index: 0;
   overflow: hidden;
-  opacity: .001;
+  opacity: 0.001;
   pointer-events: none;
 }
 
@@ -58,99 +86,202 @@ html, body, #app { width: 100%; height: 100%; margin: 0; overflow: hidden; backg
   height: 100%;
 }
 
-.world-renderer canvas { display: block; }
+.world-renderer canvas {
+  display: block;
+}
 
-.terminal-raster {
+.terminal-art {
   position: absolute;
   z-index: 1;
   inset: 0;
-  display: block;
-  width: 100%;
-  height: 100%;
-  outline: none;
-  border: 0;
-  padding: 0;
-  background: #000;
-  touch-action: none;
-  user-select: none;
-  cursor: default;
+  display: grid;
+  grid-template-columns: repeat(var(--cols), minmax(0, 1fr));
+  grid-template-rows: repeat(var(--rows), minmax(0, 1fr));
+  pointer-events: none;
 }
 
-.terminal-raster:focus-visible { outline: 1px solid #ff8c33; outline-offset: -2px; }
-
-.command-input {
+.world-interaction {
   position: absolute;
   z-index: 2;
-  left: 18%;
-  bottom: 11%;
-  width: 1px;
-  height: 1px;
+  overflow: hidden;
+  touch-action: none;
+  cursor: grab;
+}
+
+.world-interaction:active {
+  cursor: grabbing;
+}
+
+.terminal-content {
+  position: absolute;
+  z-index: 3;
+  inset: 0;
+  display: grid;
+  grid-template-columns: repeat(var(--cols), minmax(0, 1fr));
+  grid-template-rows: repeat(var(--rows), minmax(0, 1fr));
+  pointer-events: none;
+}
+
+.terminal-mark {
+  z-index: 1;
+  display: grid;
+  grid-template-columns: repeat(10, minmax(0, 1fr));
+  grid-template-rows: repeat(7, minmax(0, 1fr));
+  width: 100%;
+  height: 100%;
+  overflow: visible;
+  color: #ffd34a;
+  font-family: Terminal, monospace;
+  font-size: min(calc(118cqh / var(--rows)), calc(200cqw / var(--cols)));
+  line-height: 1;
+  filter: drop-shadow(0 0 3px rgba(255, 188, 48, 0.9)) drop-shadow(0 0 12px rgba(94, 58, 255, 0.35));
+  transform-origin: center;
+  animation: terminal-mark-flip 8s cubic-bezier(0.45, 0, 0.55, 1) infinite;
+}
+
+.terminal-mark span {
+  display: flex;
+  min-width: 0;
+  width: 100%;
+  height: 100%;
+  align-items: center;
+  justify-content: center;
+  overflow: visible;
+  white-space: pre;
+}
+
+@keyframes terminal-mark-flip {
+  0%,
+  44%,
+  68%,
+  100% {
+    transform: scaleX(1);
+  }
+  50% {
+    transform: scaleX(0.14);
+  }
+  56% {
+    transform: scaleX(-1);
+  }
+  62% {
+    transform: scaleX(-0.14);
+  }
+}
+.terminal-run {
+  z-index: 1;
+  display: flex;
+  min-width: 0;
+  overflow: hidden;
+  align-items: center;
+  padding: 0;
+  color: var(--phosphor);
+  font: inherit;
+  font-size: min(calc(118cqh / var(--rows)), calc(200cqw / var(--cols)));
+  line-height: 1;
+  letter-spacing: 0;
+  text-align: left;
+  text-shadow:
+    0 0 3px currentColor,
+    0 0 8px color-mix(in srgb, currentColor 60%, transparent),
+    0 0 16px color-mix(in srgb, var(--bleed) 32%, transparent);
+  white-space: pre;
+}
+
+button.terminal-action {
+  appearance: none;
+  border: 0;
+  background: transparent;
+  cursor: pointer;
+  pointer-events: auto;
+}
+
+.terminal-action.active {
+  color: var(--haze);
+  text-shadow: 0 0 5px var(--phosphor);
+}
+
+.terminal-action:hover,
+.terminal-action:focus-visible {
+  outline: 1px solid color-mix(in srgb, var(--phosphor) 80%, white);
+  outline-offset: -1px;
+  background: color-mix(in srgb, var(--phosphor) 76%, transparent);
+  color: #170900;
+  text-shadow: none;
+}
+
+.terminal-panel {
+  z-index: 0;
+  min-width: 0;
+  pointer-events: none;
+}
+
+.terminal-panel.promo {
+  background: rgba(255, 178, 57, 0.86);
+  box-shadow: 0 0 12px color-mix(in srgb, var(--phosphor) 45%, transparent);
+}
+
+.terminal-panel.action {
+  background: var(--phosphor);
+  box-shadow: 0 0 12px color-mix(in srgb, var(--phosphor) 70%, transparent);
+}
+
+.command-form {
+  display: contents;
+}
+
+.command-input {
+  z-index: 4;
+  width: 100%;
+  min-width: 0;
   padding: 0;
   border: 0;
-  opacity: 0;
-  pointer-events: none;
-  background: none;
-  color: transparent;
-  font-size: 16px;
-}
-
-.command-input:focus {
-  z-index: 5;
-  left: 12%;
-  width: 76%;
-  height: 2.4rem;
-  padding: 0 .6rem;
-  border: 1px solid #ff8c33;
-  background: #050200;
-  color: #ffc77a;
-  font: 1.25rem 'VT323', monospace;
-  opacity: 1;
+  outline: 0;
+  background: transparent;
+  color: var(--phosphor);
+  caret-color: var(--phosphor);
+  font: inherit;
+  font-size: min(calc(118cqh / var(--rows)), calc(200cqw / var(--cols)));
+  line-height: 1;
+  letter-spacing: 0;
+  text-shadow: 0 0 4px var(--phosphor);
+  text-transform: uppercase;
   pointer-events: auto;
+}
+
+.command-input::placeholder {
+  color: var(--bleed);
+  opacity: 0.7;
+}
+
+.command-input:focus-visible {
   outline: 1px solid #fff0c6;
+  outline-offset: -1px;
+  background: rgba(0, 0, 0, 0.85);
 }
 
-.terminal-accessibility {
+.dialog-backdrop {
   position: absolute;
-  z-index: 4;
-  top: 8px;
-  left: 8px;
-  display: flex;
-  flex-direction: column;
-  gap: 4px;
-  width: 1px;
-  height: 1px;
+  z-index: 5;
+  inset: 0;
+  background: rgba(0, 0, 0, 0.24);
+}
+
+.terminal-dialog {
+  z-index: 6;
+  display: grid;
+  grid-template-columns: repeat(var(--dialog-cols), minmax(0, 1fr));
+  grid-template-rows: repeat(var(--dialog-rows), minmax(0, 1fr));
+  min-width: 0;
+  max-width: none;
+  max-height: none;
+  margin: 0;
+  padding: 0;
   overflow: hidden;
-  clip: rect(0, 0, 0, 0);
-  clip-path: inset(50%);
-  white-space: nowrap;
-}
-
-.terminal-accessibility:focus-within {
-  width: min(320px, calc(100% - 16px));
-  height: auto;
-  max-height: calc(100% - 16px);
-  padding: 8px;
-  overflow: auto;
-  clip: auto;
-  clip-path: none;
-  border: 1px solid #ff8c33;
-  background: rgba(0, 0, 0, .98);
-  box-shadow: 0 0 16px rgba(255, 140, 51, .35);
-}
-
-.terminal-accessibility button {
-  padding: 4px 8px;
-  border: 1px solid rgba(255, 140, 51, .35);
-  background: #080401;
-  color: #ff8c33;
-  font: 1.1rem 'VT323', monospace;
-  text-align: left;
-}
-
-.terminal-accessibility button:focus-visible {
-  outline: 2px solid #fff0c6;
-  background: #ffb239;
-  color: #241205;
+  border: 1px solid color-mix(in srgb, var(--phosphor) 74%, transparent);
+  border-radius: 0;
+  background: rgba(2, 1, 0, 0.985);
+  color: var(--phosphor);
+  box-shadow: 0 0 24px color-mix(in srgb, var(--phosphor) 28%, transparent);
 }
 
 .visually-hidden {
@@ -166,9 +297,19 @@ html, body, #app { width: 100%; height: 100%; margin: 0; overflow: hidden; backg
 }
 
 @media (max-width: 650px) {
-  .terminal-screen { width: 100vw; height: 100svh; }
+  .terminal-screen {
+    width: 100vw;
+    height: 100svh;
+  }
 }
 
 @media (prefers-reduced-motion: reduce) {
-  *, *::before, *::after { transition: none !important; }
+  *,
+  *::before,
+  *::after {
+    transition: none !important;
+  }
+  .terminal-mark {
+    animation: none;
+  }
 }
