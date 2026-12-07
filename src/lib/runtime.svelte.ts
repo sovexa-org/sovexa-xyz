@@ -14,9 +14,9 @@ import {
   type PaletteId,
   type Story,
 } from "./content";
-import { installDebugHook } from "./debug-hooks";
+import { installDebugHook, clearDebugHook } from "./debug-hooks.svelte";
 import { GlyphMatrix } from "./glyph-matrix.svelte";
-import { resolveLayout } from "./layout";
+import { resolveLayout, setViewportWidth, viewLayout } from "./layout.svelte";
 import type { Region } from "./regions";
 import { RickrollPlayer } from "./rickroll.svelte";
 import type { SceneView } from "./scene-view";
@@ -188,7 +188,8 @@ export class TerminalRuntime {
    * @returns void
    */
   resize(): void {
-    const layout = resolveLayout(innerWidth);
+    setViewportWidth(innerWidth);
+    const layout = viewLayout();
     this.state.mobile = layout.mobile;
     this.worldRect = { ...layout.worldRect };
     if (this.grid.cols !== layout.cols || this.grid.rows !== layout.rows) {
@@ -960,6 +961,8 @@ export class TerminalRuntime {
    */
   dispose(): void {
     cancelAnimationFrame(this.frame);
+    clearDebugHook("runtime");
+    clearDebugHook("state");
     this.audio.dispose();
     this.rick.close();
   }

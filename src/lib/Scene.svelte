@@ -16,17 +16,16 @@
   import TeamWorld from "./world/TeamWorld.svelte";
   import AppsWorld from "./world/AppsWorld.svelte";
   import WorldCamera from "./world/WorldCamera.svelte";
-  import type { CrtPalette } from "./palette";
   import type { GlyphMatrix } from "./glyph-matrix.svelte";
   import { CELL_HEIGHT, CELL_WIDTH } from "./glyphs";
-  import type { ModeId } from "./content";
+  import type { ModeId, Phosphor } from "./content";
   import type { SceneView } from "./scene-view";
-  import { installDebugHook } from "./debug-hooks";
+  import { installDebugHook } from "./debug-hooks.svelte";
 
   interface Props {
     grid: GlyphMatrix;
     mode: ModeId;
-    palette: CrtPalette;
+    palette: Phosphor;
     auto: boolean;
     reduced: boolean;
     rotation: number;
@@ -136,7 +135,7 @@
 
   $effect(() => {
     onReady(view);
-    installDebugHook("scene" as never, {
+    installDebugHook("scene", {
       renderer,
       scene,
       worldTarget,
@@ -145,7 +144,7 @@
       quadCamera,
       composite: () => composite,
       glass: () => glass,
-    } as never);
+    });
   });
 
   /** Swaps all three pass groups so exactly one is visible per render.

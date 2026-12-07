@@ -2,12 +2,12 @@
   import { T, useTask, useThrelte } from "@threlte/core";
   import { untrack } from "svelte";
   import { Vector2, Vector3, type Texture } from "three";
-  import type { CrtPalette } from "../palette";
-  import { GLASS_FRAGMENT_SHADER, GLASS_VERTEX_SHADER } from "../crt-shaders";
+    import { GLASS_FRAGMENT_SHADER, GLASS_VERTEX_SHADER } from "../crt-shaders";
+  import type { Phosphor } from "../content";
 
   interface Props {
     terminalTexture: Texture;
-    palette: CrtPalette;
+    palette: Phosphor;
     curvature?: number;
     glow?: number;
     gain?: number;

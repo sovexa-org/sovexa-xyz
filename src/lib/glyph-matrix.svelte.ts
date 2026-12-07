@@ -41,7 +41,7 @@ export class GlyphMatrix {
   private readonly ctx: CanvasRenderingContext2D;
   private readonly current: Uint32Array;
   private readonly previous: Uint32Array;
-  private readonly atlases: HTMLCanvasElement[];
+  private atlases: HTMLCanvasElement[] | null = null;
   private dirty = true;
 
   /** Builds a matrix of the requested terminal size.
@@ -65,8 +65,17 @@ export class GlyphMatrix {
     this.ctx = context;
     this.current = new Uint32Array(cols * rows);
     this.previous = new Uint32Array(cols * rows).fill(0xffff_ffff);
-    this.atlases = TONE_COLORS.map((color) => buildGlyphAtlas(color, this.fontFamily));
     this.clear();
+  }
+
+  /** Builds the tone atlases on first paint rather than at construction.
+   * Sampling needs a live 2D context, so deferring keeps construction DOM-free
+   * and repeatable, matching the lazy discipline used for the Ardor mark.
+   * @returns HTMLCanvasElement[] one atlas strip per tone
+   */
+  private toneAtlases(): HTMLCanvasElement[] {
+    this.atlases ??= TONE_COLORS.map((color) => buildGlyphAtlas(color, this.fontFamily));
+    return this.atlases;
   }
 
 
@@ -221,8 +230,9 @@ export class GlyphMatrix {
       ctx.fillStyle = TONE_COLORS[backdrop] ?? TONE_COLORS[0];
       ctx.fillRect(left, top, CELL_WIDTH, CELL_HEIGHT);
       if (glyph !== 0) {
+        const atlases = this.toneAtlases();
         ctx.drawImage(
-          this.atlases[tone] ?? this.atlases[1],
+          atlases[tone] ?? atlases[1],
           glyph * CELL_WIDTH,
           0,
           CELL_WIDTH,
