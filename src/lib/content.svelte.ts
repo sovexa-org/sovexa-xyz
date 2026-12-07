@@ -323,7 +323,7 @@ export const freePlan: Story = {
   id: "free",
   title: "TOP GPT MODELS. FREE PLAN.",
   tag: "04 / FREE ACCESS / $0 A MONTH",
-  body: "The Free plan costs nothing and comes with a generous token allowance, enough to build something real. It renews in rolling 5-hour and weekly windows.\n\nGPT-6 ASTRA + GPT-6 SOL\nOur top GPT models are open on every plan, Free included, in a limited-time promo with 10x usage.\n\nGPT-5.6 TERRA + GPT-6 LUNA\nPart of the Free plan as standard.",
+  body: "The Free plan costs nothing and comes with a generous token allowance, enough to build something real. It renews in rolling 5-hour and weekly windows.\n\nGPT-6 ASTRA + GPT-6 SOL\nOur top GPT models are open on every plan, Free included, in a limited-time promo with 10\u00D7 usage.\n\nGPT-5.6 TERRA + GPT-6 LUNA\nPart of the Free plan as standard.",
 };
 
 export const shortcuts: Array<[string, string]> = [

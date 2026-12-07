@@ -58,6 +58,8 @@ export class TerminalRuntime {
   private dragging = false;
   private dragX = 0;
   private scanStartedAt = 0;
+  /** Whether the next dialog should present as keyboard-driven. */
+  private openFromKeyboard = true;
   /** Creates the runtime with reduced-motion aware defaults.
    * @param options {reduced} motion preference resolved at boot
    */
@@ -210,11 +212,15 @@ export class TerminalRuntime {
   }
 
   /** Opens a dialog, resetting its paging and choosing an initial focus.
+   * The reference marks the focused control with a leading `>` only when the
+   * dialog was opened from the keyboard; a command typed into the prompt opens
+   * the same dialog without any marker, so the input source is explicit here.
    * @param dialog DialogId dialog to display
    * @param message Story | null optional copy for the message dialog
+   * @param fromKeyboard boolean whether a key opened this dialog
    * @returns void
    */
-  open = (dialog: DialogId, message: Story | null = null): void => {
+  open = (dialog: DialogId, message: Story | null = null, fromKeyboard = this.openFromKeyboard): void => {
     if (!this.state.dialog) this.state.modalOrigin = this.state.focus ?? this.state.mode;
     if (this.state.dialog === "rickroll") this.rick.close();
     this.state.dialog = dialog;
@@ -229,10 +235,7 @@ export class TerminalRuntime {
     this.state.worldVisibility = 0;
     this.state.commandFocused = false;
     this.state.focus = null;
-    // A dialog opened from the keyboard marks its default control, so the
-    // reference shows a leading marker there. Hover and pointer activation
-    // clear this again when they take over.
-    this.state.keyboard = true;
+    this.state.keyboard = fromKeyboard;
     this.state.pendingFocus =
       dialog === "rickroll"
         ? "rick-play"
@@ -244,7 +247,7 @@ export class TerminalRuntime {
               ? null
               : dialog === "list" || dialog === "saved"
                 ? "@list"
-                : null;
+                : "detail-return";
     if (dialog === "rickroll") {
       this.rick.open(this.state.dialogStart);
       this.setStatus(
@@ -714,6 +717,22 @@ export class TerminalRuntime {
     this.state.command = "";
     this.commandHistory.push(trimmed);
     this.historyIndex = this.commandHistory.length;
+    // A command typed into the prompt opens dialogs unmarked in the reference,
+    // unlike the same dialog reached by a key. The flag makes every open()
+    // inside this command inherit that input source.
+    this.openFromKeyboard = false;
+    try {
+      this.dispatchCommand(trimmed);
+    } finally {
+      this.openFromKeyboard = true;
+    }
+  };
+
+  /** Routes one trimmed command to its effect.
+   * @param trimmed string upper-cased command without surrounding space
+   * @returns void
+   */
+  private dispatchCommand(trimmed: string): void {
     const [word = "", argument = ""] = trimmed.toUpperCase().split(/\s+/);
     if (["CLOUD", "ANYWHERE", "1", "01"].includes(word)) this.setMode("cloud");
     else if (["TEAM", "TOGETHER", "CONNECT", "2", "02"].includes(word)) this.setMode("team");
