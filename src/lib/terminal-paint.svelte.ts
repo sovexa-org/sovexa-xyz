@@ -244,6 +244,7 @@ function bar(
  * @param width number control width in cells
  * @param label string control label
  * @param callback () => void invoked on activation
+ * @param showMarker boolean whether focus may draw the leading marker
  * @returns Region the painted region
  */
 function marked(
@@ -254,11 +255,12 @@ function marked(
   width: number,
   label: string,
   callback: () => void,
+  showMarker = true,
 ): Region {
   const { state, grid } = deps;
   const focused = state.focus === id;
   if (focused) grid.fill(x, y, width, 1, " ", 5, 4);
-  const marker = state.keyboard && focused && state.dialog !== null;
+  const marker = showMarker && state.keyboard && focused && state.dialog !== null;
   const text = (marker ? ">" : " ") + label;
   grid.text(x, y, text, focused ? 5 : state.hover === id ? 3 : 2, focused ? 4 : 0, width);
   return { id, x, y, w: width, h: 1, label, callback };
@@ -654,7 +656,7 @@ function paintDetail(
     if (state.detailPage > 0) out.push(plain(deps, "detail-prev", left, navRow, 9, "< PREV", () => deps.pageDetail(-1)));
     grid.text(x + Math.floor(w / 2) - 2, navRow, `${state.detailPage + 1}/${state.detailPages}`, 2);
     if (state.detailPage < state.detailPages - 1)
-      out.push(plain(deps, "detail-next", x + w - 12, navRow, 9, "NEXT >", () => deps.pageDetail(1)));
+      out.push(plain(deps, "detail-next", x + w - 11, navRow, 9, "NEXT >", () => deps.pageDetail(1)));
   }
   out.push(linkControl(deps, "detail-source", left, y + h - 6, width, "SOURCE: ARDOR.CLOUD \u2197", "home", true));
   const half = Math.floor((width - 2) / 2);
@@ -673,7 +675,7 @@ function paintDetail(
     );
   out.push(linkControl(deps, "detail-start", left + half + 2, y + h - 4, width - half - 2, "START FREE \u2197", "start"));
   out.push(
-    plain(
+    marked(
       deps,
       "detail-return",
       left,
@@ -742,7 +744,7 @@ function paintList(
     const row = y + 10 + index * 4;
     grid.text(left, row - 1, `${String(ordinal + 1).padStart(2, "0")} / ${study.tag}`, 2, 0, width);
     out.push(
-      plain(
+      marked(
         deps,
         `case-${study.id}`,
         left,
@@ -762,7 +764,7 @@ function paintList(
       out.push(plain(deps, "list-next", x + w - 13, y + h - 6, 10, "NEXT >", () => deps.pageList(1)));
   }
   out.push(
-    plain(
+    marked(
       deps,
       "saved-list",
       left,
@@ -772,7 +774,7 @@ function paintList(
       () => deps.open(savedOnly ? "list" : "saved"),
     ),
   );
-  out.push(plain(deps, "list-return", left, y + h - 2, width, "RETURN TO TERMINAL \u21B5", deps.close));
+  out.push(marked(deps, "list-return", left, y + h - 2, width, "RETURN TO TERMINAL \u21B5", deps.close));
 }
 
 /** Resolves which examples the list dialog currently shows.
@@ -834,11 +836,11 @@ function paintConfig(deps: PaintDeps, out: Region[], x: number, y: number, w: nu
   out.push(track(deps, "gain", left, y + 8, width, (state.gain - 0.6) / 1.2, deps.setGain, "Phosphor brightness"));
   grid.text(left, y + 10, `LENS CURVATURE ..... ${Math.round(state.lens * 1000)}`, 1, 0, width);
   out.push(track(deps, "lens", left, y + 11, width, state.lens / 0.18, deps.setLens, "Glass lens curvature"));
-  out.push(plain(deps, "config-color", left, y + 13, width, `PHOSPHOR COLOR: ${state.color.toUpperCase()} \u21B5`, deps.openColors));
+  out.push(marked(deps, "config-color", left, y + 13, width, `PHOSPHOR COLOR: ${state.color.toUpperCase()} \u21B5`, deps.openColors));
   grid.text(left, y + 15, `GLYPH GLOW ........ ${Math.round(state.glow * 100)}%`, 1, 0, width);
   out.push(track(deps, "glow", left, y + 16, width, state.glow / 1.4, deps.setGlow, "Character glow, not a screen border"));
   out.push(
-    plain(
+    marked(
       deps,
       "config-raster",
       left,
@@ -848,13 +850,13 @@ function paintConfig(deps: PaintDeps, out: Region[], x: number, y: number, w: nu
       deps.toggleMosaic,
     ),
   );
-  out.push(plain(deps, "config-orbit", left, y + 20, width, `Y ROTATION: ${state.auto ? "ON" : "OFF"} \u21B5`, deps.toggleAuto));
-  out.push(plain(deps, "config-crt", left, y + 22, width, `SCANLINES: ${state.crt ? "ON" : "OFF"} \u21B5`, deps.toggleCrt));
+  out.push(marked(deps, "config-orbit", left, y + 20, width, `Y ROTATION: ${state.auto ? "ON" : "OFF"} \u21B5`, deps.toggleAuto));
+  out.push(marked(deps, "config-crt", left, y + 22, width, `SCANLINES: ${state.crt ? "ON" : "OFF"} \u21B5`, deps.toggleCrt));
   out.push(
-    plain(deps, "config-sound", left, y + 24, width, `AMBIENT AUDIO: ${deps.audio.active ? "ON" : "OFF"} \u21B5`, deps.toggleSound),
+    marked(deps, "config-sound", left, y + 24, width, `AMBIENT AUDIO: ${deps.audio.active ? "ON" : "OFF"} \u21B5`, deps.toggleSound),
   );
-  out.push(plain(deps, "config-reset", left, y + h - 5, width, "RESTORE DISPLAY DEFAULTS \u21BA", deps.resetConfig));
-  out.push(plain(deps, "config-return", left, y + h - 3, width, "RETURN TO TERMINAL \u21B5", deps.close));
+  out.push(marked(deps, "config-reset", left, y + h - 5, width, "RESTORE DISPLAY DEFAULTS \u21BA", deps.resetConfig));
+  out.push(marked(deps, "config-return", left, y + h - 3, width, "RETURN TO TERMINAL \u21B5", deps.close));
 }
 
 /** Paints the phosphor picker with live preview highlighting.
@@ -888,7 +890,7 @@ function paintColors(deps: PaintDeps, out: Region[], x: number, y: number, w: nu
   });
   grid.text(left, y + h - 6, "HOVER / ARROWS = LIVE PREVIEW", 2, 0, width);
   grid.text(left, y + h - 5, "ENTER KEEP / ESC CANCEL", 2, 0, width);
-  out.push(plain(deps, "colors-return", left, y + h - 3, width, "KEEP ORIGINAL COLOR \u21B5", deps.returnFromColors));
+  out.push(marked(deps, "colors-return", left, y + h - 3, width, "KEEP ORIGINAL COLOR \u21B5", deps.returnFromColors));
   for (const region of out) {
     if (region.id.startsWith("color-")) {
       const id = region.id.slice(6);
@@ -923,8 +925,8 @@ function paintRickroll(deps: PaintDeps, out: Region[], x: number, y: number, w: 
   const filled = Math.floor(barWidth * rick.progress);
   grid.text(left, y + h - 5, "[" + "=".repeat(filled) + ".".repeat(barWidth - filled) + "]", 2);
   const half = Math.floor(barWidth / 2);
-  out.push(plain(deps, "rick-play", left, y + h - 3, half, `${rick.playing ? "PAUSE" : "PLAY"} [P]`, deps.toggleRick));
-  out.push(plain(deps, "rick-replay", left + half + 2, y + h - 3, barWidth - half - 2, "REPLAY [0]", deps.replayRick));
+  out.push(marked(deps, "rick-play", left, y + h - 3, half, `${rick.playing ? "PAUSE" : "PLAY"} [P]`, deps.toggleRick));
+  out.push(marked(deps, "rick-replay", left + half + 2, y + h - 3, barWidth - half - 2, "REPLAY [0]", deps.replayRick));
   out.push(plain(deps, "rick-return", left, y + h - 2, width, "RETURN TO TERMINAL [ESC]", deps.close));
 }
 

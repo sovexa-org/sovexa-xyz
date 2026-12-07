@@ -241,10 +241,10 @@ export class TerminalRuntime {
           : dialog === "help"
             ? "guide-return"
             : dialog === "colors"
-              ? `color-${this.state.color}`
+              ? null
               : dialog === "list" || dialog === "saved"
                 ? "@list"
-                : "@detail";
+                : null;
     if (dialog === "rickroll") {
       this.rick.open(this.state.dialogStart);
       this.setStatus(
@@ -859,7 +859,15 @@ export class TerminalRuntime {
     }
     if (state.dialog === "rickroll") this.rick.tick(now);
     if (state.pendingFocus && this.regions.length) {
-      const id = state.pendingFocus.startsWith("@") ? null : state.pendingFocus;
+      // "@list" means the first case row, which is what the reference marks
+      // when the examples dialog opens. Resolve it to the control that exists
+      // on this frame rather than to a placeholder id.
+      const id =
+        state.pendingFocus === "@list"
+          ? (this.regions.find((region) => region.id.startsWith("case-"))?.id ?? null)
+          : state.pendingFocus.startsWith("@")
+            ? null
+            : state.pendingFocus;
       if (id && this.regions.some((region) => region.id === id)) {
         state.focus = id;
         state.pendingFocus = null;
