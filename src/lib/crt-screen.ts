@@ -144,7 +144,12 @@ export class CrtScreen {
       Math.round(this.rect.h * CELL_HEIGHT),
       this.reduced,
     );
-    this.worldCamera = new PerspectiveCamera(35, this.rect.w / this.rect.h, 0.1, 100);
+    this.worldCamera = new PerspectiveCamera(
+      32,
+      (this.rect.w * CELL_WIDTH) / (this.rect.h * CELL_HEIGHT),
+      0.1,
+      80,
+    );
     this.worldCamera.position.set(0, 0, 13.2);
 
     const gridTexture = new Texture(this.grid.canvas);
@@ -275,7 +280,7 @@ export class CrtScreen {
     );
     this.target.setSize(cols * CELL_WIDTH, rows * CELL_HEIGHT);
     this.world.resize(rect.w * CELL_WIDTH, rect.h * CELL_HEIGHT);
-    this.worldCamera.aspect = rect.w / rect.h;
+    this.worldCamera.aspect = (rect.w * CELL_WIDTH) / (rect.h * CELL_HEIGHT);
     this.worldCamera.updateProjectionMatrix();
     this.resizeCanvas();
   }
