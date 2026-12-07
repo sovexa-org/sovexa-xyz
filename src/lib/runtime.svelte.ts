@@ -229,6 +229,10 @@ export class TerminalRuntime {
     this.state.worldVisibility = 0;
     this.state.commandFocused = false;
     this.state.focus = null;
+    // A dialog opened from the keyboard marks its default control, so the
+    // reference shows a leading marker there. Hover and pointer activation
+    // clear this again when they take over.
+    this.state.keyboard = true;
     this.state.pendingFocus =
       dialog === "rickroll"
         ? "rick-play"
@@ -859,8 +863,11 @@ export class TerminalRuntime {
       if (id && this.regions.some((region) => region.id === id)) {
         state.focus = id;
         state.pendingFocus = null;
-      } else if (!state.pendingFocus.startsWith("@")) state.pendingFocus = null;
-      else state.pendingFocus = null;
+      }
+      // A deferred focus is kept until the control it names has been painted.
+      // The dialog box animates open over several frames, so its controls do
+      // not exist on the first frame; dropping the request then would leave
+      // the dialog with no focused control and no marker.
     }
     state.worldVisibility = state.dialog ? 0 : reveal;
   }

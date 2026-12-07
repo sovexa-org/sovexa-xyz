@@ -233,6 +233,37 @@ function bar(
   return region;
 }
 
+/** Paints a dialog return control that shows a leading marker when focused.
+ * The marker occupies one column, so the label is inset by one and the width
+ * shrinks to match, unlike plain(), whose callers already carry their own
+ * padding.
+ * @param deps PaintDeps paint context
+ * @param id string region identifier
+ * @param x number zero-based column
+ * @param y number zero-based row
+ * @param width number control width in cells
+ * @param label string control label
+ * @param callback () => void invoked on activation
+ * @returns Region the painted region
+ */
+function marked(
+  deps: PaintDeps,
+  id: string,
+  x: number,
+  y: number,
+  width: number,
+  label: string,
+  callback: () => void,
+): Region {
+  const { state, grid } = deps;
+  const focused = state.focus === id;
+  if (focused) grid.fill(x, y, width, 1, " ", 5, 4);
+  const marker = state.keyboard && focused && state.dialog !== null;
+  const text = (marker ? ">" : " ") + label;
+  grid.text(x, y, text, focused ? 5 : state.hover === id ? 3 : 2, focused ? 4 : 0, width);
+  return { id, x, y, w: width, h: 1, label, callback };
+}
+
 /** Paints a label-only control that fills its row when focused.
  * @param deps PaintDeps paint context
  * @param id string region identifier
@@ -782,7 +813,7 @@ function paintHelp(deps: PaintDeps, out: Region[], x: number, y: number, w: numb
   wrapText("Product explorer only. Real work starts in Ardor.", width).forEach((line, index) =>
     grid.text(left, y + h - 5 + index, line, 2),
   );
-  out.push(plain(deps, "guide-return", left, y + h - 2, width, "RETURN TO TERMINAL \u21B5", deps.close));
+  out.push(marked(deps, "guide-return", left, y + h - 2, width, "RETURN TO TERMINAL \u21B5", deps.close));
 }
 
 /** Paints the display configuration dialog with live range tracks.
@@ -948,9 +979,8 @@ function paintDialog(deps: PaintDeps, out: Region[]): void {
       : mobile
         ? 9
         : 10;
-  for (let row = 10; row < grid.rows - 1; row += 1) {
-    for (let column = 2; column < grid.cols - 2; column += 1) grid.put(column, row, " ", 1, 1);
-  }
+  // The reference draws the dialog over the live screen instead of blanking
+  // the field behind it, so the base layout stays visible around the box.
   const progress = reduced ? 1 : Math.min(1, (state.now - state.dialogStart) / 230);
   let shown = Math.max(1, Math.floor(height * progress));
   if (state.dialogClosing)
