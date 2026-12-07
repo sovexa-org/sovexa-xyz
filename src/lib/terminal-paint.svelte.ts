@@ -398,7 +398,7 @@ function paintHeader(deps: PaintDeps, out: Region[]): void {
         "A R D O R / PRODUCT TERMINAL",
         "ONE AGENT. EVERY APP. ANY TASK.",
         "FREE PLAN: GPT-6 ASTRA AND TOP GPT MODELS. $0 TO START.",
-        "GENEROUS TOKEN LIMITS. 10x USAGE IN THE LIMITED-TIME PROMO.",
+        "GENEROUS TOKEN LIMITS. 10\u00D7 USAGE IN THE LIMITED-TIME PROMO.",
         "ARROWS TO EXPLORE. ENTER TO OPEN.",
       ];
   promo.forEach((line, index) => grid.text(left + 1, 4 + index, line, index === 0 ? 3 : 5, 4, width - 2));
@@ -445,7 +445,7 @@ function paintModePanel(deps: PaintDeps, out: Region[]): void {
     return;
   }
   grid.text(3, 13, `[ ${mode.number} / ${mode.projection} ]`, 2);
-  grid.text(60, 14, "WHY ARDOR / 3 USPS", 1);
+  grid.text(60, 14, "WHY ARDOR / 3 USPs", 1);
   grid.rule(60, 15, 20, 2, ".");
   (["cloud", "team", "apps"] as ModeId[]).forEach((id, index) =>
     out.push(bar(deps, id, 60, 17 + index * 2, 20, modes[id].menu, state.mode === id)),
@@ -480,8 +480,8 @@ function paintFooter(deps: PaintDeps, out: Region[]): void {
   const { state, grid, reduced } = deps;
   const mobile = state.mobile;
   const cols = grid.cols;
-  const ruleY = mobile ? 40 : 37;
-  const actionY = mobile ? 42 : 38;
+  const ruleY = mobile ? 40 : 36;
+  const actionY = mobile ? 42 : 37;
   const commandY = mobile ? 47 : 42;
   const statusY = mobile ? 49 : 44;
   const commandX = mobile ? 5 : 11;
@@ -489,7 +489,7 @@ function paintFooter(deps: PaintDeps, out: Region[]): void {
   const labels = mobile
     ? ["make something", "meet your agent", "start for free"]
     : ["what can you make with Ardor?", "one agent, from idea to a running app", "describe it once. give your idea a home"];
-  const actionX = mobile ? 22 : cols - 19;
+  const actionX = mobile ? 23 : cols - 18;
   const actionWidth = 15;
   grid.rule(3, ruleY, cols - 7, 2);
   const actions: Array<[string, string]> = [
@@ -499,8 +499,10 @@ function paintFooter(deps: PaintDeps, out: Region[]): void {
   ];
   actions.forEach(([id, label], index) => {
     const copy = labels[index].slice(0, actionX - 5);
-    grid.text(3, actionY + index, copy, 2);
-    grid.text(4 + copy.length, actionY + index, ".".repeat(Math.max(0, actionX - copy.length - 5)), 7);
+    const labelX = 3;
+    grid.text(labelX, actionY + index, copy, 2);
+    const dotStart = labelX + copy.length + 1;
+    grid.text(dotStart, actionY + index, ".".repeat(Math.max(0, actionX - dotStart - 2)), 7);
     out.push(
       id === "examples"
         ? plain(deps, id, actionX, actionY + index, actionWidth, label, () => deps.open("list"))
