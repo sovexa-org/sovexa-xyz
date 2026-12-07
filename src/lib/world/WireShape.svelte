@@ -1,6 +1,13 @@
 <script lang="ts">
   import { T } from "@threlte/core";
-  import { BoxGeometry, EdgesGeometry, SphereGeometry, type BufferGeometry } from "three";
+  import {
+    BoxGeometry,
+    EdgesGeometry,
+    SphereGeometry,
+    type BufferGeometry,
+    type LineSegments,
+    type Mesh,
+  } from "three";
 
   interface Props {
     kind: "box" | "sphere";
@@ -29,8 +36,8 @@
   );
   let edges = $derived(edge ? new EdgesGeometry(geometry, 28) : null);
 
-  let mesh = $state<import("three").Mesh | undefined>(undefined);
-  let lines = $state<import("three").LineSegments | undefined>(undefined);
+  let mesh = $state<Mesh | undefined>(undefined);
+  let lines = $state<LineSegments | undefined>(undefined);
 
   $effect(() => {
     if (mesh) mesh.geometry = geometry;

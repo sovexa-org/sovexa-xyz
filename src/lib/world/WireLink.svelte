@@ -1,7 +1,13 @@
 <script lang="ts">
   import { T, useTask } from "@threlte/core";
   import { untrack } from "svelte";
-  import { CatmullRomCurve3, SphereGeometry, TubeGeometry, Vector3 } from "three";
+  import {
+    CatmullRomCurve3,
+    SphereGeometry,
+    TubeGeometry,
+    Vector3,
+    type Mesh,
+  } from "three";
 
   interface Props {
     points: Array<[number, number, number]>;
@@ -27,8 +33,8 @@
   const tube = new TubeGeometry(curve, 44, initial.radius, 6, false);
   const packetGeometry = new SphereGeometry(initial.packetSize, 10, 8);
 
-  let tubeMesh = $state<import("three").Mesh | undefined>(undefined);
-  let packetMesh = $state<import("three").Mesh | undefined>(undefined);
+  let tubeMesh = $state<Mesh | undefined>(undefined);
+  let packetMesh = $state<Mesh | undefined>(undefined);
   let elapsed = $state(0);
   let packet = $state<[number, number, number]>([0, 0, 0]);
   let packetRotY = $state(0);

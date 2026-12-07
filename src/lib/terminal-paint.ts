@@ -13,6 +13,7 @@ import {
   type DialogId,
   type ModeId,
   type PaletteId,
+  type Phosphor,
   type Story,
 } from "./content";
 import { ArdorMarkFrames } from "./ardor-mark";
@@ -61,7 +62,7 @@ export interface TerminalState {
   log: string;
   logAt: number;
   command: string;
-  palette: import("./content").Phosphor;
+  palette: Phosphor;
   rotation: number;
   pointerX: number;
   pointerY: number;
