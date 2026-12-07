@@ -60,6 +60,7 @@ export interface TerminalState {
   colorReturn: DialogId;
   log: string;
   logAt: number;
+  command: string;
   saved: string[];
   logShown: string;
 }
@@ -97,6 +98,7 @@ export interface PaintDeps {
   setGlow: (value: number) => void;
   focusRegion: (id: string) => void;
   hoverRegion: (id: string | null) => void;
+  submitCommand: () => void;
 }
 
 /** Wraps text on word boundaries, preserving explicit blank lines.
@@ -444,6 +446,8 @@ function paintFooter(deps: PaintDeps, out: Region[]): void {
   const actionY = mobile ? 42 : 38;
   const commandY = mobile ? 47 : 42;
   const statusY = mobile ? 49 : 44;
+  const commandX = mobile ? 5 : 11;
+  const commandWidth = mobile ? 22 : cols - commandX - 19;
   const labels = mobile
     ? ["make something", "meet your agent", "start for free"]
     : ["what can you make with Ardor?", "one agent, from idea to a running app", "describe it once. give your idea a home"];
@@ -468,6 +472,18 @@ function paintFooter(deps: PaintDeps, out: Region[]): void {
     );
   });
   grid.text(3, commandY, mobile ? "> " : "YOU > ", 1);
+  const typed = state.command.toUpperCase();
+  const field = commandWidth;
+  const visible = (typed.slice(Math.max(0, typed.length - field + 1)) + "\u00B7".repeat(field)).slice(0, field);
+  grid.text(commandX, commandY, visible, state.commandFocused ? 3 : 2);
+  if (reduced || Math.floor(state.now / 650) % 2 === 0) {
+    grid.put(commandX + Math.min(typed.length, field - 1), commandY, "\u2588", state.commandFocused ? 3 : 2);
+  }
+  out.push(
+    bar(deps, "send", mobile ? 29 : cols - 17, commandY, mobile ? 8 : 13, "SEND \u21B5", true, () =>
+      deps.submitCommand(),
+    ),
+  );
   out.push(linkControl(deps, "send", cols - 17, commandY, 13, "SEND \u21B5", "start"));
   const logLines = wrapText(state.log, mobile ? 32 : cols - 11);
   const logReveal = reduced ? Infinity : Math.floor((state.now - state.logAt) / 12);

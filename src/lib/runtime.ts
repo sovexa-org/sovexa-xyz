@@ -92,6 +92,7 @@ export class TerminalRuntime {
       colorReturn: null,
       log: "START WITH ONE TASK. GROW INTO A WORKSPACE.",
       logAt: 0,
+      command: "",
       saved: stored,
       logShown: "",
     };
@@ -563,6 +564,34 @@ export class TerminalRuntime {
     return cases.filter((study) => study.category === this.state.category);
   }
 
+  /** Moves focus into the terminal command line.
+   * @returns void
+   */
+  focusCommand = (): void => {
+    this.state.commandFocused = true;
+    this.state.focus = "command";
+    this.state.hoverStart = performance.now();
+    this.onCommandFocus?.();
+  };
+
+  private onCommandFocus: (() => void) | null = null;
+
+  /** Registers the callback that focuses the hidden command input element.
+   * @param handler () => void focus handler
+   * @returns void
+   */
+  setCommandFocus(handler: () => void): void {
+    this.onCommandFocus = handler;
+  }
+
+  /** Sets the command text typed into the terminal line.
+   * @param value string command text
+   * @returns void
+   */
+  setCommand(value: string): void {
+    this.state.command = value;
+  }
+
   /** Moves logical focus to a region id.
    * @param id string region identifier
    * @returns void
@@ -622,6 +651,7 @@ export class TerminalRuntime {
   runCommand = (raw: string): void => {
     const trimmed = raw.trim();
     if (!trimmed) return;
+    this.state.command = "";
     this.commandHistory.push(trimmed);
     this.historyIndex = this.commandHistory.length;
     const [word = "", argument = ""] = trimmed.toUpperCase().split(/\s+/);
@@ -820,6 +850,11 @@ export class TerminalRuntime {
       setGlow: this.setGlow,
       focusRegion: this.focusRegion,
       hoverRegion: this.hoverRegion,
+      submitCommand: () => {
+        const typed = this.state.command.trim();
+        if (typed) this.runCommand(typed);
+        else this.focusCommand();
+      },
     };
   }
 

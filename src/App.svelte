@@ -30,7 +30,10 @@
       if (event.key === "Enter") {
         event.preventDefault();
         instance.runCommand(input.value);
-        input.value = "";
+        if (input.value.trim()) {
+          input.value = "";
+          instance.setCommand("");
+        }
         return;
       }
       if (event.key === "ArrowUp") {
@@ -221,6 +224,7 @@
     });
     screenHost.append(screen.canvas);
     instance.attach(screen, { status: statusNode, copy: copyNode, controls: controlsNode });
+    instance.setCommandFocus(() => commandInput?.focus());
     runtime = instance;
     instance.start();
     resize();
@@ -253,7 +257,7 @@
     class="crt-host"
     role="application"
     tabindex="0"
-    aria-label="Ardor character terminal. Arrow keys select controls; Enter opens them."
+    aria-label="Ardor character terminal. Arrow keys select controls; Enter opens them. Keys 1, 2 and 3 explore cloud work, private team collaboration and real serverless apps. C chooses a color. U opens the current story. K opens a secret ASCII signal. Shift with arrow keys rotates the 3D image. Press question mark for all shortcuts. Enter or Escape skips the introduction."
     onpointermove={handlePointerMove}
     onpointerdown={handlePointerDown}
     onpointerup={handlePointerUp}
@@ -274,6 +278,9 @@
     spellcheck="false"
     maxlength="64"
     aria-label="Terminal command. Press Enter to send."
+    oninput={(event) => {
+      runtime?.setCommand((event.currentTarget as HTMLInputElement).value);
+    }}
     onfocus={() => {
       if (runtime) {
         runtime.state.commandFocused = true;

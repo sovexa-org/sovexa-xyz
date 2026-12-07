@@ -36,7 +36,7 @@ body {
   display: grid;
   place-items: center;
   width: 100vw;
-  height: 100vh;
+  height: 100dvh;
 }
 
 .crt-host {
