@@ -1,5 +1,23 @@
 # Self-improvement ledger
 
+- 2026-12-07 — Repository cleanup seam (`G:/vovaport` generated captures): PowerShell `Remove-Item` was unavailable in the Bash shell. Root cause: assuming the command adapter's shell type. Canonical fix: use Bash `rm -f`/`rm -rf` on the known generated files. Validation: `git status --short` no longer listed `.reference/` or `target-source.html`.
+
+- 2026-12-07 — Kernel cleanup-call seam (`eval` invoking `bash`): the Scheme parser rejected a command with an extra closing parenthesis. Root cause: mismatched outer form delimiters. Canonical fix: balance the single `bash` call. Validation: the corrected Bash cleanup completed and `git status --short` returned the expected source changes.
+
+- 2026-12-07 — File-enumeration seam (`fs-find`): combining `glob` with `max-depth` raised an unsupported-option error. Root cause: assuming the depth filter applied with a glob. Canonical fix: use the glob without `max-depth`. Validation: the corrected search listed the ignored PNG captures and `git diff --check` passed.
+
+- 2026-12-07 — Kernel inspection seam (`eval` around `fs-read`): Scheme rejected the source-inspection expression at end-of-file. Root cause: one missing closing parenthesis in the nested display/read form. Canonical fix: balance the wrapper expressions. Validation: `fs-read` returned `package.json`, `.gitignore`, and `src/style.css`; `fs-grep` enumerated the source functions.
+
+- 2026-12-07 — Command dispatch seam (`src/App.svelte:runCommand`): recognized commands reported as unknown after running. Root cause: a void-returning optional handler was followed by a nullish-coalescing fallback. Canonical fix: test for the handler, then invoke it or report unknown. Validation: browser command `APPS` updated status and route to `#real-apps`; production build passed.
+
+- 2026-12-07 — Source-edit anchoring seam (`src/App.svelte` reset shortcuts and hotkey map): a repeated reset snippet was ambiguous and a partial `p`-key snippet failed to match. Root cause: using non-unique or unverified edit strings. Canonical fix: anchor on complete action keys and surrounding context. Validation: production build passed and reset/secret dialog keyboard workflows rendered without browser errors.
+
+- 2026-12-07 — Terminal build seam (`src/lib/terminal.ts:224`): the status-row `forEach` was missing its closing parenthesis. Root cause: an unbalanced nested call during the prompt-layout rewrite. Canonical fix: close the callback and `forEach` separately. Validation: `npm.cmd run build` passed.
+
+- 2026-12-07 — Threlte renderer seam (`src/App.svelte:createRenderer`): runtime renderer initialization failed and blocked the terminal lifecycle. Root cause: `WebGLRenderer` was imported with `import type`, so the constructor was erased from the JavaScript bundle. Canonical fix: import `WebGLRenderer` as a runtime value. Validation: browser canvas resized to 617×320 and rendered the live ASCII 3D scene at 1440×900.
+
+- 2026-12-07 — Anchored-edit seam (`src/App.svelte`): a broad `screen.focus()` replacement matched two call sites. Root cause: the edit anchor was not unique. Canonical fix: include the event-specific surrounding text in the exact replacement. Validation: both focus paths compiled and `npm.cmd run build` passed.
+
 - 2026-12-07 — Svelte formatting seam: Prettier could not infer a parser for `.svelte`; root cause was running Prettier without its Svelte plugin. Canonical fix: install/use `prettier-plugin-svelte` for Svelte files. Validation: formatter completed and the production build passed.
 
 - 2026-12-07 — Browser automation seam: `npx agent-browser` failed with Windows process error 193; root cause was invoking a POSIX CLI path through the host command adapter. Canonical fix: use the native browser reader for reference capture and call Windows npm through `npm.cmd`. Validation: the local Vite page rendered and produced desktop/mobile screenshots, and the build passed.
