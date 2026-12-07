@@ -58,7 +58,7 @@ html, body, #app { width: 100%; height: 100%; margin: 0; overflow: hidden; backg
   height: 100%;
 }
 
-.world-renderer :global(canvas) { display: block; }
+.world-renderer canvas { display: block; }
 
 .terminal-raster {
   position: absolute;
@@ -92,6 +92,65 @@ html, body, #app { width: 100%; height: 100%; margin: 0; overflow: hidden; backg
   background: none;
   color: transparent;
   font-size: 16px;
+}
+
+.command-input:focus {
+  z-index: 5;
+  left: 12%;
+  width: 76%;
+  height: 2.4rem;
+  padding: 0 .6rem;
+  border: 1px solid #ff8c33;
+  background: #050200;
+  color: #ffc77a;
+  font: 1.25rem 'VT323', monospace;
+  opacity: 1;
+  pointer-events: auto;
+  outline: 1px solid #fff0c6;
+}
+
+.terminal-accessibility {
+  position: absolute;
+  z-index: 4;
+  top: 8px;
+  left: 8px;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip: rect(0, 0, 0, 0);
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
+.terminal-accessibility:focus-within {
+  width: min(320px, calc(100% - 16px));
+  height: auto;
+  max-height: calc(100% - 16px);
+  padding: 8px;
+  overflow: auto;
+  clip: auto;
+  clip-path: none;
+  border: 1px solid #ff8c33;
+  background: rgba(0, 0, 0, .98);
+  box-shadow: 0 0 16px rgba(255, 140, 51, .35);
+}
+
+.terminal-accessibility button {
+  padding: 4px 8px;
+  border: 1px solid rgba(255, 140, 51, .35);
+  background: #080401;
+  color: #ff8c33;
+  font: 1.1rem 'VT323', monospace;
+  text-align: left;
+}
+
+.terminal-accessibility button:focus-visible {
+  outline: 2px solid #fff0c6;
+  background: #ffb239;
+  color: #241205;
 }
 
 .visually-hidden {

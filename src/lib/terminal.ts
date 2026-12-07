@@ -399,7 +399,7 @@ export function renderTerminal(ctx: CanvasRenderingContext2D, state: TerminalSta
   ctx.clearRect(0, 0, width, height);
   ctx.fillStyle = '#000';
   ctx.fillRect(0, 0, width, height);
-  ctx.font = `${Math.max(13, Math.floor(height / rows * 1.18))}px VT323, monospace`;
+  ctx.font = `${Math.max(8, Math.floor(Math.min(height / rows * 1.18, width / cols * 2)))}px VT323, monospace`;
   ctx.textBaseline = 'top';
   ctx.textAlign = 'left';
   state.controls = [];

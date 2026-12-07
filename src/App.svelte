@@ -4,7 +4,7 @@
   import { WebGLRenderer } from 'three';
   import WorldScene from './WorldScene.svelte';
   import { examples, freePlan, modes, phosphors, type DialogId, type ModeId, type PaletteId } from './lib/content';
-  import { renderTerminal, type TerminalState } from './lib/terminal';
+  import { renderTerminal, type TerminalControl, type TerminalState } from './lib/terminal';
 
   let screen: HTMLCanvasElement;
   let commandInput: HTMLInputElement;
@@ -25,6 +25,8 @@
   let worldStyle = $state('');
   let rendererReady = $state(false);
   let rendererTimer = 0;
+  let accessibleControls = $state.raw<TerminalControl[]>([]);
+  let accessibleControlSignature = '';
   let terminal = $state<TerminalState>({
     cols: 84,
     rows: 46,
@@ -70,6 +72,17 @@
     sourceFrame = canvas;
   }
 
+  /** Synchronizes screen-reader controls only when rendered actions change.
+ * @param controls TerminalControl[] currently rendered terminal actions
+ * @returns void
+ */
+  function syncAccessibleControls(controls: TerminalControl[]): void {
+    const signature = controls.map(({ id, label, x, y, width }) => `${id}:${label}:${x}:${y}:${width}`).join('|');
+    if (signature === accessibleControlSignature) return;
+    accessibleControlSignature = signature;
+    accessibleControls = controls.map((control) => ({ ...control }));
+  }
+
   /** Fits both terminal grids to the current screen and updates the 3D viewport.
  * @returns void
  */
@@ -96,7 +109,10 @@
   function draw(now: number): void {
     if (now - lastPaint >= 33) {
       const context = screen.getContext('2d');
-      if (context) renderTerminal(context, terminal, sourceFrame);
+      if (context) {
+        renderTerminal(context, terminal, sourceFrame);
+        syncAccessibleControls(terminal.controls);
+      }
       lastPaint = now;
       if (terminal.scanning) {
         terminal.scanProgress = Math.min(1, (now - scanStarted) / 3000);
@@ -363,10 +379,11 @@
       if (event.key === 'Escape') { commandInput.blur(); screen.focus(); }
       return;
     }
+    if (target.closest('.terminal-accessibility') && event.key !== 'Escape') return;
     if (event.metaKey || event.ctrlKey || event.altKey) return;
     if (terminal.intro && ['Enter', ' ', 'Escape'].includes(event.key)) { terminal.intro = false; event.preventDefault(); return; }
     if (event.key === 'Escape') { if (terminal.dialog) closeDialog(); else terminal.focus = terminal.mode; event.preventDefault(); return; }
-    if (event.key === 'Tab' || event.key.startsWith('Arrow') && !event.shiftKey) {
+    if (event.key.startsWith('Arrow') && !event.shiftKey) {
       const direction = event.key === 'ArrowUp' || event.key === 'ArrowLeft' || event.shiftKey ? -1 : 1;
       const controls = terminal.controls;
       const index = controls.findIndex((item) => item.id === terminal.focus);
@@ -517,6 +534,15 @@
     </div>
     <canvas bind:this={screen} class="terminal-raster" tabindex="0" aria-label="Ardor character terminal. Arrow keys select controls; Enter opens them. Keys 1, 2 and 3 explore cloud work, private team collaboration and real serverless apps. C changes color. U opens the current story. K opens a secret ASCII signal. Shift with arrow keys rotates the 3D image. Press question mark for shortcuts." onpointermove={handlePointerMove} onpointerup={handlePointerUp} onpointerdown={handlePointerDown} onwheel={handleWheel}></canvas>
     <input bind:this={commandInput} class="command-input" aria-label="Terminal command. Press Enter to send." autocomplete="off" autocapitalize="characters" spellcheck="false" maxlength="64" oninput={(event) => terminal.command = event.currentTarget.value} />
+    <nav class="terminal-accessibility" aria-label="Terminal controls">
+      {#each accessibleControls as control (control.id)}
+        <button
+          type="button"
+          aria-pressed={['cloud', 'team', 'apps'].includes(control.id) ? control.id === terminal.mode : undefined}
+          onclick={() => activate(control.id)}
+        >{control.label}</button>
+      {/each}
+    </nav>
     <div class="visually-hidden" role="status" aria-live="polite">{terminal.status}</div>
   </div>
 </main>
