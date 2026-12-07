@@ -41,25 +41,9 @@
     intro: { x: number; y: number; opacity: number } | null;
     worldRect: { x: number; y: number; w: number; h: number };
     onReady: (handle: SceneView) => void;
-    liveGlass: () => {
-      boot: number;
-      gain: number;
-      glow: number;
-      crt: number;
-      curvature: number;
-      time: number;
-    };
-    live: () => {
-      visibility: number;
-      mosaic: number;
-      scan: number;
-      intro: { x: number; y: number; opacity: number } | null;
-    };
   }
 
   let {
-    liveGlass,
-    live,
     grid,
     mode,
     palette,
@@ -124,10 +108,6 @@
 
   /** Public handle the runtime calls into. */
   const view: SceneView = {
-    syncGrid: () => composite?.syncGrid(),
-    syncLive: () => {
-      composite?.syncLive(live());
-    },
     setPointer: (u: number, v: number) => {
       pointer.set(u, v);
       glass?.setPointer(u, v);
@@ -147,7 +127,6 @@
       terminal.setSize(cols * CELL_WIDTH, rows * CELL_HEIGHT);
       worldCamera.aspect = (rect.w * CELL_WIDTH) / (rect.h * CELL_HEIGHT);
       worldCamera.updateProjectionMatrix();
-      composite?.syncGrid();
     },
   };
 
@@ -180,16 +159,7 @@
   }
 
   useTask((delta) => {
-    composite?.syncLive(live());
-    glass?.syncLive({
-      boot: liveGlass().boot,
-      gain: liveGlass().gain,
-      glow: liveGlass().glow,
-      crt: liveGlass().crt,
-      curvature: liveGlass().curvature,
-      time: liveGlass().time,
-      resolution,
-    });
+
     only("world");
     renderer.setRenderTarget(worldTarget);
     renderer.clear();
@@ -244,7 +214,7 @@
     bind:this={glass}
     terminalTexture={terminal.texture}
     {palette}
-    {resolution}
+    {reduced}
     {curvature}
     {glow}
     {gain}

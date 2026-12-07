@@ -3,9 +3,8 @@
   import { onMount } from "svelte";
   import { WebGLRenderer } from "three";
   import Scene from "./lib/Scene.svelte";
-  import { display, syncDisplay } from "./lib/display.svelte";
   import { regionStep, regionToward } from "./lib/regions";
-  import { TerminalRuntime } from "./lib/runtime";
+  import { TerminalRuntime } from "./lib/runtime.svelte";
 
   let host: HTMLDivElement;
   let statusNode: HTMLDivElement;
@@ -13,8 +12,6 @@
   let controlsNode: HTMLDivElement;
   let commandInput = $state<HTMLInputElement | null>(null);
   let runtime = $state<TerminalRuntime | null>(null);
-  let grid = $state.raw<TerminalRuntime["grid"] | null>(null);
-  let gridVersion = $state(0);
   let hostSize = $state({ width: 300, height: 150 });
 
   const CELL_WIDTH = 12;
@@ -96,10 +93,11 @@
     }
     if (event.shiftKey && event.key.startsWith("Arrow")) {
       const step = 0.16;
-      if (event.key === "ArrowLeft") display.rotation += step;
-      if (event.key === "ArrowRight") display.rotation -= step;
-      if (event.key === "ArrowUp") display.rotation = Math.max(-0.9, display.rotation - 0.08);
-      if (event.key === "ArrowDown") display.rotation = Math.min(0.9, display.rotation + 0.08);
+      const current = instance.state.rotation;
+      if (event.key === "ArrowLeft") instance.setRotation(current + step);
+      if (event.key === "ArrowRight") instance.setRotation(current - step);
+      if (event.key === "ArrowUp") instance.setRotation(current - 0.08);
+      if (event.key === "ArrowDown") instance.setRotation(current + 0.08);
       event.preventDefault();
       return;
     }
@@ -144,14 +142,14 @@
       b: () => instance.replayIntro(),
       s: () => instance.startScan(),
       r: () => {
-        display.rotation = 0;
-        display.curvature = 0.11;
+        instance.setRotation(0);
+        instance.state.lens = 0.11;
       },
       "+": () => {
-        display.curvature = Math.max(0.02, display.curvature - 0.02);
+        instance.state.lens = Math.max(0.02, instance.state.lens - 0.02);
       },
       "-": () => {
-        display.curvature = Math.min(0.24, display.curvature + 0.02);
+        instance.state.lens = Math.min(0.24, instance.state.lens + 0.02);
       },
       "/": () => commandInput?.focus(),
     };
@@ -178,20 +176,12 @@
       width: Math.floor(cols * CELL_WIDTH * scale),
       height: Math.floor(rows * CELL_HEIGHT * scale),
     };
-    if (runtime.grid !== grid) {
-      grid = runtime.grid;
-    }
-    gridVersion = runtime.gridGeneration();
-    display.cols = cols;
-    display.rows = rows;
-    display.worldRect = { ...runtime.worldRect };
   }
 
   onMount(() => {
     const reduced = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
     const instance = new TerminalRuntime({ reduced });
     runtime = instance;
-    grid = instance.grid;
     instance.attach({ status: statusNode, copy: copyNode, controls: controlsNode });
     instance.setCommandFocus(() => commandInput?.focus());
     const canvas = host.querySelector("canvas");
@@ -220,32 +210,6 @@
     };
   });
 
-  $effect(() => {
-    if (!runtime) return;
-    // The runtime calls this from its own frame loop, outside reactive scope,
-    // so writing display runes here cannot self-invalidate the effect.
-    const instance = runtime;
-    instance.onFrame((state) => {
-      syncDisplay({
-        mode: state.mode,
-        palette: state.palette,
-        auto: state.auto,
-        reduced: instance.reduced,
-        curvature: state.lens,
-        glow: state.glow,
-        gain: state.gain,
-        crt: state.crt,
-        boot: state.boot,
-        worldVisibility: state.worldVisibility,
-        mosaic: state.mosaic ? 1 : 0,
-        scan: state.scanning ? state.scanProgress : -1,
-        intro: state.introMark,
-        cols: instance.grid.cols,
-        rows: instance.grid.rows,
-        worldRect: { ...instance.worldRect },
-      });
-    });
-  });
 </script>
 
 <svelte:head>
@@ -262,40 +226,26 @@
     class="crt-host"
     style={`width:${hostSize.width}px;height:${hostSize.height}px`}
   >
-    {#if grid}
-      {#key gridVersion}
+    {#if runtime}
+      {#key runtime.gridGeneration}
       <Canvas {createRenderer} autoRender={false} dpr={[0.7, 1.6]}>
         <Scene
-          {grid}
-          mode={display.mode}
-          palette={display.palette}
-          auto={display.auto}
-          reduced={display.reduced}
-          rotation={display.rotation}
-          curvature={display.curvature}
-          glow={display.glow}
-          gain={display.gain}
-          crt={display.crt}
-          boot={display.boot}
-          worldVisibility={display.worldVisibility}
-          mosaic={display.mosaic}
-          scan={display.scan}
-          intro={display.intro}
-          worldRect={display.worldRect}
-          liveGlass={() => ({
-            boot: runtime?.state.boot ?? 0,
-            gain: runtime?.state.gain ?? 1,
-            glow: runtime?.state.glow ?? 0.9,
-            crt: runtime?.state.crt ? 1 : 0,
-            curvature: runtime?.state.lens ?? 0.11,
-            time: performance.now() / 1000,
-          })}
-          live={() => ({
-            visibility: runtime?.state.worldVisibility ?? 0,
-            mosaic: runtime?.state.mosaic ? 1 : 0,
-            scan: runtime?.state.scanning ? runtime.state.scanProgress : -1,
-            intro: runtime?.state.introMark ?? null,
-          })}
+          grid={runtime.grid}
+          mode={runtime.state.mode}
+          palette={runtime.state.palette}
+          auto={runtime.state.auto}
+          reduced={runtime.reduced}
+          rotation={runtime.state.rotation}
+          curvature={runtime.state.lens}
+          glow={runtime.state.glow}
+          gain={runtime.state.gain}
+          crt={runtime.state.crt}
+          boot={runtime.state.boot}
+          worldVisibility={runtime.state.worldVisibility}
+          mosaic={runtime.state.mosaic ? 1 : 0}
+          scan={runtime.state.scanning ? runtime.state.scanProgress : -1}
+          intro={runtime.state.introMark}
+          worldRect={runtime.worldRect}
           onReady={(handle) => runtime?.setSceneHandle(handle)}
         />
       </Canvas>

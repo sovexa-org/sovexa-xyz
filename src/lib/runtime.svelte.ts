@@ -1,12 +1,12 @@
 import { ArdorMarkFrames } from "./ardor-mark";
 import { AmbientAudio } from "./audio";
 import {
-  cases,
   categories,
   freePlan,
   LINKS,
   modes,
   phosphors,
+  cases,
   type CaseStudy,
   type CategoryId,
   type DialogId,
@@ -14,107 +14,64 @@ import {
   type PaletteId,
   type Story,
 } from "./content";
+import { installDebugHook } from "./debug-hooks";
 import { GlyphMatrix } from "./glyph-matrix";
 import { resolveLayout } from "./layout";
 import type { Region } from "./regions";
 import { RickrollPlayer } from "./rickroll";
-import { installDebugHook } from "./debug-hooks";
 import type { SceneView } from "./scene-view";
-import { paintTerminal, wrapText, type TerminalState } from "./terminal-paint";
+import { paintTerminal, TerminalState, wrapText } from "./terminal-paint.svelte";
 
 const SAVED_KEY = "ardor-ideas-v1";
 const INTRO_DURATION = 5200;
 const REVEAL_DURATION = 1050;
 
-/** Owns terminal state, input routing and the render loop for the CRT explorer. */
+/** Owns terminal state, input routing and the paint loop for the CRT explorer.
+ *
+ * `state` is a runes class, so the Threlte scene and the accessible mirror
+ * read it directly through normal Svelte reactivity — the runtime never has to
+ * push values anywhere. Everything else here (grid, players, DOM nodes, drag
+ * scratch) is deliberately plain, because it is either a live object handle or
+ * 60fps animation scratch that should not invalidate scene effects.
+ */
 export class TerminalRuntime {
   readonly state: TerminalState;
   readonly reduced: boolean;
   readonly mark = new ArdorMarkFrames();
   readonly rick: RickrollPlayer;
   readonly audio = new AmbientAudio();
-  regions: Region[] = [];
-  grid: GlyphMatrix;
-  worldRect = { x: 3, y: 14, w: 54, h: 18 };
+  regions = $state<Region[]>([]);
+  grid = $state<GlyphMatrix>(new GlyphMatrix(1, 1));
+  gridGeneration = $state(0);
+  worldRect = $state({ x: 3, y: 14, w: 54, h: 18 });
   private view: SceneView | null = null;
-  private gridVersion = 0;
   private frame = 0;
   private lastTime = 0;
   private introStarted = performance.now();
-  private revealAt = 0;
   private commandHistory: string[] = [];
   private historyIndex = 0;
   private statusNode: HTMLElement | null = null;
   private copyNode: HTMLElement | null = null;
   private controlsNode: HTMLElement | null = null;
   private lastMirror = "";
-  private worldTextureReady: (() => void) | null = null;
-
+  private canvas: HTMLCanvasElement | null = null;
+  private dragging = false;
+  private dragX = 0;
+  private scanStartedAt = 0;
   /** Creates the runtime with reduced-motion aware defaults.
    * @param options {reduced} motion preference resolved at boot
    */
   constructor(options: { reduced: boolean }) {
     this.reduced = options.reduced;
     this.rick = new RickrollPlayer(this.reduced);
-    const stored = this.readSaved();
-    this.state = {
-      mode: "cloud",
-      mobile: innerWidth < 700,
-      color: "orange",
-      colorPreview: null,
-      auto: !this.reduced,
-      sound: false,
-      mosaic: false,
-      crt: true,
-      gain: 1,
-      lens: 0.11,
-      glow: 0.9,
-      scanning: false,
-      scanProgress: 0,
-      scanCount: 0,
-      dialog: null,
-      dialogStart: 0,
-      dialogClosing: 0,
-      selection: 0,
-      message: null,
-      category: "people",
-      listPage: 0,
-      detailPage: 0,
-      detailPages: 1,
-      detailStart: 0,
-      hover: null,
-      focus: null,
-      hoverStart: performance.now(),
-      pageStart: performance.now(),
-      now: performance.now(),
-      ready: false,
-      commandFocused: false,
-      phase: this.reduced ? "ready" : "intro",
-      revealAt: 0,
-      keyboard: false,
-      pendingFocus: null,
-      modalOrigin: "cloud",
-      colorReturn: null,
-      log: "START WITH ONE TASK. GROW INTO A WORKSPACE.",
-      logAt: 0,
-      command: "",
-      palette: phosphors[2],
-      rotation: 0,
-      pointerX: 0,
-      pointerY: 0,
-      boot: 0,
-      worldVisibility: 0,
-      gridVersion: 0,
-      delta: 0.016,
-      frame: 0,
-      introMark: null,
-      saved: stored,
-    };
     const layout = resolveLayout(innerWidth);
+    this.state = new TerminalState({
+      reduced: this.reduced,
+      mobile: layout.mobile,
+      saved: this.readSaved(),
+    });
     this.grid = new GlyphMatrix(layout.cols, layout.rows);
     this.worldRect = { ...layout.worldRect };
-    this.state.mobile = layout.mobile;
-    this.state.ready = this.reduced;
   }
 
   /** Reads the saved idea list from local storage, discarding unknown ids.
@@ -132,6 +89,7 @@ export class TerminalRuntime {
       return [];
     }
   }
+
 
   /** Attaches the renderer and the accessibility mirror nodes.
    * @param screen CrtScreen renderer that owns the canvas
@@ -171,16 +129,6 @@ export class TerminalRuntime {
     }, { passive: false });
   }
 
-  private frameHandlers: Array<(state: TerminalState) => void> = [];
-
-  /** Registers a callback invoked after every painted frame.
-   * @param handler (state: TerminalState) => void frame handler
-   * @returns void
-   */
-  onFrame(handler: (state: TerminalState) => void): void {
-    this.frameHandlers.push(handler);
-  }
-
   /** Registers the Threlte scene so runtime actions can reach it.
    * @param view SceneView handle published by the scene
    * @returns void
@@ -196,11 +144,6 @@ export class TerminalRuntime {
   setSceneHandle(view: SceneView): void {
     this.setSceneView(view);
   }
-
-  private canvas: HTMLCanvasElement | null = null;
-
-  private dragging = false;
-  private dragX = 0;
 
   /** Handles pointer movement over the canvas: hover, live preview and orbit.
    * @param event PointerEvent pointer movement
@@ -240,13 +183,6 @@ export class TerminalRuntime {
     if (this.activateAt(point)) this.dragging = false;
   }
 
-  /** Notifies the runtime that the 3D world texture is available.
-   * @returns void
-   */
-  worldReady(): void {
-    this.worldTextureReady?.();
-  }
-
   /** Recomputes grid size and world viewport for the current window size.
    * The grid is replaced only when the cell count actually changes.
    * @returns void
@@ -255,18 +191,11 @@ export class TerminalRuntime {
     const layout = resolveLayout(innerWidth);
     this.state.mobile = layout.mobile;
     this.worldRect = { ...layout.worldRect };
-    if (!this.grid || this.grid.cols !== layout.cols || this.grid.rows !== layout.rows) {
+    if (this.grid.cols !== layout.cols || this.grid.rows !== layout.rows) {
       this.grid = new GlyphMatrix(layout.cols, layout.rows);
-      this.gridVersion += 1;
+      this.gridGeneration += 1;
     }
     this.view?.reflow(layout.cols, layout.rows, layout.worldRect);
-  }
-
-  /** Increments whenever the grid instance is replaced.
-   * @returns number current grid version
-   */
-  gridGeneration(): number {
-    return this.gridVersion;
   }
 
   /** Publishes a status line to the terminal log and screen readers.
@@ -587,7 +516,7 @@ export class TerminalRuntime {
    */
   skipIntro = (): void => {
     if (this.state.phase === "intro") this.introStarted = performance.now() - INTRO_DURATION;
-    else if (this.state.phase === "reveal") this.revealAt = performance.now() - REVEAL_DURATION;
+    else if (this.state.phase === "reveal") this.state.revealAt = performance.now() - REVEAL_DURATION;
   };
 
   /** Sets phosphor gain.
@@ -844,9 +773,7 @@ export class TerminalRuntime {
   paint = (): void => {
     this.regions = paintTerminal(this.paintDeps());
     this.grid.flush(this.reveal(), this.reveal() < 1);
-    this.state.gridVersion += 1;
     this.state.frame += 1;
-    for (const handler of this.frameHandlers) handler(this.state);
     this.syncAccessibility();
   };
 
@@ -855,7 +782,7 @@ export class TerminalRuntime {
    */
   private reveal(): number {
     return this.state.phase === "reveal"
-      ? Math.max(0, Math.min(1, (this.state.now - this.revealAt) / REVEAL_DURATION))
+      ? Math.max(0, Math.min(1, (this.state.now - this.state.revealAt) / REVEAL_DURATION))
       : 1;
   }
 
@@ -880,8 +807,6 @@ export class TerminalRuntime {
     this.frame = requestAnimationFrame(tick);
   }
 
-  private scanStartedAt = 0;
-
   /** Advances timers, intro phases and the sweep for one frame.
    * @param now number animation-frame timestamp
    * @returns void
@@ -904,13 +829,13 @@ export class TerminalRuntime {
       state.worldVisibility = 0;
       if (elapsed >= INTRO_DURATION) {
         state.phase = "reveal";
-        this.revealAt = now;
+        this.state.revealAt = now;
         state.pageStart = now;
       }
       return;
     }
     const reveal =
-      state.phase === "reveal" ? Math.max(0, Math.min(1, (now - this.revealAt) / REVEAL_DURATION)) : 1;
+      state.phase === "reveal" ? Math.max(0, Math.min(1, (now - state.revealAt) / REVEAL_DURATION)) : 1;
     if (reveal === 1 && !state.ready) {
       state.ready = true;
       state.phase = "ready";

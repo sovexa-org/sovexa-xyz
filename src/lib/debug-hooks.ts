@@ -1,5 +1,5 @@
-import type { TerminalRuntime } from "./runtime";
-import type { TerminalState } from "./terminal-paint";
+import type { TerminalRuntime } from "./runtime.svelte";
+import type { TerminalState } from "./terminal-paint.svelte";
 
 /** Handles published for automated probes and for the dev console.
  * Nothing in the render path reads these; they exist so a probe can inspect

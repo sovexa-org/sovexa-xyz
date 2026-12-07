@@ -69,17 +69,6 @@
     uScan: { value: 0 },
   });
 
-  /** Rebinds every grid-dependent uniform from the current props.
-   * @returns void
-   */
-  export function syncGrid(): void {
-    uniforms.uUI.value.dispose();
-    uniforms.uUI.value = makeGridTexture(grid);
-    uniforms.uGrid.value.set(grid.cols, grid.rows);
-    uniforms.uSourceSize.value.set(worldRect.w * CELL_WIDTH, worldRect.h * CELL_HEIGHT);
-    uniforms.uRect.value.set(worldRect.x, worldRect.y, worldRect.w, worldRect.h);
-  }
-
   $effect(() => {
     if (uniforms.uUI.value.image !== grid.canvas) {
       uniforms.uUI.value.dispose();
@@ -102,22 +91,6 @@
     uniforms.uRect.value.set(worldRect.x, worldRect.y, worldRect.w, worldRect.h);
   });
 
-  /** Writes the live numbers into the uniforms every frame.
-   * The parent mutates plain runtime state, so reading the raw values here
-   * avoids depending on Svelte reactivity for a value that changes at 60fps.
-   * @returns void
-   */
-  export function syncLive(live: {
-    visibility: number;
-    mosaic: number;
-    scan: number;
-    intro: { x: number; y: number; opacity: number } | null;
-  }): void {
-    uniforms.uVisibility.value = live.visibility;
-    uniforms.uMosaic.value = live.mosaic;
-    uniforms.uScan.value = live.scan;
-    uniforms.uIntro.value.set(live.intro?.x ?? 0, live.intro?.y ?? 0, live.intro?.opacity ?? 0);
-  }
   let uploadedPaints = -1;
 
   useTask(() => {

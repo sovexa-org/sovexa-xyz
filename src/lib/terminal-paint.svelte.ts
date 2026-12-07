@@ -21,59 +21,85 @@ import type { GlyphMatrix } from "./glyph-matrix";
 import type { Region } from "./regions";
 import { RickrollPlayer } from "./rickroll";
 
-export interface TerminalState {
-  mode: ModeId;
-  mobile: boolean;
-  color: PaletteId;
-  colorPreview: PaletteId | null;
-  auto: boolean;
-  sound: boolean;
-  mosaic: boolean;
-  crt: boolean;
-  gain: number;
-  lens: number;
-  glow: number;
-  scanning: boolean;
-  scanProgress: number;
-  scanCount: number;
-  dialog: DialogId;
-  dialogStart: number;
-  dialogClosing: number;
-  selection: number;
-  message: Story | null;
-  category: CategoryId;
-  listPage: number;
-  detailPage: number;
-  detailPages: number;
-  detailStart: number;
-  hover: string | null;
-  focus: string | null;
-  hoverStart: number;
-  pageStart: number;
-  now: number;
-  ready: boolean;
-  commandFocused: boolean;
-  phase: "intro" | "reveal" | "ready";
-  revealAt: number;
-  keyboard: boolean;
-  pendingFocus: string | null;
-  modalOrigin: string;
-  colorReturn: DialogId;
-  log: string;
-  logAt: number;
-  command: string;
-  palette: Phosphor;
-  rotation: number;
-  pointerX: number;
-  pointerY: number;
-  boot: number;
-  worldVisibility: number;
-  gridVersion: number;
-  delta: number;
-  frame: number;
-  introMark: { x: number; y: number; opacity: number } | null;
-  saved: string[];
+/** Everything the terminal paints from and the scene renders with.
+ *
+ * Reactive (`$state`): values the Threlte scene or the accessible mirror read
+ * through Svelte, so a change repaints without any manual push.
+ *
+ * Plain fields: animation scratch written every frame (`now`, `frame`, `delta`,
+ * pointer, timestamps) and the paging values the painter recomputes while it
+ * draws. Keeping those out of the reactive graph is deliberate — at 60fps an
+ * invalidated scratch field would re-run scene effects for nothing.
+ */
+export class TerminalState {
+  mode = $state<ModeId>("cloud");
+  mobile = $state(false);
+  color = $state<PaletteId>("orange");
+  colorPreview = $state<PaletteId | null>(null);
+  palette = $state<Phosphor>(phosphors[2]);
+  auto = $state(true);
+  sound = $state(false);
+  mosaic = $state(false);
+  crt = $state(true);
+  gain = $state(1);
+  lens = $state(0.11);
+  glow = $state(0.9);
+  scanning = $state(false);
+  scanProgress = $state(0);
+  scanCount = $state(0);
+  dialog = $state<DialogId>(null);
+  dialogStart = 0;
+  dialogClosing = 0;
+  selection = $state(0);
+  message = $state<Story | null>(null);
+  category = $state<CategoryId>("people");
+  listPage = 0;
+  detailPage = 0;
+  detailPages = 1;
+  detailStart = 0;
+  hover = $state<string | null>(null);
+  focus = $state<string | null>(null);
+  hoverStart = 0;
+  pageStart = 0;
+  now = 0;
+  ready = $state(false);
+  commandFocused = $state(false);
+  phase = $state<"intro" | "reveal" | "ready">("intro");
+  revealAt = 0;
+  keyboard = $state(false);
+  pendingFocus = $state<string | null>(null);
+  modalOrigin = "cloud";
+  colorReturn = $state<DialogId>(null);
+  log = $state("START WITH ONE TASK. GROW INTO A WORKSPACE.");
+  logAt = 0;
+  command = $state("");
+  rotation = $state(0);
+  pointerX = 0;
+  pointerY = 0;
+  boot = $state(0);
+  worldVisibility = $state(0);
+  gridVersion = 0;
+  delta = 0.016;
+  frame = 0;
+  introMark = $state<{ x: number; y: number; opacity: number } | null>(null);
+  saved = $state<string[]>([]);
+
+  /** Seeds the values that depend on boot-time environment.
+   * @param options {reduced,mobile,saved} motion preference, viewport class and stored ideas
+   */
+  constructor(options: { reduced: boolean; mobile: boolean; saved: string[] }) {
+    this.mobile = options.mobile;
+    this.auto = !options.reduced;
+    this.phase = options.reduced ? "ready" : "intro";
+    this.ready = options.reduced;
+    this.saved = options.saved;
+    const started = performance.now();
+    this.hoverStart = started;
+    this.pageStart = started;
+    this.now = started;
+  }
 }
+
 
 export interface PaintDeps {
   state: TerminalState;

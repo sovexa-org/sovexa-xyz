@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { T } from "@threlte/core";
+  import { T, useTask, useThrelte } from "@threlte/core";
   import { untrack } from "svelte";
   import { Vector2, Vector3, type Texture } from "three";
   import type { CrtPalette } from "../palette";
@@ -8,28 +8,28 @@
   interface Props {
     terminalTexture: Texture;
     palette: CrtPalette;
-    resolution: Vector2;
     curvature?: number;
     glow?: number;
     gain?: number;
     crt?: number;
     boot?: number;
-    time?: number;
+    reduced?: boolean;
   }
 
   let {
     terminalTexture,
     palette,
-    resolution,
     curvature = 0.11,
     glow = 0.9,
     gain = 1,
     crt = 1,
     boot = 0,
-    time = 0,
+    reduced = false,
   }: Props = $props();
 
-  const initial = untrack(() => ({ terminalTexture, palette, resolution }));
+  const { renderer } = useThrelte();
+  const initial = untrack(() => ({ terminalTexture }));
+
   const uniforms = $state({
     uTerminal: { value: initial.terminalTexture },
     uPhosphor: { value: new Vector3(1, 1, 1) },
@@ -45,42 +45,31 @@
     uBoot: { value: 0 },
   });
 
+  let elapsed = 0;
+
+  /** Owns the animation clock and drawing-buffer size, so no caller has to
+   * supply a per-frame value. Reduced motion freezes the clock, leaving the
+   * shader on a single scanline field exactly as the reference does.
+   * @param delta number seconds since the previous frame
+   * @returns void
+   */
+  useTask((delta) => {
+    if (!reduced) elapsed += delta;
+    uniforms.uTime.value = elapsed;
+    uniforms.uResolution.value.copy(renderer.getDrawingBufferSize(new Vector2()));
+  });
+
   $effect(() => {
     uniforms.uTerminal.value = terminalTexture;
     uniforms.uPhosphor.value.set(...palette.rgb);
     uniforms.uBleed.value.set(...palette.bleed);
     uniforms.uHaze.value.set(...palette.haze);
-    uniforms.uResolution.value = resolution;
-    uniforms.uTime.value = time;
     uniforms.uCurvature.value = curvature;
     uniforms.uGlow.value = glow;
     uniforms.uGain.value = gain;
     uniforms.uCRT.value = crt;
     uniforms.uBoot.value = boot;
   });
-
-  /** Writes every per-frame glass value, bypassing prop reactivity so a
-   * 60fps-changing value cannot go stale between mount and first update.
-   * @param live {boot,gain,glow,crt,curvature,time,resolution} current values
-   * @returns void
-   */
-  export function syncLive(live: {
-    boot: number;
-    gain: number;
-    glow: number;
-    crt: number;
-    curvature: number;
-    time: number;
-    resolution: Vector2;
-  }): void {
-    uniforms.uBoot.value = live.boot;
-    uniforms.uGain.value = live.gain;
-    uniforms.uGlow.value = live.glow;
-    uniforms.uCRT.value = live.crt;
-    uniforms.uCurvature.value = live.curvature;
-    uniforms.uTime.value = live.time;
-    uniforms.uResolution.value = live.resolution;
-  }
 
   /** Updates the pointer-driven glass distortion.
    * @param u number normalised x in device space
