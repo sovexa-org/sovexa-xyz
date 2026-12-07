@@ -1,0 +1,94 @@
+export const CELL_WIDTH = 12;
+export const CELL_HEIGHT = 18;
+export const ATLAS_GLYPH_COUNT = 16;
+
+export const TONE_COLORS = [
+  "#000000",
+  "#dedede",
+  "#a8a8a8",
+  "#ffffff",
+  "#c4c4c4",
+  "#000000",
+  "#ededed",
+  "#494949",
+];
+
+const EXTENDED_GLYPHS =
+  "\u2500\u2502\u250C\u2510\u2514\u2518\u251C\u2524\u252C\u2534\u253C\u00B7\u2022" +
+  "\u2591\u2592\u2593\u2588\u258C\u2590\u2580\u2584\u25A0\u25A1\u2582\u2583\u2585" +
+  "\u2586\u2587\u25B2\u25BC\u25C0\u25B6\u25C6\u25C7\u2197\u2198\u2199\u2196\u2194" +
+  "\u2195\u2191\u2193\u2190\u2192\u21B3\u21B5\u21BA\u2315\u2316\u27F3\u00B0\u221E" +
+  "\u00D7\u2713\u2212\u2014\u2013\u2018\u2019\u201C\u201D\u00A9\u00AE";
+
+export const GLYPH_SET: string[] = Array.from({ length: 95 }, (_, index) =>
+  String.fromCharCode(32 + index),
+).concat([...EXTENDED_GLYPHS]);
+
+export const GLYPH_INDEX = new Map(GLYPH_SET.map((glyph, index) => [glyph, index]));
+
+export const DENSITY_RAMP = " .,:;-=+*ox%#@MW";
+
+/** Rasterises one horizontal atlas strip containing every addressable glyph.
+ * @param color string CSS color the glyph atlas is painted with
+ * @param fontFamily string font stack resolved by the browser
+ * @returns HTMLCanvasElement strip of GLYPH_SET.length cells
+ */
+export function buildGlyphAtlas(color: string, fontFamily: string): HTMLCanvasElement {
+  const canvas = document.createElement("canvas");
+  canvas.width = GLYPH_SET.length * CELL_WIDTH;
+  canvas.height = CELL_HEIGHT;
+  const context = canvas.getContext("2d");
+  if (!context) throw new Error("2D canvas context unavailable for glyph atlas");
+  context.fillStyle = color;
+  context.textAlign = "center";
+  context.textBaseline = "middle";
+  context.font = `24px ${fontFamily}`;
+  GLYPH_SET.forEach((glyph, index) => {
+    const left = index * CELL_WIDTH;
+    if (glyph === "\u2588") context.fillRect(left, 0, CELL_WIDTH, CELL_HEIGHT);
+    else if (glyph === "\u2580") context.fillRect(left, 0, CELL_WIDTH, CELL_HEIGHT / 2);
+    else if (glyph === "\u2584") context.fillRect(left, CELL_HEIGHT / 2, CELL_WIDTH, CELL_HEIGHT / 2);
+    else if (glyph === "\u258C") context.fillRect(left, 0, CELL_WIDTH / 2, CELL_HEIGHT);
+    else if (glyph === "\u2590")
+      context.fillRect(left + CELL_WIDTH / 2, 0, CELL_WIDTH / 2, CELL_HEIGHT);
+    else if (glyph === "\u2500")
+      context.fillRect(left, CELL_HEIGHT * 0.51, CELL_WIDTH, 1);
+    else if (glyph === "\u2502")
+      context.fillRect(left + CELL_WIDTH / 2, 0, 1, CELL_HEIGHT);
+    else if ("\u2591\u2592\u2593".includes(glyph)) {
+      const density = glyph === "\u2591" ? 1 : glyph === "\u2592" ? 2 : 3;
+      for (let y = 0; y < CELL_HEIGHT; y += 2) {
+        for (let x = 0; x < CELL_WIDTH; x += 2) {
+          if ((x / 2 + y / 2) % 4 < density) context.fillRect(left + x, y, 1.25, 1.25);
+        }
+      }
+    } else context.fillText(glyph, left + CELL_WIDTH / 2, CELL_HEIGHT * 0.48);
+  });
+  return canvas;
+}
+
+/** Rasterises the 16-step luminance ramp sampled by the ASCII compositor.
+ * @param fontFamily string font stack resolved by the browser
+ * @returns HTMLCanvasElement strip of 16 density glyphs
+ */
+export function buildDensityAtlas(fontFamily: string): HTMLCanvasElement {
+  const canvas = document.createElement("canvas");
+  canvas.width = CELL_WIDTH * ATLAS_GLYPH_COUNT;
+  canvas.height = CELL_HEIGHT;
+  const context = canvas.getContext("2d");
+  if (!context) throw new Error("2D canvas context unavailable for density atlas");
+  context.fillStyle = "#000";
+  context.fillRect(0, 0, canvas.width, canvas.height);
+  context.fillStyle = "#fff";
+  context.font = `24px ${fontFamily}`;
+  context.textAlign = "center";
+  context.textBaseline = "middle";
+  for (let index = 0; index < ATLAS_GLYPH_COUNT; index += 1) {
+    context.fillText(
+      DENSITY_RAMP[index],
+      index * CELL_WIDTH + CELL_WIDTH / 2,
+      CELL_HEIGHT * 0.48,
+    );
+  }
+  return canvas;
+}

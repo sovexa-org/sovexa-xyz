@@ -3,6 +3,7 @@
     "./node_modules/systomic/configs/recommended.json",
     "./node_modules/systomic/configs/suggestions.json"
   ],
+  "ignorePatterns": [".reference/**", "dist/**", "node_modules/**"],
   "settings": {
     "systomic": {
       "alias": {},

@@ -1,0 +1,245 @@
+import {
+  CELL_HEIGHT,
+  CELL_WIDTH,
+  GLYPH_INDEX,
+  GLYPH_SET,
+  TONE_COLORS,
+  buildGlyphAtlas,
+} from "./glyphs";
+
+const TONE_SHIFT = 10;
+const BACKDROP_SHIFT = 14;
+const TONE_MASK = 0x0f;
+const BACKDROP_MASK = 0x0f;
+const GLYPH_MASK = 0x03ff;
+const EMPTY_CELL = 0;
+
+export interface CellRun {
+  x: number;
+  y: number;
+  text: string;
+  tone: number;
+  backdrop: number;
+}
+
+/** Maintains the terminal's character grid and repaints only dirty cells.
+ * A cell packs the glyph id, its phosphor tone, and its backdrop tone so the
+ * compositor can shade every character independently.
+ */
+export class GlyphMatrix {
+  readonly cols: number;
+  readonly rows: number;
+  readonly canvas: HTMLCanvasElement;
+  private readonly ctx: CanvasRenderingContext2D;
+  private readonly current: Uint32Array;
+  private readonly previous: Uint32Array;
+  private atlases: HTMLCanvasElement[] = [];
+  private dirty = true;
+
+  /** Builds a matrix of the requested terminal size.
+   * @param cols number zero-based column count
+   * @param rows number zero-based row count
+   * @param fontFamily string font stack used for the glyph atlases
+   */
+  constructor(
+    cols: number,
+    rows: number,
+    private readonly fontFamily = "Terminal, monospace",
+  ) {
+    this.cols = cols;
+    this.rows = rows;
+    this.canvas = document.createElement("canvas");
+    this.canvas.width = cols * CELL_WIDTH;
+    this.canvas.height = rows * CELL_HEIGHT;
+    const context = this.canvas.getContext("2d", { alpha: false });
+    if (!context) throw new Error("2D canvas context unavailable for glyph matrix");
+    this.ctx = context;
+    this.current = new Uint32Array(cols * rows);
+    this.previous = new Uint32Array(cols * rows).fill(0xffff_ffff);
+    this.atlases = TONE_COLORS.map((color) => buildGlyphAtlas(color, this.fontFamily));
+    this.clear();
+  }
+
+  /** Clears every cell back to the unset state.
+   * @returns void
+   */
+  clear(): void {
+    this.current.fill(EMPTY_CELL);
+    this.dirty = true;
+  }
+
+  /** Writes one glyph into a bounded grid cell.
+   * @param x number zero-based column
+   * @param y number zero-based row
+   * @param glyph string single character to place
+   * @param tone number phosphor tone index (0-7)
+   * @param backdrop number backdrop tone index (0-7)
+   * @returns void
+   */
+  put(x: number, y: number, glyph: string, tone = 1, backdrop = 0): void {
+    if (x < 0 || y < 0 || x >= this.cols || y >= this.rows) return;
+    const id = GLYPH_INDEX.get(glyph) ?? GLYPH_INDEX.get("?") ?? 0;
+    this.current[y * this.cols + x] = id | (tone << TONE_SHIFT) | (backdrop << BACKDROP_SHIFT);
+  }
+
+  /** Writes a single-line string starting at a column.
+   * @param x number zero-based start column
+   * @param y number zero-based row
+   * @param text string glyph sequence
+   * @param tone number phosphor tone index
+   * @param backdrop number backdrop tone index
+   * @param limit number maximum glyph count, default unbounded
+   * @returns void
+   */
+  text(x: number, y: number, text: string, tone = 1, backdrop = 0, limit = Infinity): void {
+    let offset = 0;
+    for (const glyph of String(text)) {
+      if (offset >= limit) break;
+      this.put(x + offset, y, glyph, tone, backdrop);
+      offset += 1;
+    }
+  }
+
+  /** Fills a rectangular region with one glyph and tone pair.
+   * @param x number zero-based start column
+   * @param y number zero-based start row
+   * @param width number columns to fill
+   * @param height number rows to fill
+   * @param glyph string character used for the fill
+   * @param tone number phosphor tone index
+   * @param backdrop number backdrop tone index
+   * @returns void
+   */
+  fill(
+    x: number,
+    y: number,
+    width: number,
+    height: number,
+    glyph = " ",
+    tone = 1,
+    backdrop = 0,
+  ): void {
+    for (let row = 0; row < height; row += 1) {
+      for (let column = 0; column < width; column += 1) {
+        this.put(x + column, y + row, glyph, tone, backdrop);
+      }
+    }
+  }
+
+  /** Draws a horizontal rule using a repeated glyph.
+   * @param x number zero-based start column
+   * @param y number zero-based row
+   * @param width number glyphs to draw
+   * @param tone number phosphor tone index
+   * @param glyph string rule character
+   * @returns void
+   */
+  rule(x: number, y: number, width: number, tone = 2, glyph = "\u2500"): void {
+    this.fill(x, y, width, 1, glyph, tone);
+  }
+
+  /** Draws a single-line box frame with corners and vertical edges.
+   * @param x number zero-based left column
+   * @param y number zero-based top row
+   * @param width number box width in cells
+   * @param height number box height in rows
+   * @param tone number phosphor tone index
+   * @param backdrop number backdrop tone index
+   * @returns void
+   */
+  box(x: number, y: number, width: number, height: number, tone = 2, backdrop = 0): void {
+    if (width < 2 || height < 2) return;
+    this.fill(x, y, width, height, " ", tone, backdrop);
+    this.rule(x + 1, y, width - 2, tone);
+    this.rule(x + 1, y + height - 1, width - 2, tone);
+    for (let row = 1; row < height - 1; row += 1) {
+      this.put(x, y + row, "\u2502", tone, backdrop);
+      this.put(x + width - 1, y + row, "\u2502", tone, backdrop);
+    }
+    this.put(x, y, "\u250C", tone, backdrop);
+    this.put(x + width - 1, y, "\u2510", tone, backdrop);
+    this.put(x, y + height - 1, "\u2514", tone, backdrop);
+    this.put(x + width - 1, y + height - 1, "\u2518", tone, backdrop);
+  }
+
+  /** Returns a row rendered as plain text, for accessibility mirrors and tests.
+   * @param y number zero-based row
+   * @returns string glyphs currently stored in that row
+   */
+  rowText(y: number): string {
+    let line = "";
+    for (let x = 0; x < this.cols; x += 1) {
+      line += GLYPH_SET[this.current[y * this.cols + x] & GLYPH_MASK] || " ";
+    }
+    return line;
+  }
+
+  /** Reads one cell's tone so callers can assert shading decisions.
+   * @param x number zero-based column
+   * @param y number zero-based row
+   * @returns number phosphor tone index of the cell
+   */
+  toneAt(x: number, y: number): number {
+    return (this.current[y * this.cols + x] >> TONE_SHIFT) & TONE_MASK;
+  }
+
+  /** Repaints cells that changed since the previous flush.
+   * @param reveal number 0-1 radial reveal progress applied across the grid
+   * @param animateReveal boolean whether the reveal mask is active
+   * @returns boolean whether any cell changed
+   */
+  flush(reveal = 1, animateReveal = false): boolean {
+    const total = this.current.length;
+    const limit = reveal < 1 ? Math.floor(total * reveal) : total;
+    let changed = false;
+    for (let index = 0; index < total; index += 1) {
+      let cell = index < limit ? this.current[index] : EMPTY_CELL;
+      if (animateReveal && reveal < 1) {
+        const column = index % this.cols;
+        const row = Math.floor(index / this.cols);
+        const offsetX = (column / this.cols - 0.5) * 2;
+        const offsetY = (row / this.rows - 0.45) * 1.7;
+        const threshold =
+          Math.hypot(offsetX, offsetY) * 0.47 +
+          (row / this.rows) * 0.12 +
+          (((column * 17 + row * 31) % 29) / 29) * 0.13;
+        cell = reveal > threshold ? this.current[index] : EMPTY_CELL;
+        if (cell && reveal - threshold < 0.075) {
+          cell = (GLYPH_INDEX.get("\u2592") ?? 0) | (2 << TONE_SHIFT);
+        }
+      }
+      if (this.previous[index] === cell) continue;
+      changed = true;
+      this.previous[index] = cell;
+      const glyph = cell & GLYPH_MASK;
+      const tone = (cell >> TONE_SHIFT) & TONE_MASK;
+      const backdrop = (cell >> BACKDROP_SHIFT) & BACKDROP_MASK;
+      const left = (index % this.cols) * CELL_WIDTH;
+      const top = Math.floor(index / this.cols) * CELL_HEIGHT;
+      this.ctx.fillStyle = TONE_COLORS[backdrop] ?? TONE_COLORS[0];
+      this.ctx.fillRect(left, top, CELL_WIDTH, CELL_HEIGHT);
+      if (glyph !== 0) {
+        this.ctx.drawImage(
+          this.atlases[tone] ?? this.atlases[1],
+          glyph * CELL_WIDTH,
+          0,
+          CELL_WIDTH,
+          CELL_HEIGHT,
+          left,
+          top,
+          CELL_WIDTH,
+          CELL_HEIGHT,
+        );
+      }
+    }
+    this.dirty = changed;
+    return changed;
+  }
+
+  /** Reports whether the matrix holds unflushed content.
+   * @returns boolean dirty flag
+   */
+  get needsFlush(): boolean {
+    return this.dirty;
+  }
+}
