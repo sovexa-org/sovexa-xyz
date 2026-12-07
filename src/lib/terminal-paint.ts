@@ -158,6 +158,7 @@ export function shimmer(text: string, since: number, now: number, reduced: boole
  * @param width number bar width in cells
  * @param label string bar caption
  * @param selected boolean whether this bar represents the active choice
+ * @param callback (() => void) | null activation handler; defaults to focusing this bar
  * @returns Region the interactive region registered for this bar
  */
 function bar(
@@ -168,8 +169,10 @@ function bar(
   width: number,
   label: string,
   selected = false,
+  callback: (() => void) | null = null,
 ): Region {
   const { state, grid, reduced } = deps;
+  const invoke = callback ?? (() => deps.focusRegion(id));
   const region: Region = {
     id,
     x,
@@ -177,7 +180,7 @@ function bar(
     w: width,
     h: 1,
     label,
-    callback: () => deps.focusRegion(id),
+    callback: invoke,
   };
   const hot = state.hover === id || state.focus === id;
   const progress = selected || reduced ? 1 : Math.min(1, (state.now - state.hoverStart) / 150);
@@ -319,6 +322,15 @@ function brandMark(deps: PaintDeps, x: number, y: number): Region {
 
 export type { Region };
 
+/** Pads a label with a dotted leader to fill a fixed width.
+ * @param label string text placed at the start of the line
+ * @param width number total field width in cells
+ * @returns string label followed by rule dots
+ */
+export function dotted(label: string, width: number): string {
+  return `${label}${".".repeat(Math.max(0, width - label.length))}`.slice(0, width);
+}
+
 /** Paints the header band: brand mark, comms line, promo block and mode name.
  * @param deps PaintDeps paint context
  * @param out Region[] region accumulator
@@ -350,8 +362,16 @@ function paintHeader(deps: PaintDeps, out: Region[]): void {
         "ARROWS TO EXPLORE. ENTER TO OPEN.",
       ];
   promo.forEach((line, index) => grid.text(left + 1, 4 + index, line, index === 0 ? 3 : 5, 4, width - 2));
-  if (!mobile) grid.text(cols - 5 - mode.name.length, 4, shimmer(mode.name, state.pageStart, state.now, reduced), 3, 4, mode.name.length);
-  grid.text(3, 11, `USP: ${shimmer(mode.name, state.pageStart, state.now, reduced)}`.slice(0, cols - 7), 1);
+  if (!mobile)
+    grid.text(
+      cols - 5 - mode.name.length,
+      4,
+      shimmer(mode.name, state.pageStart, state.now, reduced),
+      3,
+      4,
+      mode.name.length,
+    );
+  grid.text(3, 11, dotted(`USP: ${mode.name}`, cols - 7), 1);
   if (mobile) grid.text(3, 12, shimmer(mode.shortField, state.pageStart, state.now, reduced), 2, 0, 34);
   else {
     grid.text(3, 12, shimmer(mode.field, state.pageStart, state.now, reduced), 2, 0, 54);
@@ -372,11 +392,11 @@ function paintModePanel(deps: PaintDeps, out: Region[]): void {
     mode.mobile.forEach((line, index) =>
       grid.text(3, 31 + index, shimmer(line, state.pageStart, state.now, reduced), index === 0 ? 1 : 2, 0, 34),
     );
-    out.push(bar(deps, "cloud", 3, 34, 16, "1 ALWAYS ON", state.mode === "cloud"));
-    out.push(bar(deps, "team", 22, 34, 15, "2 TOGETHER", state.mode === "team"));
-    out.push(bar(deps, "apps", 3, 36, 16, "3 REAL APPS", state.mode === "apps"));
-    out.push(bar(deps, "free", 22, 36, 15, "4 FREE ACCESS"));
-    out.push(bar(deps, "config", 3, 38, 16, "5 DISPLAY"));
+    out.push(bar(deps, "cloud", 3, 34, 16, "1 ALWAYS ON", state.mode === "cloud", () => deps.setMode("cloud")));
+    out.push(bar(deps, "team", 22, 34, 15, "2 TOGETHER", state.mode === "team", () => deps.setMode("team")));
+    out.push(bar(deps, "apps", 3, 36, 16, "3 REAL APPS", state.mode === "apps", () => deps.setMode("apps")));
+    out.push(bar(deps, "free", 22, 36, 15, "4 FREE ACCESS", false, () => deps.open("free", freePlan)));
+    out.push(bar(deps, "config", 3, 38, 16, "5 DISPLAY", false, () => deps.open("config")));
     out.push(plain(deps, "story", 22, 38, 15, "STORY [U] \u21B5", deps.openStory));
     out.push(
       plain(deps, "color", 3, 39, 18, `COLOR: ${activeColor(deps).toUpperCase()} [C]`, deps.openColors),
@@ -606,7 +626,16 @@ function paintList(
     const tab = Math.floor((width - 2) / 3);
     categories.forEach((category, index) =>
       out.push(
-        bar(deps, `category-${category.id}`, left + index * (tab + 1), y + 5, tab, category.label, state.category === category.id),
+        bar(
+          deps,
+          `category-${category.id}`,
+          left + index * (tab + 1),
+          y + 5,
+          tab,
+          category.label,
+          state.category === category.id,
+          () => deps.setCategory(category.id),
+        ),
       ),
     );
   }
@@ -767,6 +796,7 @@ function paintColors(deps: PaintDeps, out: Region[], x: number, y: number, w: nu
         width,
         `${index + 1} ${phosphor.label}${shown ? (phosphor.id === state.color ? " / SELECTED" : " / PREVIEW") : ""}`,
         shown,
+        () => deps.setColor(phosphor.id),
       ),
     );
   });

@@ -128,6 +128,7 @@ export class TerminalRuntime {
     this.copyNode = nodes.copy;
     this.controlsNode = nodes.controls;
     (globalThis as unknown as { __ardorState?: TerminalState }).__ardorState = this.state;
+    (globalThis as unknown as { __ardorRuntime?: TerminalRuntime }).__ardorRuntime = this;
     this.resize();
   }
 
