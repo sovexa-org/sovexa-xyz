@@ -17,7 +17,7 @@
   import AppsWorld from "./world/AppsWorld.svelte";
   import WorldCamera from "./world/WorldCamera.svelte";
   import type { CrtPalette } from "./palette";
-  import type { GlyphMatrix } from "./glyph-matrix";
+  import type { GlyphMatrix } from "./glyph-matrix.svelte";
   import { CELL_HEIGHT, CELL_WIDTH } from "./glyphs";
   import type { ModeId } from "./content";
   import type { SceneView } from "./scene-view";

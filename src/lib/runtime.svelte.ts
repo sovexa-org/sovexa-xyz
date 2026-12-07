@@ -15,10 +15,10 @@ import {
   type Story,
 } from "./content";
 import { installDebugHook } from "./debug-hooks";
-import { GlyphMatrix } from "./glyph-matrix";
+import { GlyphMatrix } from "./glyph-matrix.svelte";
 import { resolveLayout } from "./layout";
 import type { Region } from "./regions";
-import { RickrollPlayer } from "./rickroll";
+import { RickrollPlayer } from "./rickroll.svelte";
 import type { SceneView } from "./scene-view";
 import { paintTerminal, TerminalState, wrapText } from "./terminal-paint.svelte";
 

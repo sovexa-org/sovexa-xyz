@@ -4,17 +4,23 @@ const DENSITY = " .,:;-=+*ox%#@MW";
 
 /** Plays the packed ASCII rickroll loop independent of the CRT refresh rate.
  * Frames are nibble-packed, so decoding is deferred per variant and cached.
+ *
+ * Reactive (`$state`): `playing` and `currentFrame`, because the dialog paints
+ * them and a transport control must repaint the moment it is pressed.
+ *
+ * Plain: `position` and `lastTime`. They advance every frame while playing and
+ * nothing reads them reactively; the frame index derived from them is the only
+ * observable.
  */
 export class RickrollPlayer {
-  readonly active = false;
-  playing = false;
-  position = 0;
-  private lastTime = 0;
-  private frame = 0;
-  private readonly decoded = new Map<string, Uint8Array>();
-  private readonly ends: number[];
+  playing = $state(false);
+  currentFrame = $state(0);
   readonly duration: number;
   readonly frameCount = rickrollData.frameCount;
+  private position = 0;
+  private lastTime = 0;
+  private readonly decoded = new Map<string, Uint8Array>();
+  private readonly ends: number[];
 
   /** Precomputes frame boundaries from the reference durations.
    * @param reduced boolean whether motion should start paused
@@ -33,7 +39,7 @@ export class RickrollPlayer {
     this.playing = !this.reduced;
     this.position = 0;
     this.lastTime = now;
-    this.frame = 0;
+    this.currentFrame = 0;
   }
 
   /** Stops playback and resets the clock.
@@ -42,7 +48,7 @@ export class RickrollPlayer {
   close(): void {
     this.playing = false;
     this.position = 0;
-    this.frame = 0;
+    this.currentFrame = 0;
   }
 
   /** Advances the loop by the elapsed wall-clock time.
@@ -55,11 +61,12 @@ export class RickrollPlayer {
         (this.position + Math.max(0, Math.min(200, now - this.lastTime))) % this.duration;
     }
     this.lastTime = now;
-    this.frame = Math.max(
+    const frame = Math.max(
       0,
       this.ends.findIndex((end) => this.position < end),
     );
-    return this.frame;
+    if (frame !== this.currentFrame) this.currentFrame = frame;
+    return frame;
   }
 
   /** Toggles pause without losing the current position.
@@ -78,7 +85,7 @@ export class RickrollPlayer {
    */
   replay(now: number): void {
     this.position = 0;
-    this.frame = 0;
+    this.currentFrame = 0;
     this.lastTime = now;
     this.playing = true;
   }
@@ -96,13 +103,6 @@ export class RickrollPlayer {
       this.decoded.set(variant, bytes);
     }
     return { ...source, bytes };
-  }
-
-  /** Reports the current loop frame index.
-   * @returns number zero-based frame index
-   */
-  get currentFrame(): number {
-    return this.frame;
   }
 
   /** Progress through the loop, used for the playback bar.

@@ -17,9 +17,9 @@ import {
   type Story,
 } from "./content";
 import { ArdorMarkFrames } from "./ardor-mark";
-import type { GlyphMatrix } from "./glyph-matrix";
+import type { GlyphMatrix } from "./glyph-matrix.svelte";
 import type { Region } from "./regions";
-import { RickrollPlayer } from "./rickroll";
+import { RickrollPlayer } from "./rickroll.svelte";
 
 /** Everything the terminal paints from and the scene renders with.
  *

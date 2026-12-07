@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { T, useTask } from "@threlte/core";
+  import { T } from "@threlte/core";
   import { untrack } from "svelte";
   import {
     LinearFilter,
@@ -10,7 +10,7 @@
     Vector4,
     type Texture as TextureType,
   } from "three";
-  import type { GlyphMatrix } from "../glyph-matrix";
+  import type { GlyphMatrix } from "../glyph-matrix.svelte";
   import { buildDensityAtlas, CELL_HEIGHT, CELL_WIDTH } from "../glyphs";
   import { COMPOSITE_FRAGMENT_SHADER, GLASS_VERTEX_SHADER } from "../crt-shaders";
 
@@ -91,13 +91,13 @@
     uniforms.uRect.value.set(worldRect.x, worldRect.y, worldRect.w, worldRect.h);
   });
 
-  let uploadedPaints = -1;
-
-  useTask(() => {
-    if (grid.paintCount !== uploadedPaints) {
-      uploadedPaints = grid.paintCount;
-      uniforms.uUI.value.needsUpdate = true;
-    }
+  /** Re-uploads the character grid whenever the matrix reports a repaint.
+   * Reading `paintCount` here is what makes it worth being reactive: Svelte
+   * schedules the upload on the same tick as the paint instead of polling.
+   */
+  $effect(() => {
+    void grid.paintCount;
+    uniforms.uUI.value.needsUpdate = true;
   });
 
   $effect(() => () => {

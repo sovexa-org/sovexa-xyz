@@ -25,15 +25,23 @@ export interface CellRun {
 /** Maintains the terminal's character grid and repaints only dirty cells.
  * A cell packs the glyph id, its phosphor tone, and its backdrop tone so the
  * compositor can shade every character independently.
+ *
+ * Only `paintCount` is reactive: it is the one thing a consumer observes (to
+ * know the canvas changed and the texture needs re-uploading). Identity
+ * (`cols`, `rows`, `canvas`) is fixed per instance — a resize builds a new
+ * matrix — so making it reactive would imply a mutation that cannot happen.
+ * The cell buffers and atlas bitmaps stay plain: they are hot mutable data
+ * written in a per-frame loop and never read through Svelte.
  */
 export class GlyphMatrix {
   readonly cols: number;
   readonly rows: number;
   readonly canvas: HTMLCanvasElement;
+  paintCount = $state(0);
   private readonly ctx: CanvasRenderingContext2D;
   private readonly current: Uint32Array;
   private readonly previous: Uint32Array;
-  private atlases: HTMLCanvasElement[] = [];
+  private readonly atlases: HTMLCanvasElement[];
   private dirty = true;
 
   /** Builds a matrix of the requested terminal size.
@@ -46,19 +54,21 @@ export class GlyphMatrix {
     rows: number,
     private readonly fontFamily = "Terminal, monospace",
   ) {
+    const canvas = document.createElement("canvas");
+    canvas.width = cols * CELL_WIDTH;
+    canvas.height = rows * CELL_HEIGHT;
+    const context = canvas.getContext("2d", { alpha: false });
+    if (!context) throw new Error("2D canvas context unavailable for glyph matrix");
     this.cols = cols;
     this.rows = rows;
-    this.canvas = document.createElement("canvas");
-    this.canvas.width = cols * CELL_WIDTH;
-    this.canvas.height = rows * CELL_HEIGHT;
-    const context = this.canvas.getContext("2d", { alpha: false });
-    if (!context) throw new Error("2D canvas context unavailable for glyph matrix");
+    this.canvas = canvas;
     this.ctx = context;
     this.current = new Uint32Array(cols * rows);
     this.previous = new Uint32Array(cols * rows).fill(0xffff_ffff);
     this.atlases = TONE_COLORS.map((color) => buildGlyphAtlas(color, this.fontFamily));
     this.clear();
   }
+
 
   /** Clears every cell back to the unset state.
    * @returns void
@@ -180,6 +190,7 @@ export class GlyphMatrix {
    * @returns boolean whether any cell changed
    */
   flush(reveal = 1, animateReveal = false): boolean {
+    const ctx = this.ctx;
     const total = this.current.length;
     const limit = reveal < 1 ? Math.floor(total * reveal) : total;
     let changed = false;
@@ -207,10 +218,10 @@ export class GlyphMatrix {
       const backdrop = (cell >> BACKDROP_SHIFT) & BACKDROP_MASK;
       const left = (index % this.cols) * CELL_WIDTH;
       const top = Math.floor(index / this.cols) * CELL_HEIGHT;
-      this.ctx.fillStyle = TONE_COLORS[backdrop] ?? TONE_COLORS[0];
-      this.ctx.fillRect(left, top, CELL_WIDTH, CELL_HEIGHT);
+      ctx.fillStyle = TONE_COLORS[backdrop] ?? TONE_COLORS[0];
+      ctx.fillRect(left, top, CELL_WIDTH, CELL_HEIGHT);
       if (glyph !== 0) {
-        this.ctx.drawImage(
+        ctx.drawImage(
           this.atlases[tone] ?? this.atlases[1],
           glyph * CELL_WIDTH,
           0,
@@ -224,7 +235,7 @@ export class GlyphMatrix {
       }
     }
     this.dirty = changed;
-    if (changed) this.paints += 1;
+    if (changed) this.paintCount += 1;
     return changed;
   }
 
@@ -235,12 +246,4 @@ export class GlyphMatrix {
     return this.dirty;
   }
 
-  /** Monotonic paint counter, so a texture can tell the canvas changed.
-   * @returns number number of flushes that drew something
-   */
-  get paintCount(): number {
-    return this.paints;
-  }
-
-  private paints = 0;
 }
