@@ -57,13 +57,13 @@ const DESKTOP_WORLD: WorldRect = { x: 3, y: 7, w: 52, h: 18 };
 /** Narrow screens: 40x56 cells. The same bays, stacked, because three do not fit. */
 const MOBILE: StationGrid = {
   status: { x: 1, y: 1, w: 38, h: 5 },
-  identity: { x: 2, y: 7, w: 36, h: 15 },
-  viewport: { x: 2, y: 23, w: 36, h: 15 },
-  session: { x: 2, y: 39, w: 36, h: 19 },
-  dock: { x: 2, y: 59, w: 36, h: 8 },
+  identity: { x: 2, y: 6, w: 36, h: 6 },
+  viewport: { x: 2, y: 12, w: 36, h: 17 },
+  session: { x: 2, y: 29, w: 36, h: 19 },
+  dock: { x: 2, y: 48, w: 36, h: 14 },
 };
 
-const MOBILE_WORLD: WorldRect = { x: 3, y: 25, w: 34, h: 9 };
+const MOBILE_WORLD: WorldRect = { x: 3, y: 15, w: 34, h: 11 };
 
 /** Station coordinates for the current screen.
  * @param mobile boolean whether the narrow layout is in use

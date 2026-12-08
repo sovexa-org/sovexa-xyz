@@ -713,9 +713,12 @@ function paintDock(deps: PaintDeps, out: Region[]): void {
   // Actions run in a row rather than down a column with leaders: at the foot of a
   // dock they are keys, not calls to action.
   const actionRow = bay.y + 4;
+  // Three items do not fit a narrow dock at full length, so the labels shorten
+  // rather than the last one being clipped off the right edge.
+  const compact = state.mobile;
   const actions: Array<[string, string, () => void]> = [
-    ["examples", "[E] EXAMPLES", () => deps.open("list")],
-    ["overview", "[A] OVERVIEW", () => deps.open("overview")],
+    ["examples", compact ? "[E] LIST" : "[E] EXAMPLES", () => deps.open("list")],
+    ["overview", compact ? "[A] ABOUT" : "[A] OVERVIEW", () => deps.open("overview")],
   ];
   let cursor = left;
   actions.forEach(([id, label, action]) => {
@@ -723,7 +726,7 @@ function paintDock(deps: PaintDeps, out: Region[]): void {
     cursor += label.length + 3;
   });
   out.push(
-    linkControl(deps, "start", cursor, actionRow, 12, "[G] THE ORG", "start"),
+    linkControl(deps, "start", cursor, actionRow, compact ? 9 : 12, compact ? "[G] ORG" : "[G] THE ORG", "start"),
   );
 
   if (!state.mobile) grid.text(left, bay.y + 5, "ARROWS MOVE / ENTER OPENS / TAB CYCLES", 2, 0, width);
@@ -739,14 +742,10 @@ function paintDock(deps: PaintDeps, out: Region[]): void {
   if (!state.mobile) grid.text(left + width - 10, stampRow, "MIT LICENCE", 7, 0, 11);
   // Counters rather than a leader line: what the session has done, which is what a
   // dock reports while it waits.
-  grid.text(
-    left,
-    bay.y + 9,
-    `${String(state.saved.length).padStart(2, "0")} PINNED / ${String(modes[state.mode].menu.length).padStart(2, "0")} SEGMENT / TIER READONLY`,
-    2,
-    0,
-    width,
-  );
+  const counters = state.mobile
+    ? `${String(state.saved.length).padStart(2, "0")} PINNED / ${String(modes[state.mode].menu.length).padStart(2, "0")} SEGMENT`
+    : `${String(state.saved.length).padStart(2, "0")} PINNED / ${String(modes[state.mode].menu.length).padStart(2, "0")} SEGMENT / TIER READONLY`;
+  grid.text(left, bay.y + 9, counters, 2, 0, width);
 }
 
 /** Resolves the colour currently displayed, honouring a live preview.
