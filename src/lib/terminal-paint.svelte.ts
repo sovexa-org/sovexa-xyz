@@ -677,10 +677,17 @@ function paintDetail(
   }
   const navRow = y + h - 8;
   if (state.detailPages > 1) {
-    if (state.detailPage > 0) out.push(plain(deps, "detail-prev", left, navRow, 9, "< PREV", () => deps.pageDetail(-1)));
+    // These are bars, not plain labels: the bar's first column is where the
+    // keyboard focus marker is drawn, so the label sits one column in and the
+    // control starts one column left of it. Registering them as plain labels
+    // left the paging controls unable to show focus at all.
+    if (state.detailPage > 0)
+      out.push(bar(deps, "detail-prev", left, navRow, 9, "< PREV", false, () => deps.pageDetail(-1)));
     grid.text(x + Math.floor(w / 2) - 2, navRow, `${state.detailPage + 1}/${state.detailPages}`, 2);
     if (state.detailPage < state.detailPages - 1)
-      out.push(plain(deps, "detail-next", x + w - 11, navRow, 9, "NEXT >", () => deps.pageDetail(1)));
+      out.push(
+        bar(deps, "detail-next", x + w - 12, navRow, 9, "NEXT >", false, () => deps.pageDetail(1)),
+      );
   }
   out.push(linkControl(deps, "detail-source", left, y + h - 6, width, "SOURCE: ARDOR.CLOUD \u2197", "home", true));
   const half = Math.floor((width - 2) / 2);
