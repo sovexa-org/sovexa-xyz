@@ -854,7 +854,7 @@ export class TerminalRuntime {
     // than the terminal, and hands over when the sequence finishes.
     if (this.state.phase === "intro") {
       this.grid.clear();
-      this.intro.draw(this.grid, this.state.now);
+      this.intro.draw(this.grid, this.state.now, this.mark.frame(0));
       this.regions = [];
       this.grid.flush(1, false);
       this.syncAccessibility();

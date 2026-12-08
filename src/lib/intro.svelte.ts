@@ -10,6 +10,7 @@
  * the reference's own values.
  */
 
+import { MARK_COLS } from "./ardor-mark.svelte";
 import { DENSITY_RAMP } from "./glyphs.svelte";
 
 /** How long the sequence runs before handing over to the terminal. */
@@ -53,37 +54,6 @@ function glyphFor(
     Math.max(0, Math.min(1, depth)) * scale * (DENSITY_RAMP.length - 1),
   );
   return DENSITY_RAMP[index] ?? " ";
-}
-
-/** The 10x7 Ardor mark, drawn once and stamped wherever the intro needs it. */
-const MARK_ROWS = [
-  "  ##  ",
-  " #### ",
-  "######",
-  "######",
-  "######",
-  " ##   ",
-  "  #   ",
-];
-
-/** Stamps the Ardor mark into the grid at the intro's presentation point.
- * @param draw object exposing the grid it paints into
- * @param presentation IntroPresentation current wipe geometry and opacity
- * @returns void
- */
-function drawMark(
-  draw: {
-    put: (x: number, y: number, glyph: string, tone?: number) => void;
-  },
-  presentation: IntroPresentation,
-): void {
-  const tone = presentation.opacity > 0.94 ? 3 : presentation.opacity > 0.86 ? 1 : 2;
-  MARK_ROWS.forEach((line, row) => {
-    for (let column = 0; column < line.length; column += 1) {
-      if (line[column] !== "#") continue;
-      draw.put(presentation.x + column, presentation.y + row, "\u2588", tone);
-    }
-  });
 }
 
 /** Drives the introduction: timing, the projected field and its captions. */
@@ -150,6 +120,7 @@ export class IntroSequence {
       text: (x: number, y: number, text: string, tone?: number) => void;
     },
     now: number,
+    markFrame?: string[],
   ): void {
     const elapsed = this.elapsed(now);
     const seconds = elapsed * 0.001;
@@ -284,12 +255,26 @@ export class IntroSequence {
     draw.text(Math.floor((cols - hint.length) / 2), rows - 3, hint, 2);
 
     // As the field clears, the Ardor mark lands at the presentation point. The
+    // frame comes from the same SVG sampling the header mark uses, so there is
+    // one definition of what the mark looks like.
+    if (markFrame && this.presentation.opacity > 0.001) {
+      const tone = this.presentation.opacity > 0.94 ? 3 : this.presentation.opacity > 0.86 ? 1 : 2;
+      markFrame.forEach((glyph, index) => {
+        if (glyph === " ") return;
+        draw.put(
+          this.presentation.x + (index % MARK_COLS),
+          this.presentation.y + Math.floor(index / MARK_COLS),
+          glyph,
+          tone,
+        );
+      });
+    }
+
+    // As the field clears, the Ardor mark lands at the presentation point. The
     // reference composites this from a glyph texture; drawing it into the grid
     // at the same position and opacity gives the same result without a second
     // render target.
-    if (this.presentation.opacity > 0.001) {
-      drawMark(draw, this.presentation);
-    }
+
   }
 
   /** How visible the rest of the screen is during the hand-off.
