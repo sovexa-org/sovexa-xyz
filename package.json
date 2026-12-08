@@ -4,8 +4,8 @@
   "version": "1.0.0",
   "type": "module",
   "scripts": {
-    "dev": "tsx scripts/build-embeds.ts && vite --host 0.0.0.0",
-    "build": "tsx scripts/build-embeds.ts && vite build",
+    "dev": "tsx scripts/check-copy.ts && tsx scripts/build-embeds.ts && vite --host 0.0.0.0",
+    "build": "tsx scripts/check-copy.ts && tsx scripts/build-embeds.ts && vite build",
     "preview": "vite preview --host 0.0.0.0",
     "check": "svelte-check --tsconfig ./tsconfig.json",
     "lint": "oxlint && stylelint \"src/**/*.css\"",

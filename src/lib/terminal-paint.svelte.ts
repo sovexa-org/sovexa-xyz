@@ -641,9 +641,14 @@ function paintGraph(deps: PaintDeps): void {
     grid.text(left, footTop + 2, `VIEW ${state.zoom}% / GRID ${world.w}x${world.h}`, 2, 0, width);
   }
   // The segment's two claims fill the last rows of the bay, so it ends on content.
+  // The gate used to be `row > footTop + 3`, which demanded an empty row between
+  // the VIEW readout and the first claim. The bay is exactly deep enough for the
+  // readout and both claims when they sit contiguous, so the one-row gap meant line
+  // index zero fell off the top of the test and the only line painted was line one.
+  // Half of the segment's own tagline went missing on every load.
   mode.lines.forEach((line, index) => {
     const row = bay.y + bay.h - 2 + index;
-    if (row > footTop + 3) grid.text(left, row, line, 2, 0, width);
+    if (row >= footTop + 3) grid.text(left, row, line, 2, 0, width);
   });
 }
 
@@ -791,7 +796,10 @@ function paintDock(deps: PaintDeps, out: Region[]): void {
   // session cannot write. The line now names the tiers that actually save.
   if (!state.mobile) grid.text(left, bay.y + 5, "ARROWS MOVE / ENTER OPENS / TAB CYCLES", 2, 0, width);
   if (!state.mobile) grid.text(left, bay.y + 7, "PY_EXEC RUNS PYTHON INSIDE THE IDA PROCESS", 2, 0, width);
-  if (!state.mobile) grid.text(left, bay.y + 8, "TRIAGE AND UNSAFE SAVE THE IDB BEFORE EACH CALL", 2, 0, width);
+  // Previously "TRIAGE AND UNSAFE SAVE THE IDB" parsed as a verb phrase; "TIERS"
+  // in front fixes which word is the noun without lengthening the line enough to
+  // matter.
+  if (!state.mobile) grid.text(left, bay.y + 8, "TRIAGE AND UNSAFE TIERS SAVE THE IDB BEFORE EACH CALL", 2, 0, width);
 
   // The dock closes on a build stamp, which is what a terminal signs off with.
   // Without it the last four rows were empty and the screen appeared cut short.
@@ -919,25 +927,27 @@ function paintDetail(
         bar(deps, "detail-next", x + w - 12, navRow, 9, "NEXT >", false, () => deps.pageDetail(1)),
       );
   }
-  // The footer used to offer this site's own domain, which is not a destination from
-  // inside this site. A task detail's useful outbound link is the tool the task runs
-  // on, so it points at the idamcp repository instead.
+  // The footer used to offer this site's own domain, which is not a destination
+  // from inside this site. A task detail's useful outbound link is the tool the task
+  // runs on, so it points at the idamcp repository instead.
+  //
+  // The detail row used to carry a duplicate PRICING link (same URL as IDAMCP REPO)
+  // and a START FREE link (same destination as the main dock's THE ORG button), both
+  // carried over from the layout's product-landing lineage. A lab dialog does not
+  // sell anything; the row now holds only the pin control, next to the repo link.
   out.push(linkControl(deps, "detail-source", left, y + h - 6, width, "IDAMCP REPO \u2197", "pricing", true));
-  const half = Math.floor((width - 2) / 2);
-  if (saved) out.push(linkControl(deps, "detail-pricing", left, y + h - 4, half, "PRICING \u2197", "pricing"));
-  else
+  if (!saved)
     out.push(
       plain(
         deps,
         "preserve",
         left,
         y + h - 4,
-        half,
+        width,
         state.saved.includes(story.id ?? "") ? "PINNED \u2713" : "PIN +",
         () => deps.saveCase(story as CaseStudy),
       ),
     );
-  out.push(linkControl(deps, "detail-start", left + half + 2, y + h - 4, width - half - 2, "START FREE \u2197", "start"));
   out.push(
     marked(
       deps,

@@ -86,7 +86,10 @@ export const modes: Record<ModeId, TerminalMode> = {
     slug: "overview",
     name: "A SMALL LAB. REAL TOOLS.",
     menu: "1 OVERVIEW",
-    field: "A LAB FOR DEVELOPERS WHO WORK IN CYBER AND REVERSING.",
+    // Fifty columns is the viewport bay's text width on desktop; the previous
+    // wording ran to fifty-three and clipped "REVERSING." to "REVERSI", visible on
+    // the opening segment every load. Forty-four leaves slack for edits.
+    field: "A LAB FOR DEVELOPERS IN CYBER AND REVERSING.",
     shortField: "A LAB FOR CYBER AND REVERSING.",
     projection: "SITE <-> LAB <-> TOOL",
     mobileProjection: "LAB -> TOOL",
@@ -126,7 +129,9 @@ export const modes: Record<ModeId, TerminalMode> = {
     category: "people",
     lines: [
       "IDAMCP: IDA PRO BEHIND ONE MCP CODE TOOL. SHIPPED.",
-      "MODIFIED WEIGHTS: OPEN MODELS, TUNED FOR REVERSING. ANNOUNCED.",
+      // Fifty columns is the viewport bay's text width on desktop. The earlier
+      // wording ran to sixty-two and clipped mid-word on the live site.
+      "MODIFIED WEIGHTS: TUNED FOR REVERSING. ANNOUNCED.",
     ],
     mobile: ["IDAMCP SHIPPED.", "WEIGHTS ANNOUNCED."],
     story: {
@@ -148,7 +153,8 @@ export const modes: Record<ModeId, TerminalMode> = {
     // teams, labelled OUTPUTS, described as "WHAT THE ANALYSIS LEAVES BEHIND".
     category: "teams",
     lines: [
-      "READ THE BYTES. PROVE THE CLAIM. THEN WRITE IT DOWN.",
+      // Trimmed to under fifty columns so it does not clip at "DOW" on desktop.
+      "READ THE BYTES. PROVE THE CLAIM. WRITE IT DOWN.",
       "NO OFFSET GOES IN A NOTE WITHOUT A CHECK.",
     ],
     mobile: ["READ. PROVE. THEN WRITE.", "NO OFFSET WITHOUT A CHECK."],
