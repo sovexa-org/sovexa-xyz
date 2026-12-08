@@ -21,11 +21,19 @@ const REVEAL_FRAMES = 26;
 /** Every byte of the message plus its preamble, as the dump's own contents. */
 const MESSAGE = "SOVEXA :: the binary is the only source of truth.";
 
-/** Encodes the message as the little-endian bytes the dump renders.
- * @returns number[] one byte per message character
+/** The dumped region: the message followed by the zero padding a .rodata section
+ * actually carries after a string.
+ *
+ * The old buffer was read with a modulo, so the message wrapped and repeated two
+ * and a bit times inside the window - which reads as a corrupted dump rather than
+ * as a string sitting in a section.
+ *
+ * @returns number[] exactly HEIGHT * PER_ROW bytes
  */
 function payload(): number[] {
-  return Array.from(MESSAGE, (character) => character.charCodeAt(0));
+  const bytes = Array.from(MESSAGE, (character) => character.charCodeAt(0));
+  const padding = Array.from({ length: HEIGHT * PER_ROW - bytes.length }, () => 0);
+  return bytes.concat(padding);
 }
 
 /** Formats one row of a hex dump.
@@ -75,8 +83,8 @@ export class SignalPlayer {
     this.still = options.reduced;
   }
 
-  /** Total frames in one pass, then it holds on the revealed message. */
-  private readonly frames = REVEAL_FRAMES + HEIGHT * 2;
+  /** Total frames in one pass: the reveal, then a hold on the finished dump. */
+  private readonly frames = REVEAL_FRAMES + 16;
 
   /** Opens the view and starts it.
    * @param now number animation timestamp
@@ -162,23 +170,19 @@ export class SignalPlayer {
    * @returns string[] one string per row
    */
   rows(): string[] {
-    // A still view is the finished state, not a late frame: it starts at offset
-    // zero with every gutter resolved, so it reads as the answer rather than as a
-    // dump that happens to have stopped somewhere.
+    // A still view is the finished state rather than a late frame, so it reads as
+    // the answer and not as a dump that happened to stop somewhere.
     if (this.still) {
-      return Array.from({ length: HEIGHT }, (_, row) =>
-        dumpRow(row * PER_ROW, this.bytes, true),
-      );
+      return Array.from({ length: HEIGHT }, (_, row) => dumpRow(row * PER_ROW, this.bytes, true));
     }
+    // The window never moves. Only the gutter resolves, one row at a time, which is
+    // what makes it read as a string coming out of hex rather than as a scrolling
+    // log whose rows change under the reader.
     const reveal = Math.min(this.currentFrame, REVEAL_FRAMES - 1);
-    const scroll = Math.max(0, this.currentFrame - REVEAL_FRAMES) % this.bytes.length;
-    const visible = Math.floor((reveal / (REVEAL_FRAMES - 1)) * HEIGHT);
-    const rows: string[] = [];
-    for (let row = 0; row < HEIGHT; row += 1) {
-      const offset = (scroll + row) * PER_ROW;
-      rows.push(dumpRow(offset, this.bytes, row < visible));
-    }
-    return rows;
+    const visible = Math.round((reveal / (REVEAL_FRAMES - 1)) * HEIGHT);
+    return Array.from({ length: HEIGHT }, (_, row) =>
+      dumpRow(row * PER_ROW, this.bytes, row < visible),
+    );
   }
 
   /** Maps a character to the tone it should be painted in.

@@ -174,33 +174,25 @@ export class GlyphMatrix {
     this.put(x + width - 1, y + height - 1, "\u2518", tone, backdrop);
   }
 
-  /** Lowers the tone of every cell outside a rectangle.
+  /** Blanks every cell outside a rectangle.
    *
-   * A dialog has to be modal in the literal sense: the screen behind it must stop
-   * competing for attention. Redrawing the stations in dim ink would mean threading
-   * a flag through every painter, so this dims what is already in the buffer and
-   * leaves the dialog - painted afterwards - at full tone.
+   * A dialog has to be modal: the screen behind it must stop competing. Ghosting the
+   * stations to the dimmest ink was not enough - on a phosphor display the dim text
+   * still bleeds, and the result reads as clipped fragments of another screen
+   * crowding the dialog ("OG", "OMPILE", "· RUN"). Blanking is what a modal does, and
+   * it makes the dialog the only thing on the glass.
    *
-   * The tone index is decremented rather than replaced, so a bright header stays
-   * brighter than the body around it and the arrangement still reads under the dim.
-   *
-   * @param keep {x,y,w,h} rectangle left at full tone
+   * @param keep {x,y,w,h} rectangle left untouched
    * @returns void
    */
-  dimOutside(keep: { x: number; y: number; w: number; h: number }): void {
+  clearOutside(keep: { x: number; y: number; w: number; h: number }): void {
     for (let index = 0; index < this.current.length; index += 1) {
       const column = index % this.cols;
       const row = Math.floor(index / this.cols);
       const inside =
         column >= keep.x && column < keep.x + keep.w && row >= keep.y && row < keep.y + keep.h;
       if (inside) continue;
-      const cell = this.current[index];
-      if (cell === EMPTY_CELL) continue;
-      const tone = (cell >> TONE_SHIFT) & TONE_MASK;
-      if (tone <= 2) continue;
-      // 3 (white) -> 2 (mid) -> 1 (light); anything already dim is left alone.
-      const dimmed = tone > 2 ? tone - 1 : tone;
-      this.current[index] = (cell & ~(TONE_MASK << TONE_SHIFT)) | (dimmed << TONE_SHIFT);
+      if (this.current[index] !== EMPTY_CELL) this.current[index] = EMPTY_CELL;
     }
     this.dirty = true;
   }

@@ -29,7 +29,7 @@
   // curve rather than as a swept tube: a tube floods cells a one-pixel stroke
   // leaves mostly empty once the frame is downsampled for the ASCII pass.
   const cableGeometry = new BufferGeometry().setFromPoints(curve.getPoints(44));
-  const cable = new Line(cableGeometry, new LineBasicMaterial({ color: greyTone(0.34) }));
+  const cable = new Line(cableGeometry, new LineBasicMaterial({ color: greyTone(0.72) }));
 
   // Default tessellation, matching the reference's sphere built from radius
   // alone. The lit surface's shading gradient depends on segment count, and the

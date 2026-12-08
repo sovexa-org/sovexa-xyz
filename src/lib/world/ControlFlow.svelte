@@ -174,13 +174,13 @@
         radius={0.06}
         position={[block.x, block.y, 0]}
         tone={block.tone}
-        edge={0.88}
+        edge={1}
       />
       <WireShape
         kind="box"
         size={[block.w * 0.88, 0.13, 0.02]}
         position={[block.x, block.y + block.h / 2 - 0.12, 0.11]}
-        tone={0.34}
+        tone={0.62}
         edge={0}
       />
       {#each blockLines(block) as line}
@@ -202,7 +202,7 @@
     <WireLink points={edge.points} phase={edge.phase} {reduced} packetSize={0.062} />
     <T.Mesh position={tip(edge.points)} rotation={[0, 0, heading(edge.points)]}>
       <T.ConeGeometry args={[0.075, 0.2, 4]} />
-      <T.MeshBasicMaterial color={0xc8c8c8} />
+      <T.MeshBasicMaterial color={0xffffff} />
     </T.Mesh>
   {/each}
 </T.Group>

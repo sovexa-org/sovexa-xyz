@@ -5,10 +5,9 @@ void main(){vUv=uv;gl_Position=vec4(position.xy,0.,1.);}
 
 export const COMPOSITE_FRAGMENT_SHADER = /* glsl */ `
 precision highp float;
-uniform sampler2D uUI,uWorld,uGlyphs,uIntroLogo;
+uniform sampler2D uUI,uWorld,uGlyphs;
 uniform vec2 uGrid,uSourceSize;
 uniform vec4 uRect;
-uniform vec3 uIntro;
 uniform float uVisibility,uMosaic,uScan;
 varying vec2 vUv;
 float intensity(vec3 c){return dot(c,vec3(.299,.587,.114));}
@@ -35,13 +34,6 @@ void main(){
     float ink=mix(glyph,mosaic,uMosaic);
     vec3 projected=vec3(.91)*ink*(.28+luminance*.85);
     outputColor=max(ui,projected*uVisibility);
-  }
-  if(uIntro.z>0.){
-    vec2 logoUV=(cell-uIntro.xy)/vec2(10.,7.);
-    if(logoUV.x>=0.&&logoUV.x<=1.&&logoUV.y>=0.&&logoUV.y<=1.){
-      vec3 mark=texture2D(uIntroLogo,vec2(logoUV.x,1.-logoUV.y)).rgb;
-      outputColor=max(outputColor,mark*uIntro.z);
-    }
   }
   gl_FragColor=vec4(outputColor,1.);
 }

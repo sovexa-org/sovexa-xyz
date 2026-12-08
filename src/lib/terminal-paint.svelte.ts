@@ -1242,7 +1242,7 @@ export function paintTerminal(deps: PaintDeps): Region[] {
   // not competing at equal brightness, then the dialog paints over it undimmed.
   if (deps.state.dialog) {
     const box = dialogRect(deps.state, grid);
-    grid.dimOutside(box);
+    grid.clearOutside(box);
   }
   paintDialog(deps, out);
   return out;
