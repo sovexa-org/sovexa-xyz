@@ -688,15 +688,25 @@ function paintSession(deps: PaintDeps, out: Region[]): void {
   // list costs fourteen rows, so it may claim whatever is left; a hardcoded six
   // fitted the desktop rail but pushed SIGNAL one row past the bottom of the mobile
   // bay, where it painted into the dock.
+  // The catalog used to reserve six rows regardless of how many operations fit the
+  // active segment's category. The opening segment (devs) only has two tool cases,
+  // and the fixed six left four phantom blank rows between WEIGHTS and PY_EXEC that
+  // read as the session bay had lost something.
+  //
+  // The reservation now matches what is drawn, with a two-row floor so a sparse
+  // segment does not slam PY_EXEC directly against the heading. PY_EXEC moves up a
+  // few rows on segments that carry fewer examples, which is cheaper than painting
+  // four blank rows.
   const RESERVED_BELOW = 14;
-  const catalogRows = Math.max(2, Math.min(6, bay.h - RESERVED_BELOW));
+  const maxRows = Math.max(2, Math.min(6, bay.h - RESERVED_BELOW));
   const operations = cases.filter((entry) => entry.category === modes[state.mode].category);
-  operations.slice(0, catalogRows).forEach((operation, index) => {
+  const visible = operations.slice(0, maxRows);
+  visible.forEach((operation, index) => {
     const label = `\u00b7 ${operation.id.toUpperCase()}`;
     const id = `catalog-${operation.id}`;
     out.push(plain(deps, id, left, row + index, width, label, () => deps.selectCase(operation)));
   });
-  row += catalogRows + 1;
+  row += Math.max(2, visible.length) + 1;
 
   grid.text(left, row, "PY_EXEC", 3, 0, width);
   row += 1;
