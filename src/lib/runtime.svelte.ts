@@ -55,6 +55,8 @@ export class TerminalRuntime {
   private controlsNode: HTMLElement | null = null;
   private lastMirror = "";
   private canvas: HTMLCanvasElement | null = null;
+  /** Removes the canvas handlers installed by bindCanvas. */
+  private canvasDetach: (() => void) | null = null;
   private dragging = false;
   private dragX = 0;
   private scanStartedAt = 0;
@@ -117,24 +119,38 @@ export class TerminalRuntime {
    */
   bindCanvas(canvas: HTMLCanvasElement): void {
     this.canvas = canvas;
-    canvas.addEventListener("pointermove", (event) => this.handlePointerMove(event));
-    canvas.addEventListener("pointerdown", (event) => this.handlePointerDown(event));
-    canvas.addEventListener("pointerup", () => {
+    // Handlers are kept so dispose() can remove them. An inline arrow cannot be
+    // removed later, which would leave the canvas holding a reference to a
+    // runtime that has already been torn down.
+    const onPointerMove = (event: PointerEvent): void => this.handlePointerMove(event);
+    const onPointerDown = (event: PointerEvent): void => this.handlePointerDown(event);
+    const onRelease = (): void => {
       this.dragging = false;
-    });
-    canvas.addEventListener("pointercancel", () => {
-      this.dragging = false;
-    });
-    canvas.addEventListener("pointerleave", () => {
+    };
+    const onLeave = (): void => {
       // The reference recentres the lens when the cursor leaves the canvas, so
       // the glass settles instead of holding its last offset.
       this.targetPointerX = 0;
       this.targetPointerY = 0;
-    });
-    canvas.addEventListener("wheel", (event) => {
+    };
+    const onWheel = (event: WheelEvent): void => {
       event.preventDefault();
       this.view?.zoom(Math.sign(event.deltaY));
-    }, { passive: false });
+    };
+    canvas.addEventListener("pointermove", onPointerMove);
+    canvas.addEventListener("pointerdown", onPointerDown);
+    canvas.addEventListener("pointerup", onRelease);
+    canvas.addEventListener("pointercancel", onRelease);
+    canvas.addEventListener("pointerleave", onLeave);
+    canvas.addEventListener("wheel", onWheel, { passive: false });
+    this.canvasDetach = () => {
+      canvas.removeEventListener("pointermove", onPointerMove);
+      canvas.removeEventListener("pointerdown", onPointerDown);
+      canvas.removeEventListener("pointerup", onRelease);
+      canvas.removeEventListener("pointercancel", onRelease);
+      canvas.removeEventListener("pointerleave", onLeave);
+      canvas.removeEventListener("wheel", onWheel);
+    };
   }
 
   /** Registers the Threlte scene so runtime actions can reach it.
@@ -1059,6 +1075,9 @@ export class TerminalRuntime {
    */
   dispose(): void {
     cancelAnimationFrame(this.frame);
+    this.canvasDetach?.();
+    this.canvasDetach = null;
+    this.canvas = null;
     clearDebugHook("runtime");
     clearDebugHook("state");
     this.audio.dispose();
