@@ -1,7 +1,9 @@
 node_modules/
 dist/
-*.png
-!glyphs/branding/*.png
+
+# Screenshots and contact sheets from the vision-audit loop — regenerated on
+# demand, not reviewed in diffs.
+shots/
 
 .reference/
 
