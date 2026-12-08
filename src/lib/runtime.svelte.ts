@@ -29,6 +29,33 @@ import { paintTerminal, TerminalState, wrapText } from "./terminal-paint.svelte"
 const SAVED_KEY = "ardor-ideas-v1";
 const REVEAL_DURATION = 1050;
 
+/** Extra URL fragments the reference accepts for each world.
+ *
+ * The canonical fragment is the mode's own slug; these are the friendlier words
+ * the reference also answers to, so a link copied from its own docs or from an
+ * old bookmark still lands on the right screen.
+ */
+const SLUG_ALIASES: Record<string, ModeId> = {
+  city: "cloud",
+  build: "cloud",
+  signal: "team",
+  connect: "team",
+  archive: "apps",
+  run: "apps",
+};
+
+/** Resolves a URL fragment to the world it names.
+ * @param fragment string fragment without the leading '#'
+ * @returns ModeId | null the world, or null when the fragment names none
+ */
+function modeForFragment(fragment: string): ModeId | null {
+  if (!fragment) return null;
+  const direct = (Object.keys(modes) as ModeId[]).find(
+    (id) => id === fragment || modes[id].slug === fragment,
+  );
+  return direct ?? SLUG_ALIASES[fragment] ?? null;
+}
+
 /** Owns terminal state, input routing and the paint loop for the CRT explorer.
  *
  * `state` is a runes class, so the Threlte scene and the accessible mirror
@@ -61,6 +88,8 @@ export class TerminalRuntime {
   private canvas: HTMLCanvasElement | null = null;
   /** Removes the canvas handlers installed by bindCanvas. */
   private canvasDetach: (() => void) | null = null;
+  /** Removes the window and document listeners installed by start. */
+  private windowDetach: (() => void) | null = null;
   private dragging = false;
   private dragX = 0;
   private scanStartedAt = 0;
@@ -872,9 +901,39 @@ export class TerminalRuntime {
   }
 
   /** Starts the paint loop that keeps the character grid current.
+   *
+   * Also adopts the URL fragment the page was opened with, and keeps following
+   * it: the reference treats the fragment as a deep link into a world, so a
+   * bookmark or a back/forward press has to move the same state a menu press
+   * would. Both listeners are installed here rather than in the constructor so
+   * an instance that is built but never started leaves no listeners behind.
+   *
    * @returns void
    */
   start(): void {
+    const initial = modeForFragment(location.hash.slice(1));
+    if (initial && initial !== this.state.mode) this.setMode(initial);
+
+    const onHashChange = (): void => {
+      const mode = modeForFragment(location.hash.slice(1));
+      if (mode) this.setMode(mode);
+    };
+    // A hidden tab must not keep the drone running. Suspending the audio context
+    // stops it at the engine rather than at the graph, so returning to the tab
+    // resumes the same oscillators instead of restarting the noise buffer. The
+    // rickroll loop needs nothing here: its tick clamps the resume delta to
+    // 200ms, which is exactly what the reference's suspend() rebase achieves.
+    const onVisibilityChange = (): void => {
+      if (document.hidden) this.audio.suspend();
+      else this.audio.resume();
+    };
+    window.addEventListener("hashchange", onHashChange);
+    document.addEventListener("visibilitychange", onVisibilityChange);
+    this.windowDetach = () => {
+      window.removeEventListener("hashchange", onHashChange);
+      document.removeEventListener("visibilitychange", onVisibilityChange);
+    };
+
     const tick = (now: number): void => {
       this.frame = requestAnimationFrame(tick);
       if (document.hidden || !this.grid) {
@@ -1167,6 +1226,8 @@ export class TerminalRuntime {
    */
   dispose(): void {
     cancelAnimationFrame(this.frame);
+    this.windowDetach?.();
+    this.windowDetach = null;
     this.canvasDetach?.();
     this.canvasDetach = null;
     this.canvas = null;

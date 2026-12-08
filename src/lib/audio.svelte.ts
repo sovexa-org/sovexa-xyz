@@ -89,6 +89,33 @@ export class AmbientAudio {
     return this.active;
   }
 
+  /** Silences the drone while the page is hidden, without changing `active`.
+   *
+   * The reference suspends the context rather than the graph, so returning to
+   * the tab resumes the same oscillators mid-cycle instead of restarting the
+   * noise buffer from its beginning.
+   *
+   * @returns void
+   */
+  suspend(): void {
+    if (!this.context || !this.active) return;
+    void this.context.suspend();
+  }
+
+  /** Restores the drone after the page becomes visible again.
+   *
+   * Guarded on `active` so a tab that was hidden while muted does not start
+   * making noise on return. The resume promise is swallowed for the same
+   * reason the reference catches it: a browser that revoked autoplay grants
+   * rejects here, and that must not surface as an unhandled rejection.
+   *
+   * @returns void
+   */
+  resume(): void {
+    if (!this.context || !this.active) return;
+    void this.context.resume().catch(() => undefined);
+  }
+
   /** Emits a short blip for a discrete terminal interaction.
    * @param kind "tap" | "scan" flavour of the click
    * @returns void
