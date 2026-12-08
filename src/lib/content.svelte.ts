@@ -407,9 +407,9 @@ export const team: Member[] = [
     role: "FOUNDER",
     note: "Started Sovexa.",
     bio: "Started Sovexa and builds the reversing tools, starting with idamcp: IDA Pro behind one MCP code tool, driven through headless idalib. Also makes dither-ui, a React kit of ordered-dither components.",
-    // Rendered from github.com/drvova.png via glyphs/make_assets-style downsample
-    // (autocontrast cutoff=3, Floyd-Steinberg, 14x10). Rebuild by running
-    // .tmp/pfp/ against the same pipeline when the source pfp changes.
+    // Rendered from github.com/drvova.png via autocontrast cutoff=3,
+    // Floyd-Steinberg downsample at 14x10. Rebuild by running .tmp/pfp/ against
+    // the same pipeline when the source pfp changes.
     avatar: [
       "%%%%%%%%%%%%%o",
       "%%%%%#@#%%%%%%",
@@ -433,8 +433,8 @@ export const team: Member[] = [
     role: "CO-FOUNDER",
     note: "Co-founded Sovexa.",
     bio: "Co-founded Sovexa. Works across the lab's product surface and the engineering behind it.",
-    // Rendered from github.com/vibheksoni.png via the same downsample as DRVOVA's
-    // avatar so the two portraits read as one grid.
+    // Rendered from github.com/vibheksoni.png via the same 14x10 downsample as
+    // DRVOVA's avatar so the two portraits read as one grid.
     avatar: [
       "....          ",
       "... :=-       ",

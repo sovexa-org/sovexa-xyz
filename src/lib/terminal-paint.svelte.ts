@@ -1398,14 +1398,18 @@ function dialogRect(
   // Team cards carry a paragraph each, so they need the widest frame the dialog
   // offers; every other view keeps its own width.
   const width = mobile ? 36 : isColors ? 40 : isSignal ? signalWidth : isTeam ? 66 : 58;
-  // The team view is two people and their profiles; the default frame left twelve
-  // empty rows under them.
+  // The team view is two people and their profiles, each with a 14x10 ASCII
+  // portrait on the left. The ESC footer is pinned to (y + h - 2), so the
+  // dialog needs enough rows for the last card's portrait bottom to sit above
+  // the footer. 36 rows on desktop and 44 on mobile gives both portraits room
+  // with the footer under them; shorter frames made the footer collide with
+  // VIBHEK's portrait.
   const height = isSignal
     ? signalHeight
     : isTeam
       ? mobile
-        ? 34
-        : 24
+        ? 44
+        : 36
       : isColors
         ? 17 + phosphors.length * 2
         : mobile
