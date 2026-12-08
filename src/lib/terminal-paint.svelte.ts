@@ -841,7 +841,7 @@ const DIALOG_TITLES: Record<string, string> = {
   help: "TERMINAL FIELD GUIDE",
   list: "WHAT CAN THIS ANSWER?",
   saved: "PINNED NOTES",
-  overview: "THE LAB / OVERVIEW",
+  overview: "THE LAB / ABOUT",
   message: "TASK DETAIL",
   usp: "SEGMENT NOTE / FULL TEXT",
   free: "ACCESS / REQUIREMENTS",

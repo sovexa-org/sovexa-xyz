@@ -421,10 +421,13 @@ export const teamIntro = {
 } as const;
 
 export const overview: Story = {
+  // The ABOUT dialog that the "a" key opens: it names the three segments the strip
+  // reads out, so a reader who types ABOUT sees the lab's own structure rather than
+  // a second taxonomy that happens to share space with the first.
   id: "overview",
-  title: "TOOLS FOR PEOPLE WHO READ BINARIES.",
-  tag: "SOVEXA / LAB OVERVIEW",
-  body: "Sovexa is an AI lab building tools for developers who work in cyber and reverse software. The work is small, sharp and verifiable: a tool earns its place by making a claim you can check.\n\n01 / AGENT SURFACE\nidamcp puts IDA Pro behind one MCP code tool, driven through headless idalib. One py_exec call reaches the whole IDA API.\n\n02 / EVIDENCE FIRST\nEvery answer comes from the database the binary produced, and the claims that matter are proved twice before they are written down.\n\n03 / ANALYSIS OUTPUT\nLifted C, cross-references, byte signatures, call paths and a saved database that outlives the call that built it.",
+  title: "A SMALL LAB. REAL TOOLS.",
+  tag: "SOVEXA / ABOUT THE LAB",
+  body: "Sovexa is a small AI lab building tools for developers who work in cyber and reverse engineering. The work is deliberate and verifiable: a tool earns its place by making a claim you can check, and the lab ships each tool as a separate release rather than as part of a suite.\n\n01 / OVERVIEW\nTwo lines today. Each release is its own repository with its own version and its own eval; nothing in here grew together.\n\n02 / LIBRARY\nidamcp - IDA Pro behind one MCP code tool over headless idalib, shipped. Modified weights - open-model checkpoints fine-tuned on disassembly, lifted C and binary patches, announced. More lines to follow.\n\n03 / METHOD\nEvery answer comes from the database the binary produced; every weight release ships with the eval it was measured against. When a claim matters it is proven twice.",
 };
 
 export const freePlan: Story = {
