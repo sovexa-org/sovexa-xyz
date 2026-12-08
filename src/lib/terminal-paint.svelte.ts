@@ -750,19 +750,16 @@ function paintSession(deps: PaintDeps, out: Region[]): void {
   // own label after a colon, so the pair reads as one setting.
   out.push(bar(deps, "color", left, row, width, `PHOSPHOR: ${activeColor(deps).toUpperCase()}`, false, deps.openColors));
   row += 2;
-  // The three nav rows share a column grid: labels pad to eight characters
-  // ("ALL KEYS" is the longest), so every "[" and every return arrow sit under the
-  // same column rather than drifting in with the label length. The earlier set had
-  // THE LAB, ALL KEYS and SIGNAL ending at columns seven, eight and six, which made
-  // the bracketed hotkeys zig-zag.
-  // The label on the rail used to say THE LAB too, which was the same name the dock
-  // uses for the OVERVIEW dialog ([A] ABOUT THE LAB). Two keys opened two different
-  // dialogs, both called THE LAB. The W key opens the team dialog, whose title bar
-  // reads THE LAB / PEOPLE, so the rail now says THE PEOPLE.
-  out.push(plain(deps, "team", left, row, width, "THE PEOPLE [W] \u21B5", () => deps.open("team")));
+  // The three nav rows share the dock's shortcut grammar: [KEY] LABEL. Putting the
+  // key first lines every [ up under one column and matches the dock action row,
+  // so a reader does not have to learn two shortcut formats on the same screen.
+  // Labels: W opens the team dialog whose title reads THE LAB / PEOPLE, so the
+  // rail reads THE PEOPLE here rather than THE LAB (which would collide with the
+  // dock's [A] ABOUT THE LAB).
+  out.push(plain(deps, "team", left, row, width, "[W] THE PEOPLE", () => deps.open("team")));
   row += 1;
-  out.push(plain(deps, "help", left, row, width, "ALL KEYS   [?] \u21B5", () => deps.open("help")));
-  out.push(plain(deps, "secret-signal", left, row + 1, width, "SIGNAL     [K] \u21B5", () => deps.open("signal")));
+  out.push(plain(deps, "help", left, row, width, "[?] ALL KEYS", () => deps.open("help")));
+  out.push(plain(deps, "secret-signal", left, row + 1, width, "[K] SIGNAL", () => deps.open("signal")));
 }
 
 /** Paints the command dock: the log, the prompt and the action row.
@@ -1160,7 +1157,7 @@ function paintConfig(deps: PaintDeps, out: Region[], x: number, y: number, w: nu
   const { state, grid } = deps;
   const left = x + 3;
   const width = w - 6;
-  out.push(plain(deps, "config-replay", left, y + 5, width, "REPLAY THE INTRO [B] \u21B5", deps.replayIntro));
+  out.push(plain(deps, "config-replay", left, y + 5, width, "[B] REPLAY THE INTRO", deps.replayIntro));
   grid.text(left, y + 7, `PHOSPHOR GAIN ...... ${Math.round(state.gain * 100)}%`, 1, 0, width);
   out.push(track(deps, "gain", left, y + 8, width, (state.gain - 0.6) / 1.2, deps.setGain, "Phosphor brightness"));
   grid.text(left, y + 10, `LENS CURVATURE ..... ${Math.round(state.lens * 1000)}`, 1, 0, width);
@@ -1309,7 +1306,7 @@ function paintTeam(deps: PaintDeps, out: Region[], x: number, y: number, w: numb
     row += 2;
   });
 
-  out.push(plain(deps, "team-return", left, y + h - 2, width, "RETURN TO TERMINAL [ESC]", deps.close));
+  out.push(plain(deps, "team-return", left, y + h - 2, width, "[ESC] RETURN TO TERMINAL", deps.close));
 }
 
 /** Paints the hidden-string view: a hex dump resolving into its own message.
@@ -1359,12 +1356,12 @@ function paintSignal(deps: PaintDeps, out: Region[], x: number, y: number, w: nu
 
   const half = Math.floor(barWidth / 2);
   out.push(
-    marked(deps, "signal-play", left, y + h - 3, half, `${signal.playing ? "PAUSE" : "PLAY"} [P]`, deps.toggleSignal),
+    marked(deps, "signal-play", left, y + h - 3, half, `[P] ${signal.playing ? "PAUSE" : "PLAY"}`, deps.toggleSignal),
   );
   out.push(
-    marked(deps, "signal-replay", left + half + 2, y + h - 3, barWidth - half - 2, "REPLAY [0]", deps.replaySignal),
+    marked(deps, "signal-replay", left + half + 2, y + h - 3, barWidth - half - 2, "[0] REPLAY", deps.replaySignal),
   );
-  out.push(plain(deps, "signal-return", left, y + h - 2, width, "RETURN TO TERMINAL [ESC]", deps.close));
+  out.push(plain(deps, "signal-return", left, y + h - 2, width, "[ESC] RETURN TO TERMINAL", deps.close));
 }
 
 /** Resolves the active dialog's rectangle.
