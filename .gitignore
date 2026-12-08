@@ -3,8 +3,7 @@ dist/
 *.png
 !glyphs/branding/*.png
 
-.reference/*
-!.reference/extract/
+.reference/
 
 __pycache__/
 glyphs/.build/
