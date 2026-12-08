@@ -876,7 +876,7 @@ export class TerminalRuntime {
     const [word = "", argument = ""] = trimmed.toUpperCase().split(/\s+/);
     if (["AGENT", "IDA", "IDAMCP", "MCP", "1", "01"].includes(word)) this.setMode("cloud");
     else if (["METHOD", "BINARY", "EVIDENCE", "PROVE", "2", "02"].includes(word)) this.setMode("team");
-    else if (["OUTPUT", "ARTIFACTS", "SIGS", "DECOMPILE", "3", "03"].includes(word)) this.setMode("apps");
+    else if (["OUTPUT", "ARTIFACTS", "SIGS", "3", "03"].includes(word)) this.setMode("apps");
     else if (["CASES", "EXAMPLES", "TASKS", "READ"].includes(word)) this.open("list");
     else if (word === "PINNED" || word === "SAVED") this.open("saved");
     else if (["ABOUT", "SOVEXA", "OVERVIEW"].includes(word)) this.open("overview");
@@ -907,7 +907,19 @@ export class TerminalRuntime {
     } else if (word === "MOSAIC") {
       this.state.mosaic = true;
       this.setStatus("Character block raster on.");
-    } else this.setStatus(`Unknown command: ${word.slice(0, 18)}. Type HELP.`);
+    } else {
+      // Any operation the EXAMPLES panel lists is reachable by typing its name. The
+      // panel shows twelve, and eleven of them used to answer "unknown command" - the
+      // prompt recognised DECOMPILE only because the segment switch claimed that word
+      // first. Matching here rather than adding eleven branches keeps the prompt and
+      // the panel reading from the same list, so a new example is typeable the moment
+      // it appears.
+      const operation = cases.find(
+        (entry) => entry.id.toUpperCase() === word || entry.title.split(" ")[0] === word,
+      );
+      if (operation) this.selectCase(operation);
+      else this.setStatus(`Unknown command: ${word.slice(0, 18)}. Type HELP.`);
+    }
     this.audio.tick();
   };
 
