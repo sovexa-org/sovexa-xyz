@@ -31,7 +31,10 @@
   const cableGeometry = new BufferGeometry().setFromPoints(curve.getPoints(44));
   const cable = new Line(cableGeometry, new LineBasicMaterial({ color: greyTone(0.34) }));
 
-  const packetGeometry = new SphereGeometry(initial.packetSize, 10, 8);
+  // Default tessellation, matching the reference's sphere built from radius
+  // alone. The lit surface's shading gradient depends on segment count, and the
+  // ASCII sampler reads that gradient as glyph density.
+  const packetGeometry = new SphereGeometry(initial.packetSize);
   let packetMaterial = $derived(toneMaterial(0.95));
 
   let packetMesh = $state<Mesh | undefined>(undefined);

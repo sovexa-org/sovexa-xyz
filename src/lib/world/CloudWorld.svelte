@@ -35,7 +35,10 @@
   cloudGeometry.translate(0, -0.8, -0.25);
   const cloudEdges = new EdgesGeometry(cloudGeometry, 28);
 
-  const coreGeometry = new SphereGeometry(0.42, 20, 14);
+  // The reference builds this with the sphere's default tessellation (radius
+  // only), which is 32x16. Fewer segments means fewer edges, and the wireframe
+  // is what the ASCII sampler sees, so a reduced count reads as less ink.
+  const coreGeometry = new SphereGeometry(0.42);
   const coreEdges = new EdgesGeometry(coreGeometry, 28);
 
   // The reference draws the laptop key rows and the screen text rows as
