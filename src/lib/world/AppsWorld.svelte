@@ -23,8 +23,7 @@
     edge: layer === 0 ? 0.85 : 0.31,
   }));
 
-  const cellSize: [number, number, number] = [0.48, 0.48, 0.32];
-  const cells = [0, 1, 2, 3, 4].map((index) => ({
+  const cellSize: [number, number, number] = [0.48, 0.48, 0.32];  const cells = [0, 1, 2, 3, 4].map((index) => ({
     x: -2.65 + index * 1.31,
     z: 1.43 + (index % 2) * 0.17,
     phase: index * 1.25,
@@ -103,7 +102,7 @@
 
   {#each cells as cell, cellIndex}
     <T.Group position={[cell.x, -1.12, cell.z]} scale={[1, cellScale[cellIndex] ?? 1, 1]}>
-      <WireShape kind="box" size={cellSize} tone={0.27} edge={0.61} />
+      <WireShape kind="hex" size={cellSize} tone={0.27} edge={0.61} />
     </T.Group>
   {/each}
 

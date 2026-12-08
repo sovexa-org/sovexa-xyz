@@ -2,8 +2,10 @@
   import { T } from "@threlte/core";
   import {
     BoxGeometry,
+    CylinderGeometry,
     EdgesGeometry,
     SphereGeometry,
+    TorusGeometry,
     type BufferGeometry,
     type LineSegments,
     type Mesh,
@@ -12,7 +14,7 @@
   import { slabGeometry } from "./wire-geometry.svelte";
 
   interface Props {
-    kind: "box" | "sphere" | "slab";
+    kind: "box" | "sphere" | "slab" | "hex" | "torus";
     size: [number, number, number];
     position?: [number, number, number];
     rotation?: [number, number, number];
@@ -37,7 +39,11 @@
       ? new BoxGeometry(size[0], size[1], size[2])
       : kind === "slab"
         ? slabGeometry(size[0], size[1], radius, size[2])
-        : new SphereGeometry(size[0], size[1], size[2]),
+        : kind === "hex"
+          ? new CylinderGeometry(size[0], size[1], size[2], 6)
+          : kind === "torus"
+            ? new TorusGeometry(size[0], size[1], 7, 24, size[2])
+            : new SphereGeometry(size[0], size[1], size[2]),
   );
   let edges = $derived(edge ? new EdgesGeometry(geometry, 28) : null);
 

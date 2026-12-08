@@ -131,7 +131,7 @@
 
   <T.Group position={[2, 3.36, -0.34]}>
     <WireShape kind="box" size={[0.83, 0.67, 0.23]} tone={0.45} edge={0.82} />
-    <WireShape kind="sphere" size={[0.27, 12, 8]} position={[0, 0.33, 0]} tone={0.6} edge={0} />
+    <WireShape kind="torus" size={[0.27, 0.075, Math.PI]} position={[0, 0.33, 0]} tone={0.6} edge={0} />
     <WireShape kind="box" size={[0.1, 0.24, 0.018]} position={[0, -0.01, 0.15]} tone={0.04} edge={0} />
   </T.Group>
 
