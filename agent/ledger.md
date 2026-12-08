@@ -2,6 +2,8 @@
 
 Newest first. Each entry names the seam that failed, the root cause, the canonical fix, and the validation that proved it.
 
+- 2026-12-08 — TypeScript inventory command failed at the shell seam: PowerShell cmdlets were sent to bash; root cause: using shell-specific syntax without checking the active shell. Canonical fix: use POSIX `find ... | wc -l` in this bash environment. Validation: the corrected scan returned 28 `.ts` files, excluding dependency and Git trees.
+
 - 2026-12-08 — A dead key survived a green typecheck because the typecheck did not cover the file it lived in: `key "4"` called `open("access")`, which is not a member of `DialogId`, and plain `tsc` silently ignores `.svelte` files even when `tsconfig.json` lists them in `include`. Root cause: assuming a passing typecheck covers the whole source tree rather than confirming which extensions it actually parses. Canonical fix: run a checker that understands the framework's file type (`svelte-check` here) as part of the gate, and prove the gate can fail by reintroducing the exact bug it is meant to catch. Validation: reintroducing `open("access")` made the checker emit both the non-assignable-argument error and an unused-import error, then pass again once reverted.
 
 - 2026-12-08 — A shortcut probe reported a working key as dead: pressing "1" left the state at `mode: "cloud"`, which read as no-op, because the baseline was already the cloud segment. Root cause: comparing post-press state to a baseline snapshot instead of asserting the specific expected transition. Canonical fix: drive the state away from the target first, then press and assert it returned. Validation: pressing "3" then "1" showed `apps → cloud`, proving the binding fires.
