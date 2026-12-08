@@ -117,6 +117,36 @@
       if (id) instance.focusRegion(id);
       return;
     }
+    if (event.key === "Home" || event.key === "End") {
+      event.preventDefault();
+      state.keyboard = true;
+      // A focused slider jumps to its own extreme; otherwise Home and End
+      // select the first and last control, as the reference does.
+      const focused = instance.regions.find((entry) => entry.id === state.focus);
+      if (focused?.range && focused.onChange) {
+        focused.onChange(event.key === "Home" ? 0 : 1);
+      } else {
+        const target =
+          event.key === "Home"
+            ? instance.regions[0]
+            : instance.regions[instance.regions.length - 1];
+        if (target) instance.focusRegion(target.id);
+      }
+      return;
+    }
+    if (event.key === "PageUp" || event.key === "PageDown") {
+      event.preventDefault();
+      const step = event.key === "PageDown" ? 1 : -1;
+      // Page keys move through a paged dialog: the story dialogs page their
+      // body, the example lists page their selection.
+      const dialog = state.dialog;
+      if (dialog && ["message", "overview", "usp", "free"].includes(dialog)) {
+        instance.pageDetail(step);
+      } else if (dialog === "list" || dialog === "saved") {
+        instance.pageList(step);
+      }
+      return;
+    }
     if (event.key === "Enter" || event.key === " ") {
       const region = instance.regions.find((entry) => entry.id === state.focus);
       if (region) {
