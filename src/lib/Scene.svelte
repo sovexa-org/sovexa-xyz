@@ -41,6 +41,9 @@
     intro: { x: number; y: number; opacity: number } | null;
     worldRect: { x: number; y: number; w: number; h: number };
     onReady: (handle: SceneView) => void;
+    /** Reported when the WebGL context is lost, so the app can surface the
+     * reference's reconnect panel instead of leaving a blank screen. */
+    onError?: () => void;
   }
 
   let {
@@ -61,6 +64,7 @@
     intro,
     worldRect,
     onReady,
+    onError,
   }: Props = $props();
 
   const { renderer, scene } = useThrelte();
@@ -169,6 +173,24 @@
       composite: () => composite,
       glass: () => glass,
     });
+  });
+
+  // A lost WebGL context would otherwise leave a silent black screen. The
+  // reference reports it so the app can show its reconnect panel; restore
+  // reloads, which is also what the reference does.
+  $effect(() => {
+    const canvas = renderer.domElement;
+    const lost = (event: Event): void => {
+      event.preventDefault();
+      onError?.();
+    };
+    const restored = (): void => location.reload();
+    canvas.addEventListener("webglcontextlost", lost);
+    canvas.addEventListener("webglcontextrestored", restored);
+    return () => {
+      canvas.removeEventListener("webglcontextlost", lost);
+      canvas.removeEventListener("webglcontextrestored", restored);
+    };
   });
 
   /** Swaps all three pass groups so exactly one is visible per render.

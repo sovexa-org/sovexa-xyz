@@ -13,6 +13,10 @@
   let commandInput = $state<HTMLInputElement | null>(null);
   let runtime = $state<TerminalRuntime | null>(null);
   let hostSize = $state({ width: 300, height: 150 });
+  /** Set when the 3D scene reports an error or initialisation throws. The
+   * reference surfaces a reconnect panel in that case rather than leaving a
+   * blank screen, so a WebGL failure is visible and recoverable. */
+  let failed = $state(false);
 
   const CELL_WIDTH = 12;
   const CELL_HEIGHT = 18;
@@ -246,6 +250,7 @@
           intro={runtime.state.introMark}
           worldRect={runtime.worldRect}
           onReady={(handle) => runtime?.setSceneHandle(handle)}
+          onError={() => (failed = true)}
         />
       </Canvas>
       {/key}
@@ -276,4 +281,12 @@
       if (runtime) runtime.state.commandFocused = false;
     }}
   />
+  {#if failed}
+    <div id="fallback">
+      <p>THE VISUAL LINK IS UNAVAILABLE.</p>
+      <p>Enable WebGL, then reconnect to Ardor.</p>
+      <button onclick={() => location.reload()}>RECONNECT ↵</button>
+      <a href="https://ardor.cloud/" target="_blank" rel="noopener noreferrer">EXPLORE ARDOR ↗</a>
+    </div>
+  {/if}
 </main>
