@@ -91,7 +91,7 @@ export const modes: Record<ModeId, TerminalMode> = {
     // the opening segment every load. Forty-four leaves slack for edits.
     field: "A LAB FOR DEVELOPERS IN CYBER AND REVERSING.",
     shortField: "A LAB FOR CYBER AND REVERSING.",
-    projection: "SITE <-> LAB <-> TOOL",
+    projection: "SITE / LAB / TOOL",
     mobileProjection: "LAB -> TOOL",
     // Each segment names the category whose own description names it back. The three
     // values were permuted, so the AGENT SURFACE segment listed the OUTPUTS category
@@ -122,7 +122,7 @@ export const modes: Record<ModeId, TerminalMode> = {
     menu: "[2] LIBRARY",
     field: "TOOLS AND WEIGHTS. ONE RELEASE PER LINE.",
     shortField: "TOOLS. WEIGHTS. ONE PER LINE.",
-    projection: "TOOLS <-> WEIGHTS <-> RELEASES",
+    projection: "TOOLS / WEIGHTS / RELEASES",
     mobileProjection: "TOOLS / WEIGHTS",
     // people, whose own description is "READ, PROVE, THEN WRITE IT DOWN" - the same
     // sentence this segment projects.

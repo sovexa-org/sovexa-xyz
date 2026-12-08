@@ -83,7 +83,10 @@ export class TerminalState {
   pendingFocus = $state<string | null>(null);
   modalOrigin = "cloud";
   colorReturn = $state<DialogId>(null);
-  log = $state("OPEN A BINARY. ASK THE DATABASE.");
+  // Was "OPEN A BINARY. ASK THE DATABASE." but the header four rows up already
+  // reports IDB OPEN, so the CTA restated something already true. The log now
+  // reads as an idamcp hint grounded in the loaded binary.
+  log = $state("ASK PY_EXEC. THE DATABASE ANSWERS.");
   logAt = 0;
   command = $state("");
   rotation = $state(0);
@@ -334,12 +337,14 @@ function linkControl(
   key: keyof typeof LINKS,
   solid = false,
 ): Region {
-  // Was `bar(..., true)`: every outbound link painted with the persistent focus
-  // caret, which read as if GITHUB and THE ORG were the terminal's default action.
-  // Link controls now mark themselves only when the user is actually on them.
-  const region = solid
-    ? plain(deps, id, x, y, width, label, () => deps.link(key))
-    : bar(deps, id, x, y, width, label, false);
+  // Was bar(..., false): bar's default tone for an unfocused control is 1 (the
+  // brightest phosphor), so outbound links painted permanently brighter than the
+  // sibling plain() labels around them - GITHUB in the status column and [G] THE
+  // ORG in the dock read as lit even with no focus. plain() uses tone 2 by
+  // default, matching the labels around them. The solid parameter is still read
+  // for callers that want the inverted focus wash.
+  void solid;
+  const region = plain(deps, id, x, y, width, label, () => deps.link(key));
   region.callback = () => deps.link(key);
   region.href = LINKS[key];
   return region;
@@ -522,7 +527,11 @@ function paintStatus(deps: PaintDeps, out: Region[]): void {
   const readoutWidth = linkX - 1 - readoutX;
   if (!mobile && readoutWidth >= 12) {
     grid.text(readoutX, markTop, "IDB OPEN", 2, 0, readoutWidth);
-    grid.text(readoutX, markTop + 1, "PY_EXEC +3", 2, 0, readoutWidth);
+    // "+3" alone was cryptic (3 what?); idamcp advertises py_exec plus three
+    // session helpers. The readout column is 12 chars wide so "PY_EXEC +3 HELPERS"
+    // (18 chars) clipped; dropped PY_EXEC from this line (the panel below still
+    // names it) and kept the count + label.
+    grid.text(readoutX, markTop + 1, "+3 HELPERS", 2, 0, readoutWidth);
   }
   out.push(
     linkControl(
