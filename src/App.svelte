@@ -219,34 +219,9 @@
 
 </script>
 
-<svelte:head>
-  <title>Ardor Retro Computer — Explore Ardor on a Phosphor CRT</title>
-  <meta
-    name="description"
-    content="Explore Ardor on a 1980s phosphor terminal: animated ASCII worlds, eight CRT colors and a live command line — an interactive retro page built in Ardor."
-  />
-  <meta property="og:title" content="Ardor Retro Computer — Explore Ardor on a Phosphor CRT" />
-  <meta
-    property="og:description"
-    content="Explore Ardor on a 1980s phosphor terminal: animated ASCII worlds, eight CRT colors and a live command line — an interactive retro page built in Ardor."
-  />
-  <meta property="og:image" content="https://ardor.cloud/og.png" />
-  <meta property="og:image:type" content="image/png" />
-  <meta property="og:image:width" content="1200" />
-  <meta property="og:image:height" content="630" />
-  <meta property="og:image:alt" content="One agent. Every app. Any task. — Ardor" />
-  <meta name="twitter:card" content="summary_large_image" />
-  <meta name="twitter:title" content="Ardor Retro Computer — Explore Ardor on a Phosphor CRT" />
-  <meta
-    name="twitter:description"
-    content="Explore Ardor on a 1980s phosphor terminal: animated ASCII worlds, eight CRT colors and a live command line — an interactive retro page built in Ardor."
-  />
-  <meta name="twitter:image" content="https://ardor.cloud/og.png" />
-  <meta name="twitter:image:alt" content="One agent. Every app. Any task. — Ardor" />
-  <meta name="twitter:image:type" content="image/png" />
-  <meta name="twitter:image:width" content="1200" />
-  <meta name="twitter:image:height" content="630" />
-</svelte:head>
+<!-- Document metadata is static in index.html so crawlers see it without
+     executing JavaScript. Svelte would inject these at runtime instead, which
+     link previews never observe. -->
 
 <main class="screen-holder" aria-label="Ardor interactive product explorer">
   <div
