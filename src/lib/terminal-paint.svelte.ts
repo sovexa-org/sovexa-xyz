@@ -474,17 +474,22 @@ function paintStatus(deps: PaintDeps, out: Region[]): void {
   }
 
   // The session readout: what is open, at which tier, and what the surface is.
-  const readoutX = lockupX + WORDMARK_ROWS_ART[0].length + 3;
-  if (!mobile && readoutX < cols - 26) {
-    grid.text(readoutX, markTop, "IDB OPEN / TIER READONLY", 2, 0, 26);
-    grid.text(readoutX, markTop + 1, "PY_EXEC + 3 SESSION HELPERS", 2, 0, 26);
-    grid.text(readoutX, markTop + 2, "IDA 9.5 / IDALIB / PY 3.11-3.14", 2, 0, 30);
-  }
-
-  // The link sits on the bar's first row and telemetry fills the rows under it,
-  // so the bar carries weight at both ends instead of trailing off after the
-  // readout. A terminal status bar reports; it does not leave a blank half.
+  //
+  // It used to be a 30-column block gated on `readoutX < cols - 26`, which is false
+  // at the 84-column desktop grid - the lockup ends at column 55 and the block would
+  // start at 59 - so it never painted once. There is no 30-column gap anywhere in the
+  // bar: the wordmark ends at 55 and the link starts at 70, leaving fourteen columns.
+  // So the readout is set to that width and stacked, which is the only shape the
+  // space it has can hold.
   const linkWidth = 12;
+  const linkX = cols - linkWidth - 2;
+  const readoutX = lockupX + WORDMARK_ROWS_ART[0].length + 1;
+  const readoutWidth = linkX - 1 - readoutX;
+  if (!mobile && readoutWidth >= 12) {
+    grid.text(readoutX, markTop, "IDB OPEN", 2, 0, readoutWidth);
+    grid.text(readoutX, markTop + 1, "PY_EXEC +3", 2, 0, readoutWidth);
+    grid.text(readoutX, markTop + 2, "IDA 9.5", 1, 0, readoutWidth);
+  }
   out.push(
     linkControl(
       deps,
@@ -492,27 +497,28 @@ function paintStatus(deps: PaintDeps, out: Region[]): void {
       cols - linkWidth - 2,
       mobile ? markTop + 2 : markTop,
       linkWidth,
-      mobile ? "SITE \u2197" : "SOVEXA.COM \u2197",
+      mobile ? "SITE \u2197" : "SOVEXA.XYZ \u2197",
       "home",
     ),
   );
+  // The live caret. Its row is the one above the mark's first row: the mark is six
+  // rows tall from `markTop`, and every row from `markTop` down is ink on the left,
+  // so the row above it is the only clear line in the bar. An earlier version painted
+  // the caret at row 5, inside the segment strip, which covered it every frame.
+  const caretRow = markTop - 1;
+  const caret = `${reduced || Math.floor(state.now / 800) % 2 ? ">" : "#"} SESSION ACTIVE`;
+  grid.text(3, caretRow, caret, 2, 0, caret.length);
+
   if (!mobile) {
     const calls = 2 + (Math.floor(state.now / 4000) % 90);
     const uptime = Math.floor((state.now - state.started) / 60000);
-    const telemetry: Array<[string, string]> = [
-      ["TIER", "READONLY"],
-      ["CALLS", String(calls).padStart(3, "0")],
-      ["UPTIME", `${String(uptime).padStart(2, "0")}M`],
-    ];
-    telemetry.forEach(([key, value], index) => {
-      const line = `${key} ${value}`;
-      grid.text(cols - linkWidth - 6 - line.length, markTop + index, line, index === 0 ? 2 : 1, 0, line.length);
-    });
+    // One line on the same row as the caret, right-aligned. The stacked version this
+    // replaced right-aligned into the fourteen columns between the wordmark and the
+    // link, which is not enough room, so its first row started inside the wordmark.
+    const telemetry = `TIER READONLY / CALLS ${String(calls).padStart(3, "0")} / UPTIME ${String(uptime).padStart(2, "0")}M`;
+    const x = cols - linkWidth - 4 - telemetry.length;
+    if (x > 3 + caret.length + 2) grid.text(x, caretRow, telemetry, 1, 0, telemetry.length);
   }
-
-  // A live caret on the bar's first row is what makes the station read as running
-  // rather than as a banner.
-  grid.text(3, 5, (reduced || Math.floor(state.now / 800) % 2 ? ">" : "#") + " SESSION ACTIVE", 2, 0, 18);
 }
 
 /** Paints the segment strip: one horizontal row of choices above the graph.
@@ -527,9 +533,8 @@ function paintStatus(deps: PaintDeps, out: Region[]): void {
  * @returns void
  */
 function paintIdentity(deps: PaintDeps, out: Region[]): void {
-  const { state, grid, reduced } = deps;
+  const { state } = deps;
   const bay = stationsFor(state.mobile).identity;
-  const mode = modes[state.mode];
 
   if (state.mobile) {
     // Narrow screens have no room for a row, so the strip stays a stacked list.
@@ -558,15 +563,12 @@ function paintIdentity(deps: PaintDeps, out: Region[]): void {
   out.push(bar(deps, "free", cursor, bay.y, 11, "4 ACCESS", false, () => deps.open("free", freePlan)));
   cursor += 12;
   out.push(bar(deps, "config", cursor, bay.y, 11, "5 DISPLAY", false, () => deps.open("config")));
-  cursor += 12;
 
-  // The segment's own claim sits at the right end of the same row, so the bar carries
-  // the shape of what is selected without needing a second line.
-  const claim = `[ ${mode.number} / ${mode.projection} ]`;
-  const claimX = bay.x + bay.w - claim.length;
-  if (claimX > cursor + 1) {
-    grid.text(claimX, bay.y, shimmer(claim, state.pageStart, state.now, reduced), 2, 0, claim.length);
-  }
+  // The segment's own claim used to sit at the right end of this row, gated on
+  // `claimX > cursor + 1`. With five chips and an 82-column bay that test is false
+  // for every mode, so the claim never painted once. The strip row genuinely has no
+  // room left for it, so the claim is painted by paintGraph on the graph's caption
+  // row instead, where the width exists. Its content is not lost; it moved.
 }
 
 /** Paints the graph station's text furniture.
@@ -588,11 +590,25 @@ function paintGraph(deps: PaintDeps): void {
   const left = bay.x + 2;
   const width = Math.max(10, bay.w - 4);
 
-  grid.text(left, bay.y + 1, "CONTROL FLOW", 3, 0, width);
-  // The selected segment's claim, restored: the strip that replaced the identity
-  // column had nowhere to put it, and losing it left the screen without a statement
-  // of what the graph is showing.
+  const caption = "CONTROL FLOW";
+  grid.text(left, bay.y + 1, caption, 3, 0, width);
+  // The selected segment's claim. It used to sit at the right end of the segment
+  // strip, where five chips left no room and it never painted once; it belongs on the
+  // caption row, where it reads as the subtitle of what is drawn.
+  //
+  // The gap test is `>=`, not `>`. The claim is exactly as wide as the space left
+  // over, so a strict comparison rejected it by one column and it stayed invisible.
+  // If the bay ever narrows past the point where both fit, the claim is dropped
+  // rather than drawn over the caption.
   const mode = modes[state.mode];
+  const claim = `[ ${mode.number} / ${mode.projection} ]`;
+  const claimX = left + width - claim.length;
+  if (claimX >= left + caption.length + 2) {
+    grid.text(claimX, bay.y + 1, shimmer(claim, state.pageStart, state.now, deps.reduced), 2, 0, claim.length);
+  }
+  if (claimX > left + "CONTROL FLOW".length + 2) {
+    grid.text(claimX, bay.y + 1, shimmer(claim, state.pageStart, state.now, deps.reduced), 2, 0, claim.length);
+  }
   grid.text(left, bay.y + 2, mode.field, 2, 0, width);
   const footTop = world.y + world.h;
   if (footTop + 3 <= bay.y + bay.h) {
@@ -848,7 +864,7 @@ function paintDetail(
         bar(deps, "detail-next", x + w - 12, navRow, 9, "NEXT >", false, () => deps.pageDetail(1)),
       );
   }
-  out.push(linkControl(deps, "detail-source", left, y + h - 6, width, "SOURCE: SOVEXA.COM \u2197", "home", true));
+  out.push(linkControl(deps, "detail-source", left, y + h - 6, width, "SOURCE: SOVEXA.XYZ \u2197", "home", true));
   const half = Math.floor((width - 2) / 2);
   if (saved) out.push(linkControl(deps, "detail-pricing", left, y + h - 4, half, "PRICING \u2197", "pricing"));
   else
