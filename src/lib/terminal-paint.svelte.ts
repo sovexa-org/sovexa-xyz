@@ -561,19 +561,29 @@ function paintIdentity(deps: PaintDeps, out: Region[]): void {
     return;
   }
 
-  // Desktop: three segments, then the two views, laid across one row. Each is a
-  // fixed-width chip so the row reads as a control bar rather than as prose.
+  // Desktop: three segments, then the two views, laid across one row. Each chip
+  // is sized to its own label plus two columns of padding so the leading focus
+  // marker has room; the row then reads tight rather than as five labels drifting
+  // around their own whitespace. The chips used to be a flat 18 columns wide for
+  // every label, so a nine-character label trailed nine cells of empty highlight
+  // before the next one began and the row looked like it was falling apart.
   const left = bay.x + 1;
   let cursor = left;
-  const chip = 18;
+  const GAP = 2;
+  const SEGMENT_GAP = 4; // slightly wider between the segments and the two views.
+  const chipWidth = (label: string): number => label.length + 2;
   (["cloud", "team", "apps"] as ModeId[]).forEach((id) => {
-    out.push(bar(deps, id, cursor, bay.y, chip, modes[id].menu, state.mode === id, () => deps.setMode(id)));
-    cursor += chip + 1;
+    const label = modes[id].menu;
+    const width = chipWidth(label);
+    out.push(bar(deps, id, cursor, bay.y, width, label, state.mode === id, () => deps.setMode(id)));
+    cursor += width + GAP;
   });
-  cursor += 1;
-  out.push(bar(deps, "free", cursor, bay.y, 11, "4 ACCESS", false, () => deps.open("free", freePlan)));
-  cursor += 12;
-  out.push(bar(deps, "config", cursor, bay.y, 11, "5 DISPLAY", false, () => deps.open("config")));
+  cursor += SEGMENT_GAP - GAP;
+  const accessLabel = "4 ACCESS";
+  out.push(bar(deps, "free", cursor, bay.y, chipWidth(accessLabel), accessLabel, false, () => deps.open("free", freePlan)));
+  cursor += chipWidth(accessLabel) + GAP;
+  const displayLabel = "5 DISPLAY";
+  out.push(bar(deps, "config", cursor, bay.y, chipWidth(displayLabel), displayLabel, false, () => deps.open("config")));
 
   // The segment's own claim used to sit at the right end of this row, gated on
   // `claimX > cursor + 1`. With five chips and an 82-column bay that test is false
