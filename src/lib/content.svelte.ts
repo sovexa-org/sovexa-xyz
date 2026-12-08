@@ -342,6 +342,8 @@ export interface Member {
   role: string;
   /** One line of context, in their own register. */
   note: string;
+  /** A short paragraph for the card, so the person is more than a label. */
+  bio: string;
   /** Profile links, keyed by the label shown beside them. */
   links: Array<{ label: string; href: string }>;
 }
@@ -357,6 +359,7 @@ export const team: Member[] = [
     alias: "ALEX",
     role: "FOUNDER",
     note: "Started Sovexa.",
+    bio: "Started Sovexa and builds the reversing tools, starting with idamcp: IDA Pro behind one MCP code tool, driven through headless idalib.",
     links: [
       { label: "GITHUB", href: "https://github.com/sovexa-org" },
       { label: "SITE", href: "https://sovexa.xyz/" },
@@ -366,6 +369,7 @@ export const team: Member[] = [
     name: "VIBHEK SONI",
     role: "CO-FOUNDER",
     note: "Co-founded Sovexa.",
+    bio: "Co-founded Sovexa. Works across the lab's product surface and the engineering behind it.",
     links: [
       { label: "SITE", href: "https://vibheksoni.com/" },
       { label: "GITHUB", href: "https://github.com/vibheksoni" },
@@ -375,6 +379,12 @@ export const team: Member[] = [
     ],
   },
 ];
+
+/** The heading and standfirst for the team view. */
+export const teamIntro = {
+  title: "THE PEOPLE BEHIND SOVEXA",
+  standfirst: "A lab of two building tools for people who read binaries.",
+} as const;
 
 export const overview: Story = {
   id: "overview",

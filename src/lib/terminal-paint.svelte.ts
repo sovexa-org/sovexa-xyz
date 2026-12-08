@@ -8,6 +8,7 @@ import {
   phosphors,
   shortcuts,
   team,
+  teamIntro,
   LINKS,
   type CaseStudy,
   type CategoryId,
@@ -1093,14 +1094,15 @@ function paintColors(deps: PaintDeps, out: Region[], x: number, y: number, w: nu
   }
 }
 
-/** Paints the team view: the founders and where to find them.
+/** Paints the team view: who runs the lab, and where to find them.
  *
- * The page this terminal replaced had no people on it at all. A lab of two is
- * mostly two people, so the founders belong on the screen rather than only in a
- * footer: each gets a name, what they do here, and the profiles they actually keep.
+ * Modelled on how a real team page reads - heading, standfirst, then a card per
+ * person - rather than a two-line list. The page this terminal replaced had no
+ * people on it at all, and a lab of two is mostly two people, so each founder gets
+ * a name, a role, a paragraph and the profiles they actually keep.
  *
- * Links are laid out in a row per person rather than a column, because a profile
- * list read vertically pushes the second founder off the bottom of the dialog.
+ * Links are laid out across the card rather than stacked down it: a five-link
+ * founder read vertically pushes the second card off the bottom of the dialog.
  *
  * @param deps PaintDeps paint context
  * @param out Region[] region accumulator
@@ -1116,26 +1118,34 @@ function paintTeam(deps: PaintDeps, out: Region[], x: number, y: number, w: numb
   const width = w - 6;
   let row = y + 5;
 
-  grid.text(left, row, shimmer("TWO PEOPLE. ONE LAB.", state.dialogStart, state.now, reduced), 3, 0, width);
-  row += 2;
+  grid.text(left, row, shimmer(teamIntro.title, state.dialogStart, state.now, reduced), 3, 0, width);
+  row += 1;
+  wrapText(teamIntro.standfirst, width).forEach((line, index) => {
+    grid.text(left, row + index, line, 2, 0, width);
+  });
+  row += wrapText(teamIntro.standfirst, width).length + 1;
 
   team.forEach((member, index) => {
-    // A rule between people, not around them: the dialog already frames the list.
+    // A rule between cards, not a box around each: the dialog already frames them.
     if (index > 0) {
       grid.rule(left, row, width, 7, "\u2500");
       row += 1;
     }
+
+    // Name and role share the top line, the way the reference card does.
     const alias = member.alias ? ` (${member.alias})` : "";
     grid.text(left, row, member.name, 3, 0, width);
-    // The alias sits directly after the name in secondary ink, so "who is this"
-    // answers itself without a second line.
     if (alias) grid.text(left + member.name.length, row, alias, 2, 0, alias.length);
     grid.text(left + width - member.role.length, row, member.role, 2, 0, member.role.length);
     row += 1;
-    grid.text(left, row, member.note, 2, 0, width);
-    row += 1;
 
-    // Profiles wrap across the row, so a five-link founder still fits one block.
+    // The paragraph is the card's body: without it the person is just a label.
+    wrapText(member.bio, width).forEach((line, lineIndex) => {
+      grid.text(left, row + lineIndex, line, 2, 0, width);
+    });
+    row += wrapText(member.bio, width).length + 1;
+
+    // Profiles run across the card and wrap to a second line only when they must.
     let cursor = left;
     member.links.forEach((entry) => {
       const label = `${entry.label} \u2197`;
@@ -1241,15 +1251,17 @@ function dialogRect(
   const signalWidth = signal.width + 6;
   const signalHeight = signal.height + 15;
   const isTeam = state.dialog === "team";
-  const width = mobile ? 36 : isColors ? 40 : isSignal ? signalWidth : 58;
+  // Team cards carry a paragraph each, so they need the widest frame the dialog
+  // offers; every other view keeps its own width.
+  const width = mobile ? 36 : isColors ? 40 : isSignal ? signalWidth : isTeam ? 66 : 58;
   // The team view is two people and their profiles; the default frame left twelve
   // empty rows under them.
   const height = isSignal
     ? signalHeight
     : isTeam
       ? mobile
-        ? 28
-        : 20
+        ? 34
+        : 24
       : isColors
         ? 17 + phosphors.length * 2
         : mobile
