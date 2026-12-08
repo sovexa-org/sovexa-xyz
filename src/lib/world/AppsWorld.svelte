@@ -1,9 +1,8 @@
 <script lang="ts">
   import { T, useTask } from "@threlte/core";
-  import { CatmullRomCurve3, SphereGeometry, TubeGeometry, Vector3 } from "three";
+  import { BufferGeometry, LineBasicMaterial, LineLoop, Vector3 } from "three";
   import WireLink from "./WireLink.svelte";
   import WireShape from "./WireShape.svelte";
-  import { toneMaterial } from "./tone-shader.svelte";
 
   interface Props {
     reduced: boolean;
@@ -24,21 +23,23 @@
     edge: layer === 0 ? 0.85 : 0.31,
   }));
 
-  const cellGeometry = new SphereGeometry(0.27, 6, 5);
+  const cellSize: [number, number, number] = [0.48, 0.48, 0.32];
   const cells = [0, 1, 2, 3, 4].map((index) => ({
     x: -2.65 + index * 1.31,
     z: 1.43 + (index % 2) * 0.17,
     phase: index * 1.25,
   }));
 
-  const ringCurve = new CatmullRomCurve3(
-    Array.from({ length: 64 }, (_, index) => {
-      const angle = (index / 64) * Math.PI * 2;
-      return new Vector3(Math.cos(angle) * 3.9, -1.37, Math.sin(angle) * 1.3 + 0.8);
-    }),
-    true,
-  );
-  const ringGeometry = new TubeGeometry(ringCurve, 64, 0.15, 6, true);
+  // The compute row sits on one closed ring drawn as a polyline. A swept tube
+  // of the same radius covers far fewer cells once the frame is downsampled
+  // for the ASCII pass.
+  const ringPoints = Array.from({ length: 64 }, (_, index) => {
+    const angle = (index / 64) * Math.PI * 2;
+    return new Vector3(Math.cos(angle) * 3.9, -1.37, Math.sin(angle) * 1.3 + 0.8);
+  });
+  const ringGeometry = new BufferGeometry().setFromPoints(ringPoints);
+  const ringMaterial = new LineBasicMaterial({ color: 0x262626 });
+  const ring = new LineLoop(ringGeometry, ringMaterial);
 
   const cellLinks = cells.map((cell) => ({
     points: [
@@ -63,15 +64,15 @@
   });
 
   $effect(() => () => {
-    cellGeometry.dispose();
     ringGeometry.dispose();
+    ringMaterial.dispose();
   });
 </script>
 
 <T.Group name="Production application and elastic serverless compute">
   <T.Group position={[0, 1.92, -0.45]}>
     {#each slabLayers as layer}
-      <WireShape kind="box" size={[5.15, 3.15, 0.13]} position={layer.offset} tone={layer.tone} edge={layer.edge} />
+      <WireShape kind="slab" size={[5.15, 3.15, 0.12]} radius={0.13} position={layer.offset} tone={layer.tone} edge={layer.edge} />
     {/each}
     <WireShape kind="box" size={[4.73, 0.36, 0.027]} position={[0, 1.17, 0.11]} tone={0.22} edge={0} />
     {#each [0, 1, 2] as index}
@@ -102,7 +103,7 @@
 
   {#each cells as cell, cellIndex}
     <T.Group position={[cell.x, -1.12, cell.z]} scale={[1, cellScale[cellIndex] ?? 1, 1]}>
-      <T.Mesh geometry={cellGeometry} material={toneMaterial(0.27)} />
+      <WireShape kind="box" size={cellSize} tone={0.27} edge={0.61} />
     </T.Group>
   {/each}
 
@@ -110,5 +111,5 @@
     <WireLink points={link.points} phase={link.phase} {reduced} />
   {/each}
 
-  <T.Mesh geometry={ringGeometry} material={toneMaterial(0.2)} />
+  <T is={ring} />
 </T.Group>
