@@ -236,12 +236,12 @@
       e: () => instance.open("list"),
       a: () => instance.open("overview"),
       g: () => instance.link("start"),
-      k: () => instance.open("rickroll"),
+      k: () => instance.open("signal"),
       p: () => {
-        if (state.dialog === "rickroll") instance.toggleRick();
+        if (state.dialog === "signal") instance.toggleSignal();
       },
       "0": () => {
-        if (state.dialog === "rickroll") instance.replayRick();
+        if (state.dialog === "signal") instance.replaySignal();
       },
       m: () => void instance.toggleSound(),
       t: () => instance.toggleMosaic(),
@@ -253,7 +253,7 @@
       "-": () => instance.zoomView(1),
       "/": () => commandInput?.focus(),
     };
-    if (state.dialog && !["config", "rickroll", "colors"].includes(state.dialog)) return;
+    if (state.dialog && !["config", "signal", "colors"].includes(state.dialog)) return;
     const action = hotkeys[key];
     if (!action) return;
     // The reference claims the key and marks the interaction as keyboard-driven

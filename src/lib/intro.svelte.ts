@@ -227,12 +227,12 @@ export class IntroSequence {
     }
 
     const captions = [
-      "EXCITING THE PHASE FIELD",
-      "FOLDING THE CHARACTER LATTICE",
-      "RESOLVING A COHERENT SIGNAL",
-      "OPENING THE INTERFACE",
+      "MAPPING THE BYTE FIELD",
+      "RESOLVING THE LATTICE",
+      "LIFTING THE DISASSEMBLY",
+      "OPENING THE DATABASE",
     ];
-    const title = "S O V E X A / SIGNAL GENESIS";
+    const title = "S O V E X A / LAB TERMINAL";
     draw.text(Math.floor((cols - title.length) / 2), 3, title, 1);
     draw.text(3, 5, `PHASE 0${this.phase + 1} / ${cols}x${rows}`, 2);
     if (cols > 50) draw.text(cols - 24, 5, "MONOCHROME / LIVE FIELD", 2);

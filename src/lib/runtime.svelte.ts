@@ -22,9 +22,10 @@ import { GlyphMatrix } from "./glyph-matrix.svelte";
 import { IntroSequence } from "./intro.svelte";
 import { resolveLayout, setViewportWidth, viewLayout } from "./layout.svelte";
 import { regionAt, type Region } from "./regions.svelte";
-import { RickrollPlayer } from "./rickroll.svelte";
+import { SignalPlayer } from "./signal.svelte";
 import type { SceneView } from "./scene-view.svelte";
 import { paintTerminal, TerminalState, wrapText } from "./terminal-paint.svelte";
+import { worldFor } from "./stations";
 
 const SAVED_KEY = "sovexa-saved-v1";
 const REVEAL_DURATION = 1050;
@@ -36,12 +37,15 @@ const REVEAL_DURATION = 1050;
  * old bookmark still lands on the right screen.
  */
 const SLUG_ALIASES: Record<string, ModeId> = {
-  city: "cloud",
-  build: "cloud",
-  signal: "team",
-  connect: "team",
-  archive: "apps",
-  run: "apps",
+  ida: "cloud",
+  idamcp: "cloud",
+  mcp: "cloud",
+  binary: "team",
+  evidence: "team",
+  prove: "team",
+  sigs: "apps",
+  artifacts: "apps",
+  output: "apps",
 };
 
 /** Resolves a URL fragment to the world it names.
@@ -68,14 +72,14 @@ export class TerminalRuntime {
   readonly state: TerminalState;
   readonly reduced: boolean;
   readonly mark = new EmblemMarkFrames();
-  readonly rick: RickrollPlayer;
+  readonly signal: SignalPlayer;
   readonly audio = new AmbientAudio();
   /** The abstract signal-genesis introduction, drawn before the terminal. */
   readonly intro = new IntroSequence();
   regions = $state<Region[]>([]);
   grid = $state<GlyphMatrix>(new GlyphMatrix(1, 1));
   gridGeneration = $state(0);
-  worldRect = $state({ x: 3, y: 14, w: 54, h: 18 });
+  worldRect = $state({ ...worldFor(false) });
   private view: SceneView | null = null;
   private frame = 0;
   private lastTime = 0;
@@ -105,7 +109,7 @@ export class TerminalRuntime {
    */
   constructor(options: { reduced: boolean }) {
     this.reduced = options.reduced;
-    this.rick = new RickrollPlayer(this.reduced);
+    this.signal = new SignalPlayer();
     const layout = resolveLayout(innerWidth);
     this.state = new TerminalState({
       reduced: this.reduced,
@@ -285,7 +289,7 @@ export class TerminalRuntime {
    */
   open = (dialog: DialogId, message: Story | null = null, fromKeyboard = this.openFromKeyboard): void => {
     if (!this.state.dialog) this.state.modalOrigin = this.state.focus ?? this.state.mode;
-    if (this.state.dialog === "rickroll") this.rick.close();
+    if (this.state.dialog === "signal") this.signal.close();
     this.state.dialog = dialog;
     this.state.message = message;
     this.state.dialogStart = performance.now();
@@ -300,8 +304,8 @@ export class TerminalRuntime {
     this.state.focus = null;
     this.state.keyboard = fromKeyboard;
     this.state.pendingFocus =
-      dialog === "rickroll"
-        ? "rick-play"
+      dialog === "signal"
+        ? "signal-play"
         : dialog === "config"
           ? "gain"
           : dialog === "help"
@@ -311,10 +315,10 @@ export class TerminalRuntime {
               : dialog === "list" || dialog === "saved"
                 ? "@list"
                 : "@detail";
-    if (dialog === "rickroll") {
-      this.rick.open(this.state.dialogStart);
+    if (dialog === "signal") {
+      this.signal.open(this.state.dialogStart);
       this.setStatus(
-        "Secret signal acquired. You have been rickrolled. P pauses, 0 replays, Escape returns.",
+        "Signal acquired. A hex dump resolves into its own message. P pauses, 0 replays, Escape returns.",
       );
     }
     this.audio.tick();
@@ -326,7 +330,7 @@ export class TerminalRuntime {
    */
   close = (then: (() => void) | null = null): void => {
     if (!this.state.dialog) return;
-    if (this.state.dialog === "rickroll") this.rick.close();
+    if (this.state.dialog === "signal") this.signal.close();
     if (this.reduced) {
       this.state.dialog = null;
       this.state.dialogClosing = 0;
@@ -469,7 +473,7 @@ export class TerminalRuntime {
    */
   selectCase = (study: CaseStudy): void => {
     this.open("message", study);
-    this.setStatus(`Explore: ${study.title}.`);
+    this.setStatus(`Open: ${study.title}.`);
   };
 
   /** Saves an example id to local storage.
@@ -478,7 +482,7 @@ export class TerminalRuntime {
    */
   saveCase = (study: CaseStudy): void => {
     if (this.state.saved.includes(study.id)) {
-      this.setStatus("This idea is already saved. Type SAVED to find it.");
+      this.setStatus("Already pinned. Type PINNED to find it.");
       return;
     }
     this.state.saved = [...this.state.saved, study.id];
@@ -490,8 +494,8 @@ export class TerminalRuntime {
     }
     this.setStatus(
       persisted
-        ? "Idea saved on this device. Type SAVED to return to it."
-        : "Idea saved for this session.",
+        ? "Pinned on this device. Type PINNED to return to it."
+        : "Pinned for this session.",
     );
     this.audio.tick();
   };
@@ -542,18 +546,18 @@ export class TerminalRuntime {
   /** Pauses or resumes the secret ASCII loop.
    * @returns void
    */
-  toggleRick = (): void => {
-    const playing = this.rick.toggle(performance.now());
-    this.setStatus(playing ? "ASCII Rickroll playing. P pauses." : "ASCII Rickroll paused. P resumes.");
+  toggleSignal = (): void => {
+    const playing = this.signal.toggle(performance.now());
+    this.setStatus(playing ? "Signal scrolling. P pauses." : "Signal held. P resumes.");
     this.audio.tick();
   };
 
   /** Restarts the secret ASCII loop from the first frame.
    * @returns void
    */
-  replayRick = (): void => {
-    this.rick.replay(performance.now());
-    this.setStatus("Replaying the secret signal.");
+  replaySignal = (): void => {
+    this.signal.replay(performance.now());
+    this.setStatus("Replaying the signal.");
     this.audio.tick();
   };
 
@@ -579,7 +583,7 @@ export class TerminalRuntime {
    * @returns void
    */
   replayIntro = (): void => {
-    this.rick.close();
+    this.signal.close();
     this.state.dialog = null;
     this.state.dialogClosing = 0;
     this.pendingClose = null;
@@ -853,15 +857,15 @@ export class TerminalRuntime {
    */
   private dispatchCommand(trimmed: string): void {
     const [word = "", argument = ""] = trimmed.toUpperCase().split(/\s+/);
-    if (["CLOUD", "ANYWHERE", "1", "01"].includes(word)) this.setMode("cloud");
-    else if (["TEAM", "TOGETHER", "CONNECT", "2", "02"].includes(word)) this.setMode("team");
-    else if (["APPS", "BUILD", "RUN", "DEPLOY", "3", "03"].includes(word)) this.setMode("apps");
-    else if (["CASES", "EXAMPLES", "READ"].includes(word)) this.open("list");
-    else if (word === "SAVED") this.open("saved");
+    if (["AGENT", "IDA", "IDAMCP", "MCP", "1", "01"].includes(word)) this.setMode("cloud");
+    else if (["METHOD", "BINARY", "EVIDENCE", "PROVE", "2", "02"].includes(word)) this.setMode("team");
+    else if (["OUTPUT", "ARTIFACTS", "SIGS", "DECOMPILE", "3", "03"].includes(word)) this.setMode("apps");
+    else if (["CASES", "EXAMPLES", "TASKS", "READ"].includes(word)) this.open("list");
+    else if (word === "PINNED" || word === "SAVED") this.open("saved");
     else if (["ABOUT", "SOVEXA", "OVERVIEW"].includes(word)) this.open("overview");
     else if (word === "HELP" || word === "?") this.open("help");
-    else if (["FREE", "ASTRA", "GPT", "MODELS", "4", "04"].includes(word)) this.open("free", freePlan);
-    else if (["CONFIG", "DISPLAY", "5", "05"].includes(word)) this.open("config");
+    else if (["ACCESS", "LICENCE", "LICENSE", "REQUIRES", "4", "04"].includes(word)) this.open("free", freePlan);
+    else if (["CONFIG", "DISPLAY", "THEME", "5", "05"].includes(word)) this.open("config");
     else if (word === "SOUND" || word === "MUTE") void this.toggleSound();
     else if (word === "COLOR") {
       const match = phosphors.find((entry) => entry.id === argument.toLowerCase());
@@ -870,8 +874,8 @@ export class TerminalRuntime {
       else this.openColors();
     } else if (word === "STORY" || word === "USP") this.openStory();
     else if (word === "INTRO" || word === "BOOT") this.replayIntro();
-    else if (word === "RICKROLL" || word === "SECRET") this.open("rickroll");
-    else if (["START", "PRICING", "DOWNLOAD"].includes(word))
+    else if (word === "SIGNAL" || word === "SECRET") this.open("signal");
+    else if (["START", "ORG", "REPO", "INSTALL"].includes(word))
       this.link(word.toLowerCase() as keyof typeof LINKS);
     else if (word === "SCAN") this.startScan();
     else if (word === "RESET") {
@@ -906,7 +910,7 @@ export class TerminalRuntime {
     this.state.scanning = true;
     this.state.scanProgress = 0;
     this.scanStartedAt = performance.now();
-    this.setStatus("Sweeping the visual field. Explore ideas with CASES.");
+    this.setStatus("Sweeping the visual field. Open TASKS for the example set.");
     this.audio.tick("scan");
   };
 
@@ -962,7 +966,7 @@ export class TerminalRuntime {
     // A hidden tab must not keep the drone running. Suspending the audio context
     // stops it at the engine rather than at the graph, so returning to the tab
     // resumes the same oscillators instead of restarting the noise buffer. The
-    // rickroll loop needs nothing here: its tick clamps the resume delta to
+    // signal loop needs nothing here: its tick clamps the resume delta to
     // 200ms, which is exactly what the reference's suspend() rebase achieves.
     const onVisibilityChange = (): void => {
       if (document.hidden) this.audio.suspend();
@@ -1059,7 +1063,7 @@ export class TerminalRuntime {
         state.scanning = false;
         // Park the band off-screen so the lit band stops sweeping world space.
         this.view?.setScan(-1);
-        this.setStatus("Field sweep complete. One agent. Every app. Any task.");
+        this.setStatus("Field sweep complete. Database read.");
         this.audio.tick("scan");
       } else {
         state.scanProgress = progress;
@@ -1068,7 +1072,7 @@ export class TerminalRuntime {
         this.view?.setScan(-1.8 + progress * 7);
       }
     }
-    if (state.dialog === "rickroll") this.rick.tick(now);
+    if (state.dialog === "signal") this.signal.tick(now);
     if (state.pendingFocus && this.regions.length) {
       // "@list" means the first case row, which is what the reference marks
       // when the examples dialog opens. "@detail" means the detail dialog's
@@ -1105,7 +1109,7 @@ export class TerminalRuntime {
       grid: this.grid,
       reduced: this.reduced,
       mark: this.mark,
-      rick: this.rick,
+      signal: this.signal,
       open: this.open,
       close: () => this.close(),
       link: this.link,
@@ -1126,8 +1130,8 @@ export class TerminalRuntime {
       saveCase: this.saveCase,
       pageDetail: this.pageDetail,
       pageList: this.pageList,
-      toggleRick: this.toggleRick,
-      replayRick: this.replayRick,
+      toggleSignal: this.toggleSignal,
+      replaySignal: this.replaySignal,
       setGain: this.setGain,
       setLens: this.setLens,
       setGlow: this.setGlow,
@@ -1166,7 +1170,7 @@ export class TerminalRuntime {
       this.state.crt ? "1" : "0",
       this.state.auto ? "1" : "0",
       this.audio.active ? "1" : "0",
-      this.state.dialog === "rickroll" ? String(this.rick.playing) : "",
+      this.state.dialog === "signal" ? String(this.signal.playing) : "",
       this.state.listPage,
       this.state.detailPage,
     ].join("\u0000");
@@ -1242,12 +1246,11 @@ export class TerminalRuntime {
         `Click or Enter keeps the color. Escape restores ${state.color}.`
       );
     }
-    if (dialog === "rickroll") {
+    if (dialog === "signal") {
       return (
-        "You have been rickrolled. A silent ASCII loop of Rick Astley dancing at a microphone, " +
-        `from Never Gonna Give You Up. ${this.rick.playing ? "Playing." : "Paused."} ` +
-        "P toggles playback, 0 replays, and Escape closes the window. " +
-        "The clip starts paused when reduced motion is enabled."
+        "Hidden string. A hex dump of the section's bytes, scrolling while its ASCII " +
+        `gutter resolves into a message. ${this.signal.playing ? "Scrolling." : "Held."} ` +
+        "P toggles playback, 0 replays, and Escape closes the window."
       );
     }
     if (dialog === "list" || dialog === "saved") {
@@ -1278,7 +1281,7 @@ export class TerminalRuntime {
     clearDebugHook("runtime");
     clearDebugHook("state");
     this.audio.dispose();
-    this.rick.close();
+    this.signal.close();
   }
 }
 

@@ -28,7 +28,7 @@ export type DialogId =
   | "list"
   | "saved"
   | "message"
-  | "rickroll"
+  | "signal"
   | null;
 
 interface TerminalMode {
@@ -80,7 +80,7 @@ export const LINKS = {
 export const modes: Record<ModeId, TerminalMode> = {
   cloud: {
     number: "01",
-    slug: "anywhere",
+    slug: "agent",
     name: "HEADLESS BY DEFAULT",
     menu: "1 AGENT SURFACE",
     field: "IDA PRO BEHIND ONE MCP CODE TOOL.",
@@ -102,7 +102,7 @@ export const modes: Record<ModeId, TerminalMode> = {
   },
   team: {
     number: "02",
-    slug: "together",
+    slug: "method",
     name: "EVIDENCE FIRST",
     menu: "2 LAB METHOD",
     field: "THE BINARY IS THE ONLY SOURCE OF TRUTH.",
@@ -124,7 +124,7 @@ export const modes: Record<ModeId, TerminalMode> = {
   },
   apps: {
     number: "03",
-    slug: "real-apps",
+    slug: "output",
     name: "ANALYSIS OUTPUT",
     menu: "3 OUTPUT",
     field: "DECOMPILED C. XREFS. SIGNATURES. NOTES.",
@@ -349,13 +349,13 @@ export const shortcuts: Array<[string, string]> = [
   ["ARROWS / TAB", "SELECT A CONTROL"],
   ["ENTER / SPACE", "OPEN / APPLY"],
   ["1 - 5", "3 LAYERS / ACCESS / DISPLAY"],
-  ["U / E / A", "STORY / EXAMPLES / OVERVIEW"],
-  ["C / T / M", "COLOR / RASTER / AUDIO"],
+  ["U / E / A", "SEGMENT / TASKS / OVERVIEW"],
+  ["C / T / M", "COLOUR / RASTER / AUDIO"],
   ["G", "OPEN THE ORG (NEW TAB)"],
   ["SHIFT + ARROWS", "ROTATE THE 3D IMAGE"],
   ["+ - / R", "ZOOM / RESET THE VIEW"],
   ["B / /", "REPLAY INTRO / COMMAND LINE"],
-  ["ESC / ? / K", "CLOSE / HELP / SECRET SIGNAL"],
+  ["ESC / ? / K", "CLOSE / KEYS / HIDDEN STRING"],
 ];
 
 /** Appends the example's prompt block to its body copy.

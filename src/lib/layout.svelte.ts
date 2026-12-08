@@ -16,7 +16,7 @@ interface ScreenLayout {
 export function resolveLayout(width: number): ScreenLayout {
   const mobile = width < 700;
   return mobile
-    ? { mobile, cols: 40, rows: 56, worldRect: worldFor(true) }
+    ? { mobile, cols: 40, rows: 62, worldRect: worldFor(true) }
     : { mobile, cols: 84, rows: 46, worldRect: worldFor(false) };
 }
 

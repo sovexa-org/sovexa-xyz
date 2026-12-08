@@ -22,7 +22,7 @@ import { paintLattice } from "./lattice.svelte";
 import { stationsFor, worldFor } from "./stations";
 import type { GlyphMatrix } from "./glyph-matrix.svelte";
 import type { Region } from "./regions.svelte";
-import { RickrollPlayer } from "./rickroll.svelte";
+import { SignalPlayer } from "./signal.svelte";
 
 /** Everything the terminal paints from and the scene renders with.
  *
@@ -37,9 +37,9 @@ import { RickrollPlayer } from "./rickroll.svelte";
 export class TerminalState {
   mode = $state<ModeId>("cloud");
   mobile = $state(false);
-  color = $state<PaletteId>("orange");
+  color = $state<PaletteId>("silver");
   colorPreview = $state<PaletteId | null>(null);
-  palette = $state<Phosphor>(phosphors[2]);
+  palette = $state<Phosphor>(phosphors[0]);
   auto = $state(true);
   mosaic = $state(false);
   crt = $state(true);
@@ -108,7 +108,7 @@ export interface PaintDeps {
   grid: GlyphMatrix;
   reduced: boolean;
   mark: EmblemMarkFrames;
-  rick: RickrollPlayer;
+  signal: SignalPlayer;
   open: (dialog: DialogId, message?: Story | null) => void;
   close: () => void;
   link: (key: keyof typeof LINKS) => void;
@@ -129,8 +129,8 @@ export interface PaintDeps {
   saveCase: (study: CaseStudy) => void;
   pageDetail: (delta: number) => void;
   pageList: (delta: number) => void;
-  toggleRick: () => void;
-  replayRick: () => void;
+  toggleSignal: () => void;
+  replaySignal: () => void;
   setGain: (value: number) => void;
   setLens: (value: number) => void;
   setGlow: (value: number) => void;
@@ -482,7 +482,15 @@ function paintStatus(deps: PaintDeps, out: Region[]): void {
   // readout. A terminal status bar reports; it does not leave a blank half.
   const linkWidth = 12;
   out.push(
-    linkControl(deps, "source", cols - linkWidth - 2, markTop, linkWidth, "SOVEXA.COM \u2197", "home"),
+    linkControl(
+      deps,
+      "source",
+      cols - linkWidth - 2,
+      mobile ? markTop + 2 : markTop,
+      linkWidth,
+      mobile ? "SITE \u2197" : "SOVEXA.COM \u2197",
+      "home",
+    ),
   );
   if (!mobile) {
     const calls = 2 + (Math.floor(state.now / 4000) % 90);
@@ -583,7 +591,7 @@ function paintGraph(deps: PaintDeps): void {
   const left = bay.x + 2;
   const width = Math.max(10, bay.w - 4);
 
-  grid.text(left, bay.y, "CONTROL FLOW", 3, 0, width);
+  grid.text(left, bay.y + 1, "CONTROL FLOW", 3, 0, width);
   const footTop = world.y + world.h;
   if (footTop + 3 <= bay.y + bay.h) {
     grid.text(left, footTop, "sub_140001000", 1, 0, width);
@@ -614,7 +622,9 @@ function paintSession(deps: PaintDeps, out: Region[]): void {
   row += 1;
   // The catalog is listed as a block rather than a running line: a bay is narrow,
   // and a wrapped strip reads as a paragraph while a column reads as a list.
-  const fitted = ["DECOMPILE", "DISASM", "XREFS", "CALLGRAPH", "SIGS", "STRINGS", "TYPES", "DATAFLOW"];
+  const fitted = state.mobile
+    ? ["DECOMPILE", "DISASM", "XREFS", "CALLGRAPH", "SIGS"]
+    : ["DECOMPILE", "DISASM", "XREFS", "CALLGRAPH", "SIGS", "STRINGS", "TYPES", "DATAFLOW"];
   const pointer = reduced ? -1 : Math.floor(state.now / 700) % fitted.length;
   fitted.forEach((name, index) => {
     grid.text(left, row + index, `\u00b7 ${name}`, index === pointer ? 3 : 1, 0, width);
@@ -633,7 +643,7 @@ function paintSession(deps: PaintDeps, out: Region[]): void {
   out.push(bar(deps, "color", left, row, width, activeColor(deps).toUpperCase(), false, deps.openColors));
   row += 2;
   out.push(plain(deps, "help", left, row, width, "ALL KEYS [?] \u21B5", () => deps.open("help")));
-  out.push(plain(deps, "secret-signal", left, row + 1, width, "SIGNAL [K] \u21B5", () => deps.open("rickroll")));
+  out.push(plain(deps, "secret-signal", left, row + 1, width, "SIGNAL [K] \u21B5", () => deps.open("signal")));
 }
 
 /** Paints the command dock: the log, the prompt and the action row.
@@ -654,7 +664,7 @@ function paintDock(deps: PaintDeps, out: Region[]): void {
   const width = Math.max(12, bay.w - 4);
 
   // Log first: what the session last said, revealed at reading speed.
-  const logLines = wrapText(state.log, width);
+  const logLines = wrapText(state.log, Math.max(8, width - 2));
   const logReveal = reduced ? Infinity : Math.floor((state.now - state.logAt) / 12);
   let consumed = 0;
   logLines.slice(0, 2).forEach((line, index) => {
@@ -707,23 +717,23 @@ function paintDock(deps: PaintDeps, out: Region[]): void {
     linkControl(deps, "start", cursor, actionRow, 12, "[G] THE ORG", "start"),
   );
 
-  grid.text(left, bay.y + 5, "ARROWS MOVE / ENTER OPENS / TAB CYCLES", 2, 0, width);
-  grid.text(left, bay.y + 7, "PY_EXEC RUNS PYTHON INSIDE THE IDA PROCESS", 2, 0, width);
-  grid.text(left, bay.y + 8, "EACH CALL SAVES THE DATABASE FIRST", 2, 0, width);
+  if (!state.mobile) grid.text(left, bay.y + 5, "ARROWS MOVE / ENTER OPENS / TAB CYCLES", 2, 0, width);
+  if (!state.mobile) grid.text(left, bay.y + 7, "PY_EXEC RUNS PYTHON INSIDE THE IDA PROCESS", 2, 0, width);
+  if (!state.mobile) grid.text(left, bay.y + 8, "EACH CALL SAVES THE DATABASE FIRST", 2, 0, width);
 
   // The dock closes on a build stamp, which is what a terminal signs off with.
   // Without it the last four rows were empty and the screen appeared cut short.
-  const stamp = `IDAMCP 1.0 / IDA 9.5 / PYTHON 3.14`;
+  const stamp = state.mobile ? "IDAMCP 1.0" : `IDAMCP 1.0 / IDA 9.5 / PYTHON 3.14`;
   const stampRow = bay.y + bay.h - 2;
   for (let column = left; column < left + width; column += 1) grid.put(column, stampRow - 1, "\u2500", 7, 0);
   grid.text(left, stampRow, stamp, 2, 0, width);
-  grid.text(left + width - 10, stampRow, "MIT LICENCE", 7, 0, 11);
+  if (!state.mobile) grid.text(left + width - 10, stampRow, "MIT LICENCE", 7, 0, 11);
   // Counters rather than a leader line: what the session has done, which is what a
   // dock reports while it waits.
   grid.text(
     left,
     bay.y + 9,
-    `${String(state.saved.length).padStart(2, "0")} SAVED / ${String(modes[state.mode].menu.length).padStart(2, "0")} SEGMENT / TIER READONLY`,
+    `${String(state.saved.length).padStart(2, "0")} PINNED / ${String(modes[state.mode].menu.length).padStart(2, "0")} SEGMENT / TIER READONLY`,
     2,
     0,
     width,
@@ -765,14 +775,14 @@ function paintScan(deps: PaintDeps, rect: { x: number; y: number; w: number; h: 
 const DIALOG_TITLES: Record<string, string> = {
   config: "DISPLAY CONFIGURATION",
   help: "TERMINAL FIELD GUIDE",
-  list: "WHAT CAN YOU MAKE?",
-  saved: "YOUR SAVED IDEAS",
-  overview: "MEET YOUR CLOUD AGENT",
-  message: "IDEAS INTO REALITY",
-  usp: "WHY SOVEXA / THE FULL STORY",
-  free: "ACCESS / THE DETAILS",
-  colors: "CHOOSE YOUR PHOSPHOR",
-  rickroll: "SECRET SIGNAL / 1987",
+  list: "WHAT CAN THIS ANSWER?",
+  saved: "PINNED NOTES",
+  overview: "THE LAB / OVERVIEW",
+  message: "TASK DETAIL",
+  usp: "SEGMENT NOTE / FULL TEXT",
+  free: "ACCESS / REQUIREMENTS",
+  colors: "PHOSPHOR COLOUR",
+  signal: "HIDDEN STRING / HEX DUMP",
 };
 
 /** Paints the story/detail dialog body with paged copy and its action row.
@@ -840,7 +850,7 @@ function paintDetail(
         left,
         y + h - 4,
         half,
-        state.saved.includes(story.id ?? "") ? "IDEA SAVED \u2713" : "SAVE IDEA +",
+        state.saved.includes(story.id ?? "") ? "PINNED \u2713" : "PIN +",
         () => deps.saveCase(story as CaseStudy),
       ),
     );
@@ -1074,7 +1084,13 @@ function paintColors(deps: PaintDeps, out: Region[], x: number, y: number, w: nu
   }
 }
 
-/** Paints the secret ASCII signal dialog with playback transport controls.
+/** Paints the hidden-string view: a hex dump resolving into its own message.
+ *
+ * This replaces a 40-frame ASCII loop of a music video that belonged to the layout
+ * this page was ported from. A reversing tool's own easter egg is a string hidden in
+ * a binary, so the view is a dump: bytes scrolling at an address while the ASCII
+ * gutter opens up to spell the message out.
+ *
  * @param deps PaintDeps paint context
  * @param out Region[] region accumulator
  * @param x number dialog left column
@@ -1083,51 +1099,44 @@ function paintColors(deps: PaintDeps, out: Region[], x: number, y: number, w: nu
  * @param h number dialog height
  * @returns void
  */
-function paintRickroll(deps: PaintDeps, out: Region[], x: number, y: number, w: number, h: number): void {
-  const { state, grid, reduced, rick } = deps;
+function paintSignal(deps: PaintDeps, out: Region[], x: number, y: number, w: number, h: number): void {
+  const { state, grid, reduced, signal } = deps;
   const left = x + 3;
   const width = w - 6;
-  grid.text(left, y + 5, shimmer("NEVER GONNA GIVE YOU UP", state.dialogStart, state.now, reduced), 3, 0, width);
-  grid.text(left, y + 6, state.mobile ? "RICK ASTLEY / ASCII" : "RICK ASTLEY / ASCII TRANSMISSION", 2, 0, width);
-  const fade = reduced ? 1 : Math.max(0, Math.min(1, (state.now - state.dialogStart - 230) / 420));
-  paintRickFrames(deps, left, y + 8, fade);
-  grid.text(left, y + h - 6, `${rick.playing ? "PLAYING" : "PAUSED"} / SILENT LOOP / 20 FPS`, 2, 0, width);
-  const barWidth = width - 2;
-  const filled = Math.floor(barWidth * rick.progress);
-  grid.text(left, y + h - 5, "[" + "=".repeat(filled) + ".".repeat(barWidth - filled) + "]", 2);
-  const half = Math.floor(barWidth / 2);
-  out.push(marked(deps, "rick-play", left, y + h - 3, half, `${rick.playing ? "PAUSE" : "PLAY"} [P]`, deps.toggleRick));
-  out.push(marked(deps, "rick-replay", left + half + 2, y + h - 3, barWidth - half - 2, "REPLAY [0]", deps.replayRick));
-  out.push(plain(deps, "rick-return", left, y + h - 2, width, "RETURN TO TERMINAL [ESC]", deps.close));
-}
 
-/** Blits the current rickroll frame into the dialog with a vertical reveal.
- * @param deps PaintDeps paint context
- * @param x number zero-based column
- * @param y number zero-based row
- * @param reveal number 0-1 vertical reveal amount
- * @returns void
- */
-function paintRickFrames(deps: PaintDeps, x: number, y: number, reveal: number): void {
-  const { grid, rick } = deps;
-  const variant = grid.cols < 50 ? "mobile" : "desktop";
-  const data = rick.variant(variant);
-  const frame = rick.currentFrame;
-  const offset = frame * data.width * data.height;
-  const visibleRows = Math.ceil(data.height * reveal);
-  for (let index = 0; index < data.width * data.height; index += 1) {
-    const row = Math.floor(index / data.width);
-    if (row >= visibleRows) continue;
-    const packed = offset + index;
-    const value = (data.bytes[packed >> 1] >> (packed % 2 ? 0 : 4)) & 0x0f;
-    if (!value) continue;
-    grid.put(
-      x + (index % data.width),
-      y + row,
-      RickrollPlayer.glyph(value),
-      value > 11 ? 3 : value > 5 ? 1 : 2,
-    );
-  }
+  grid.text(left, y + 5, "STRINGS / .RODATA", 3, 0, width);
+  grid.text(left, y + 6, "x64 PE / SECTION .rdata", 2, 0, width);
+
+  const rows = signal.rows();
+  const reveal = reduced ? rows.length : Math.min(rows.length, Math.ceil((state.now - state.dialogStart) / 34));
+  rows.slice(0, reveal).forEach((line, index) => {
+    for (let column = 0; column < line.length; column += 1) {
+      const glyph = line[column];
+      if (glyph === " ") continue;
+      grid.put(left + column, y + 8 + index, glyph, SignalPlayer.tone(glyph));
+    }
+  });
+
+  grid.text(
+    left,
+    y + h - 6,
+    `${signal.playing ? "SCROLLING" : "HELD"} / ${String(signal.currentFrame).padStart(2, "0")} F / BYTES RESOLVED`,
+    2,
+    0,
+    width,
+  );
+  const barWidth = width - 2;
+  const filled = Math.floor(barWidth * signal.progress);
+  grid.text(left, y + h - 5, "[" + "=".repeat(filled) + ".".repeat(barWidth - filled) + "]", 2);
+
+  const half = Math.floor(barWidth / 2);
+  out.push(
+    marked(deps, "signal-play", left, y + h - 3, half, `${signal.playing ? "PAUSE" : "PLAY"} [P]`, deps.toggleSignal),
+  );
+  out.push(
+    marked(deps, "signal-replay", left + half + 2, y + h - 3, barWidth - half - 2, "REPLAY [0]", deps.replaySignal),
+  );
+  out.push(plain(deps, "signal-return", left, y + h - 2, width, "RETURN TO TERMINAL [ESC]", deps.close));
 }
 
 /** Paints the dialog chrome, dimming the terminal behind it.
@@ -1141,11 +1150,11 @@ function paintDialog(deps: PaintDeps, out: Region[]): void {
   out.length = 0;
   const mobile = state.mobile;
   const isColors = state.dialog === "colors";
-  const isRick = state.dialog === "rickroll";
-  const width = mobile ? 36 : isColors ? 40 : 58;
-  const height = isRick ? 40 : isColors ? 17 + phosphors.length * 2 : mobile ? 39 : 30;
+  const isSignal = state.dialog === "signal";
+  const width = mobile ? 36 : isColors ? 40 : isSignal ? 50 : 58;
+  const height = isSignal ? 29 : isColors ? 17 + phosphors.length * 2 : mobile ? 39 : 30;
   const x = Math.floor((grid.cols - width) / 2);
-  const y = isRick
+  const y = isSignal
     ? Math.floor((grid.rows - height) / 2)
     : isColors
       ? Math.max(9, Math.floor((grid.rows - height) / 2))
@@ -1166,7 +1175,7 @@ function paintDialog(deps: PaintDeps, out: Region[]): void {
   if (state.dialog === "config") paintConfig(deps, out, x, y, width, height);
   else if (state.dialog === "help") paintHelp(deps, out, x, y, width, height);
   else if (state.dialog === "colors") paintColors(deps, out, x, y, width, height);
-  else if (state.dialog === "rickroll") paintRickroll(deps, out, x, y, width, height);
+  else if (state.dialog === "signal") paintSignal(deps, out, x, y, width, height);
   else if (state.dialog === "list" || state.dialog === "saved")
     paintList(deps, out, x, y, width, height, state.dialog === "saved");
   else {
