@@ -195,16 +195,23 @@ function shimmer(text: string, since: number, now: number, reduced: boolean): st
     .join("");
 }
 
-/** Paints one interactive bar whose selection highlight sweeps in from the left.
+/** Paints a selectable row.
+ *
+ * Selection is a leading marker and brighter ink, not a filled block. The filled
+ * block was inherited from the layout this replaced, and at a glance it read as a
+ * bright rectangle - which is the visual language of a dashboard card, and the
+ * single most conspicuous thing left from that genre. A marker glyph is how a
+ * terminal and a disassembler both show a cursor.
+ *
  * @param deps PaintDeps paint context
  * @param id string region identifier
  * @param x number zero-based column
  * @param y number zero-based row
- * @param width number bar width in cells
- * @param label string bar caption
- * @param selected boolean whether this bar represents the active choice
- * @param callback (() => void) | null activation handler; defaults to focusing this bar
- * @returns Region the interactive region registered for this bar
+ * @param width number row width in cells
+ * @param label string row caption
+ * @param selected boolean whether this row is the active choice
+ * @param callback (() => void) | null activation handler; defaults to focusing this row
+ * @returns Region the interactive region registered for this row
  */
 function bar(
   deps: PaintDeps,
@@ -216,26 +223,19 @@ function bar(
   selected = false,
   callback: (() => void) | null = null,
 ): Region {
-  const { state, grid, reduced } = deps;
+  const { state, grid } = deps;
   const invoke = callback ?? (() => deps.focusRegion(id));
-  const region: Region = {
-    id,
-    x,
-    y,
-    w: width,
-    h: 1,
-    label,
-    callback: invoke,
-  };
   const hot = state.hover === id || state.focus === id;
-  const progress = selected || reduced ? 1 : Math.min(1, (state.now - state.hoverStart) / 150);
-  const painted = selected || hot ? Math.ceil(width * progress) : 0;
-  const text = ((state.keyboard && state.focus === id ? ">" : " ") + label).padEnd(width, " ").slice(0, width);
+
+  // Three states, three inks: the active row is a filled caret, the row under the
+  // pointer or focus ring is a hollow one, everything else is plain.
+  const marker = selected ? "\u25B8" : hot ? "\u25B9" : " ";
+  const tone = selected ? 3 : hot ? 2 : 1;
+  const text = (marker + label).padEnd(width, " ").slice(0, width);
   for (let index = 0; index < width; index += 1) {
-    const filled = index < painted;
-    grid.put(x + index, y, text[index], filled ? 5 : 1, filled ? (hot ? 1 : 4) : 0);
+    grid.put(x + index, y, text[index], index === 0 ? 3 : tone, 0);
   }
-  return region;
+  return { id, x, y, w: width, h: 1, label, callback: invoke };
 }
 
 /** Paints a dialog return control that shows a leading marker when focused.
@@ -466,26 +466,41 @@ function paintStatus(deps: PaintDeps, out: Region[]): void {
     WORDMARK_ROWS_ART.forEach((line, row) => grid.text(lockupX, markTop + row, line, 2, 0, line.length));
   } else {
     grid.text(lockupX, markTop, "SOVEXA", 2, 0, 8);
-    grid.text(lockupX, markTop + 1, "LAB TERMINAL", 7, 0, 14);
+    grid.text(lockupX, markTop + 1, "LAB TERMINAL", 2, 0, 14);
   }
 
   // The session readout: what is open, at which tier, and what the surface is.
   const readoutX = lockupX + WORDMARK_ROWS_ART[0].length + 3;
   if (!mobile && readoutX < cols - 26) {
     grid.text(readoutX, markTop, "IDB OPEN / TIER READONLY", 2, 0, 26);
-    grid.text(readoutX, markTop + 1, "PY_EXEC + 3 SESSION HELPERS", 7, 0, 26);
-    grid.text(readoutX, markTop + 2, "IDA 9.5 / IDALIB / PY 3.11-3.14", 7, 0, 30);
+    grid.text(readoutX, markTop + 1, "PY_EXEC + 3 SESSION HELPERS", 2, 0, 26);
+    grid.text(readoutX, markTop + 2, "IDA 9.5 / IDALIB / PY 3.11-3.14", 2, 0, 30);
   }
 
-  // The link lives on the bar's last row so it never competes with the lockup.
+  // The link sits on the bar's first row and telemetry fills the rows under it,
+  // so the bar carries weight at both ends instead of trailing off after the
+  // readout. A terminal status bar reports; it does not leave a blank half.
   const linkWidth = 12;
   out.push(
-    linkControl(deps, "source", cols - linkWidth - 2, markTop + 2, linkWidth, "SOVEXA.COM \u2197", "home"),
+    linkControl(deps, "source", cols - linkWidth - 2, markTop, linkWidth, "SOVEXA.COM \u2197", "home"),
   );
+  if (!mobile) {
+    const calls = 2 + (Math.floor(state.now / 4000) % 90);
+    const uptime = Math.floor((state.now - state.started) / 60000);
+    const telemetry: Array<[string, string]> = [
+      ["TIER", "READONLY"],
+      ["CALLS", String(calls).padStart(3, "0")],
+      ["UPTIME", `${String(uptime).padStart(2, "0")}M`],
+    ];
+    telemetry.forEach(([key, value], index) => {
+      const line = `${key} ${value}`;
+      grid.text(cols - linkWidth - 6 - line.length, markTop + index, line, index === 0 ? 2 : 1, 0, line.length);
+    });
+  }
 
   // A live caret on the bar's first row is what makes the station read as running
   // rather than as a banner.
-  grid.text(3, 5, (reduced || Math.floor(state.now / 800) % 2 ? ">" : "#") + " SESSION ACTIVE", 7, 0, 18);
+  grid.text(3, 5, (reduced || Math.floor(state.now / 800) % 2 ? ">" : "#") + " SESSION ACTIVE", 2, 0, 18);
 }
 
 /** Paints the identity station: the segment list and the current segment's shape.
@@ -506,7 +521,7 @@ function paintIdentity(deps: PaintDeps, out: Region[]): void {
   const width = Math.max(8, bay.w - 4);
   const top = bay.y + 1;
 
-  grid.text(left, top, "SEGMENT", 7, 0, width);
+  grid.text(left, top, "SEGMENT", 3, 0, width);
   let row = top + 1;
   (["cloud", "team", "apps"] as ModeId[]).forEach((id) => {
     out.push(bar(deps, id, left, row, width, modes[id].menu, state.mode === id, () => deps.setMode(id)));
@@ -517,7 +532,7 @@ function paintIdentity(deps: PaintDeps, out: Region[]): void {
   out.push(bar(deps, "config", left, row + 1, width, "5 DISPLAY", false, () => deps.open("config")));
 
   row += 3;
-  grid.text(left, row, "SHAPE", 7, 0, width);
+  grid.text(left, row, "SHAPE", 3, 0, width);
   row += 1;
   const projection = `[ ${mode.number} / ${mode.projection} ]`;
   const projectionLines = wrapText(projection, width);
@@ -568,12 +583,12 @@ function paintGraph(deps: PaintDeps): void {
   const left = bay.x + 2;
   const width = Math.max(10, bay.w - 4);
 
-  grid.text(left, bay.y, "CONTROL FLOW", 7, 0, width);
+  grid.text(left, bay.y, "CONTROL FLOW", 3, 0, width);
   const footTop = world.y + world.h;
   if (footTop + 3 <= bay.y + bay.h) {
     grid.text(left, footTop, "sub_140001000", 1, 0, width);
-    grid.text(left, footTop + 1, "BLOCKS 11 / EDGES 14", 7, 0, width);
-    grid.text(left, footTop + 2, "VIEW 100% / GRID 8x8", 7, 0, width);
+    grid.text(left, footTop + 1, "BLOCKS 11 / EDGES 14", 2, 0, width);
+    grid.text(left, footTop + 2, "VIEW 100% / GRID 8x8", 2, 0, width);
   }
 }
 
@@ -595,7 +610,7 @@ function paintSession(deps: PaintDeps, out: Region[]): void {
   const width = Math.max(8, bay.w - 4);
   let row = bay.y + 1;
 
-  grid.text(left, row, "CATALOG", 7, 0, width);
+  grid.text(left, row, "CATALOG", 3, 0, width);
   row += 1;
   // The catalog is listed as a block rather than a running line: a bay is narrow,
   // and a wrapped strip reads as a paragraph while a column reads as a list.
@@ -606,14 +621,14 @@ function paintSession(deps: PaintDeps, out: Region[]): void {
   });
   row += fitted.length + 1;
 
-  grid.text(left, row, "PY_EXEC", 7, 0, width);
+  grid.text(left, row, "PY_EXEC", 3, 0, width);
   row += 1;
   for (let index = 0; index < 3; index += 1) {
-    grid.text(left, row + index, sessionBytes(index, state.now), 7, 0, width);
+    grid.text(left, row + index, sessionBytes(index, state.now), 2, 0, width);
   }
   row += 4;
 
-  grid.text(left, row, "PHOSPHOR", 7, 0, width);
+  grid.text(left, row, "PHOSPHOR", 3, 0, width);
   row += 1;
   out.push(bar(deps, "color", left, row, width, activeColor(deps).toUpperCase(), false, deps.openColors));
   row += 2;
@@ -692,16 +707,24 @@ function paintDock(deps: PaintDeps, out: Region[]): void {
     linkControl(deps, "start", cursor, actionRow, 12, "[G] THE ORG", "start"),
   );
 
-  grid.text(left, bay.y + 5, "ARROWS MOVE / ENTER OPENS / TAB CYCLES", 7, 0, width);
-  grid.text(left, bay.y + 7, "PY_EXEC RUNS PYTHON INSIDE THE IDA PROCESS", 7, 0, width);
-  grid.text(left, bay.y + 8, "EACH CALL SAVES THE DATABASE FIRST", 7, 0, width);
+  grid.text(left, bay.y + 5, "ARROWS MOVE / ENTER OPENS / TAB CYCLES", 2, 0, width);
+  grid.text(left, bay.y + 7, "PY_EXEC RUNS PYTHON INSIDE THE IDA PROCESS", 2, 0, width);
+  grid.text(left, bay.y + 8, "EACH CALL SAVES THE DATABASE FIRST", 2, 0, width);
+
+  // The dock closes on a build stamp, which is what a terminal signs off with.
+  // Without it the last four rows were empty and the screen appeared cut short.
+  const stamp = `IDAMCP 1.0 / IDA 9.5 / PYTHON 3.14`;
+  const stampRow = bay.y + bay.h - 2;
+  for (let column = left; column < left + width; column += 1) grid.put(column, stampRow - 1, "\u2500", 7, 0);
+  grid.text(left, stampRow, stamp, 2, 0, width);
+  grid.text(left + width - 10, stampRow, "MIT LICENCE", 7, 0, 11);
   // Counters rather than a leader line: what the session has done, which is what a
   // dock reports while it waits.
   grid.text(
     left,
     bay.y + 9,
     `${String(state.saved.length).padStart(2, "0")} SAVED / ${String(modes[state.mode].menu.length).padStart(2, "0")} SEGMENT / TIER READONLY`,
-    7,
+    2,
     0,
     width,
   );

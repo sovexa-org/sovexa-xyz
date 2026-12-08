@@ -40,7 +40,7 @@ const DESKTOP: StationGrid = {
   identity: { x: 2, y: 7, w: 26, h: 22 },
   viewport: { x: 31, y: 7, w: 26, h: 22 },
   session: { x: 60, y: 7, w: 22, h: 22 },
-  dock: { x: 2, y: 30, w: 80, h: 11 },
+  dock: { x: 2, y: 30, w: 80, h: 15 },
 };
 
 const DESKTOP_WORLD: WorldRect = { x: 32, y: 9, w: 24, h: 17 };
