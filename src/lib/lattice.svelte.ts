@@ -7,8 +7,8 @@ import type { GlyphMatrix } from "./glyph-matrix.svelte";
  * table: six columns is wide enough that a rail has visible length, four rows is
  * tall enough that the vertical rails are not single dots.
  */
-const STEP_X = 6;
-const STEP_Y = 4;
+const STEP_X = 8;
+const STEP_Y = 5;
 
 /** Tones for the lattice, kept low so the mesh sits under the content. Tone 7 is
  * the darkest ink the palette has, which is what a background rail wants; a pulse
@@ -72,6 +72,22 @@ export function paintLattice(grid: GlyphMatrix, field: LatticeField, now: number
   const inBay = (x: number, y: number): boolean =>
     bays.some((bay) => x >= bay.x && x < bay.x + bay.w && y >= bay.y && y < bay.y + bay.h);
 
+  /** Whether a cell is within one cell of a bay, where a rail would run into the
+   * bay's own border and read as damage rather than as structure.
+   * @param x number column
+   * @param y number row
+   * @returns boolean true when the cell is too close to a bay edge
+   */
+  const nearBay = (x: number, y: number): boolean =>
+    x <= 0 ||
+    y <= 0 ||
+    x >= grid.cols - 1 ||
+    y >= grid.rows - 1 ||
+    bays.some(
+      (bay) =>
+        x >= bay.x - 2 && x < bay.x + bay.w + 2 && y >= bay.y - 2 && y < bay.y + bay.h + 2,
+    );
+
   const sparse = field.sparse ?? [];
   const inSparse = (x: number, y: number): boolean =>
     sparse.some((bay) => x >= bay.x && x < bay.x + bay.w && y >= bay.y && y < bay.y + bay.h);
@@ -108,7 +124,7 @@ export function paintLattice(grid: GlyphMatrix, field: LatticeField, now: number
       for (let offset = 1; offset < STEP_X; offset += 1) {
         const x = column + offset;
         if (x >= right) break;
-        if (inBay(x, row) || inSparse(x, row)) continue;
+        if (inBay(x, row) || inSparse(x, row) || nearBay(x, row)) continue;
         const local = pulse(((x - field.x) / spanX + (row - field.y) / spanY) / 2);
         grid.put(x, row, "\u2500", local > 0.62 ? HEAD_TONE : local > 0.1 ? PULSE_TONE : RAIL_TONE);
       }
@@ -116,13 +132,13 @@ export function paintLattice(grid: GlyphMatrix, field: LatticeField, now: number
       for (let offset = 1; offset < STEP_Y; offset += 1) {
         const y = row + offset;
         if (y >= bottom) break;
-        if (inBay(column, y) || inSparse(column, y)) continue;
+        if (inBay(column, y) || inSparse(column, y) || nearBay(column, y)) continue;
         const local = pulse(((column - field.x) / spanX + (y - field.y) / spanY) / 2);
         grid.put(column, y, "\u2502", local > 0.62 ? HEAD_TONE : local > 0.1 ? PULSE_TONE : RAIL_TONE);
       }
       // Within a sparse bay the intersection is a single dot, so the graph keeps a
       // plotting grid without a lattice of bars behind it.
-      if (inBay(column, row)) continue;
+      if (inBay(column, row) || nearBay(column, row)) continue;
       if (inSparse(column, row)) {
         grid.put(column, row, "\u00b7", strength > 0.62 ? HEAD_TONE : strength > 0.1 ? PULSE_TONE : 7);
         continue;

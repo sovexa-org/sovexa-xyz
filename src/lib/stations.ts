@@ -36,14 +36,14 @@ export interface WorldRect {
 
 /** Desktop: 84x46 cells. Three bays on one row, one dock beneath. */
 const DESKTOP: StationGrid = {
-  status: { x: 1, y: 1, w: 82, h: 6 },
-  identity: { x: 2, y: 8, w: 26, h: 22 },
-  viewport: { x: 31, y: 8, w: 26, h: 22 },
-  session: { x: 60, y: 8, w: 22, h: 22 },
-  dock: { x: 2, y: 31, w: 80, h: 11 },
+  status: { x: 1, y: 0, w: 82, h: 6 },
+  identity: { x: 2, y: 7, w: 26, h: 22 },
+  viewport: { x: 31, y: 7, w: 26, h: 22 },
+  session: { x: 60, y: 7, w: 22, h: 22 },
+  dock: { x: 2, y: 30, w: 80, h: 11 },
 };
 
-const DESKTOP_WORLD: WorldRect = { x: 32, y: 11, w: 24, h: 17 };
+const DESKTOP_WORLD: WorldRect = { x: 32, y: 9, w: 24, h: 17 };
 
 /** Narrow screens: 40x56 cells. The same bays, stacked, because three do not fit. */
 const MOBILE: StationGrid = {

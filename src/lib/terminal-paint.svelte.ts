@@ -18,7 +18,7 @@ import {
 } from "./content.svelte";
 import { EmblemMarkFrames, MARK_COLS, MARK_ROWS } from "./emblem-mark.svelte";
 import { WORDMARK_ROWS_ART } from "./wordmark";
-import { latticeCell, paintLattice } from "./lattice.svelte";
+import { paintLattice } from "./lattice.svelte";
 import { stationsFor, worldFor } from "./stations";
 import type { GlyphMatrix } from "./glyph-matrix.svelte";
 import type { Region } from "./regions.svelte";
@@ -408,26 +408,16 @@ function brandMark(deps: PaintDeps, x: number, y: number): Region {
 
 export type { Region };
 
-/** Pads a label with a dotted leader to fill a fixed width.
- * @param label string text placed at the start of the line
- * @param width number total field width in cells
- * @returns string label followed by rule dots
- */
-function dotted(label: string, width: number): string {
-  return `${label}${".".repeat(Math.max(0, width - label.length))}`.slice(0, width);
-}
-
 /** Real x64 prologue bytes for the session readout.
  *
- * The panel shows bytes at an address advancing on a slow clock, because that is
- * what a live disassembly view does. These are the first bytes of a real x64
- * function prologue rather than random values, so the readout is honest about the
- * kind of thing it is displaying.
+ * The panel shows four byte pairs at an address advancing on a slow clock, because
+ * that is what a live disassembly view does. These are the opening bytes of a real
+ * x64 prologue rather than random values, so the readout is honest about the kind
+ * of thing it is showing.
  */
 const HEX_POOL = [
-  0x48, 0x8b, 0x05, 0x3c, 0x2a, 0x00, 0x00, 0x48, 0x85, 0xc0,
-  0x74, 0x12, 0x55, 0x41, 0x54, 0x53, 0x56, 0x57, 0xe8, 0x2a,
-  0xff, 0xff, 0xff, 0x33, 0xc0, 0xc3, 0x48, 0x89, 0x5c, 0x24,
+  0x48, 0x8b, 0x05, 0x3c, 0x2a, 0x00, 0x00, 0x48, 0x85, 0xc0, 0x74, 0x12, 0x55, 0x41, 0x54, 0x53,
+  0x56, 0x57, 0xe8, 0x2a, 0xff, 0xff, 0xff, 0x33, 0xc0, 0xc3, 0x48, 0x89, 0x5c, 0x24,
 ];
 
 /** One row of the session's byte readout.
@@ -466,7 +456,7 @@ function paintStatus(deps: PaintDeps, out: Region[]): void {
 
   // The mark sits on the bar's own baseline, joined to the wordmark by a rule so
   // the two read as one lockup rather than as neighbours.
-  const markTop = 2;
+  const markTop = 1;
   out.push(brandMark(deps, 3, markTop));
   const ruleX = 3 + MARK_COLS + 1;
   for (let row = markTop; row < markTop + 3; row += 1) grid.put(ruleX, row, "\u2502", 7, 0);
@@ -495,7 +485,7 @@ function paintStatus(deps: PaintDeps, out: Region[]): void {
 
   // A live caret on the bar's first row is what makes the station read as running
   // rather than as a banner.
-  grid.text(3, 1, (reduced || Math.floor(state.now / 800) % 2 ? ">" : "#") + " SESSION ACTIVE", 7, 0, 18);
+  grid.text(3, 5, (reduced || Math.floor(state.now / 800) % 2 ? ">" : "#") + " SESSION ACTIVE", 7, 0, 18);
 }
 
 /** Paints the identity station: the segment list and the current segment's shape.
@@ -527,10 +517,12 @@ function paintIdentity(deps: PaintDeps, out: Region[]): void {
   out.push(bar(deps, "config", left, row + 1, width, "5 DISPLAY", false, () => deps.open("config")));
 
   row += 3;
-  grid.text(left, row, dotted("SHAPE", width), 7, 0, width);
+  grid.text(left, row, "SHAPE", 7, 0, width);
   row += 1;
-  grid.text(left, row, mode.projection === undefined ? "" : `[ ${mode.number} / ${mode.projection} ]`, 2, 0, width);
-  row += 2;
+  const projection = `[ ${mode.number} / ${mode.projection} ]`;
+  const projectionLines = wrapText(projection, width);
+  projectionLines.forEach((line, index) => grid.text(left, row + index, line, 2, 0, width));
+  row += projectionLines.length + 1;
 
   // The segment's own claim, wrapped to the bay rather than to the page: a bay is
   // the unit of measure now, so long lines break to fit it.
@@ -539,6 +531,50 @@ function paintIdentity(deps: PaintDeps, out: Region[]): void {
   });
   row += wrapText(mode.field, width).length + 1;
   out.push(plain(deps, "story", left, row, width, "SEGMENT NOTE [U] \u21B5", deps.openStory));
+  row += 2;
+
+  // The segment's own two lines close the column, so it ends on content rather
+  // than trailing into empty rows.
+  mode.lines.forEach((line, index) => {
+    wrapText(line, width).forEach((wrapped, wrappedIndex) => {
+      grid.text(
+        left,
+        row + index * 2 + wrappedIndex,
+        shimmer(wrapped, state.pageStart, state.now, reduced),
+        7,
+        0,
+        width,
+      );
+    });
+  });
+}
+
+/** Paints the graph station's text furniture.
+ *
+ * The plot is composited by the shader into the world rectangle, so this bay holds
+ * no glyphs where the drawing is. Without a caption and a readout the bay reads as
+ * a hole in the middle of the screen, so it carries the four facts a disassembler
+ * puts around a graph view: what is drawn, which function, how big, and at what
+ * scale.
+ *
+ * @param deps PaintDeps paint context
+ * @param out Region[] region accumulator
+ * @returns void
+ */
+function paintGraph(deps: PaintDeps): void {
+  const { state, grid } = deps;
+  const bay = stationsFor(state.mobile).viewport;
+  const world = worldFor(state.mobile);
+  const left = bay.x + 2;
+  const width = Math.max(10, bay.w - 4);
+
+  grid.text(left, bay.y, "CONTROL FLOW", 7, 0, width);
+  const footTop = world.y + world.h;
+  if (footTop + 3 <= bay.y + bay.h) {
+    grid.text(left, footTop, "sub_140001000", 1, 0, width);
+    grid.text(left, footTop + 1, "BLOCKS 11 / EDGES 14", 7, 0, width);
+    grid.text(left, footTop + 2, "VIEW 100% / GRID 8x8", 7, 0, width);
+  }
 }
 
 /** Paints the session station: the operation catalog, a live byte readout and the
@@ -570,7 +606,7 @@ function paintSession(deps: PaintDeps, out: Region[]): void {
   });
   row += fitted.length + 1;
 
-  grid.text(left, row, dotted("PY_EXEC", width), 7, 0, width);
+  grid.text(left, row, "PY_EXEC", 7, 0, width);
   row += 1;
   for (let index = 0; index < 3; index += 1) {
     grid.text(left, row + index, sessionBytes(index, state.now), 7, 0, width);
@@ -619,7 +655,7 @@ function paintDock(deps: PaintDeps, out: Region[]): void {
   });
 
   // Then the prompt, on its own row, spanning the dock.
-  const promptRow = bay.y + 4;
+  const promptRow = bay.y + 3;
   grid.text(left, promptRow, "idb> ", 1, 0, 5);
   const fieldX = left + 5;
   const fieldWidth = width - 5 - 12;
@@ -642,7 +678,7 @@ function paintDock(deps: PaintDeps, out: Region[]): void {
 
   // Actions run in a row rather than down a column with leaders: at the foot of a
   // dock they are keys, not calls to action.
-  const actionRow = bay.y + 6;
+  const actionRow = bay.y + 4;
   const actions: Array<[string, string, () => void]> = [
     ["examples", "[E] EXAMPLES", () => deps.open("list")],
     ["overview", "[A] OVERVIEW", () => deps.open("overview")],
@@ -656,7 +692,19 @@ function paintDock(deps: PaintDeps, out: Region[]): void {
     linkControl(deps, "start", cursor, actionRow, 12, "[G] THE ORG", "start"),
   );
 
-  grid.text(left, bay.y + 8, "ARROWS MOVE / ENTER OPENS / TAB CYCLES", 7, 0, width);
+  grid.text(left, bay.y + 5, "ARROWS MOVE / ENTER OPENS / TAB CYCLES", 7, 0, width);
+  grid.text(left, bay.y + 7, "PY_EXEC RUNS PYTHON INSIDE THE IDA PROCESS", 7, 0, width);
+  grid.text(left, bay.y + 8, "EACH CALL SAVES THE DATABASE FIRST", 7, 0, width);
+  // Counters rather than a leader line: what the session has done, which is what a
+  // dock reports while it waits.
+  grid.text(
+    left,
+    bay.y + 9,
+    `${String(state.saved.length).padStart(2, "0")} SAVED / ${String(modes[state.mode].menu.length).padStart(2, "0")} SEGMENT / TIER READONLY`,
+    7,
+    0,
+    width,
+  );
 }
 
 /** Resolves the colour currently displayed, honouring a live preview.
@@ -1131,6 +1179,7 @@ export function paintTerminal(deps: PaintDeps): Region[] {
   paintFrame(deps);
   paintStatus(deps, out);
   paintIdentity(deps, out);
+  paintGraph(deps);
   paintSession(deps, out);
   paintDock(deps, out);
   paintScan(deps, deps.state.mobile ? worldFor(true) : worldFor(false));
@@ -1160,55 +1209,17 @@ function paintFrame(deps: PaintDeps): void {
   const { grid, state, reduced } = deps;
   const stations = stationsFor(state.mobile);
   const dim = state.dialog ? 0.34 : 1;
+  const all = [stations.status, stations.identity, stations.viewport, stations.session, stations.dock];
 
-  // The station interiors are the text bays. The lattice is drawn only between
-  // them - a rail crossing a paragraph makes it unreadable, and a mesh that eats
-  // its own content is decoration rather than structure.
-  const bays = [stations.status, stations.identity, stations.session, stations.dock];
-
-  // The graph station is the one open bay: the mesh runs underneath it as dots so
-  // the plot sits on graph paper, and the composited world is drawn over it. Its
-  // rectangle comes from the same source the render target reads, so the bay and
-  // the texture cannot disagree.
-  const sparse = [stations.viewport];
-
+  // No frames at all. Boxes, rails and rules are the grammar of a dashboard: they
+  // say "this is a container, and this is another container". A page that reads as
+  // designed instead separates its regions with space, alignment and type weight,
+  // which is what this does now. The mesh is the only structure on screen, and it
+  // is faint enough to read as texture rather than as a table.
   paintLattice(
     grid,
-    {
-      x: 0,
-      y: 0,
-      w: grid.cols,
-      h: grid.rows,
-      visibility: dim,
-      animate: !reduced,
-      bays,
-      sparse,
-    },
+    { x: 0, y: 0, w: grid.cols, h: grid.rows, visibility: dim * 0.5, animate: !reduced, bays: all },
     state.now,
   );
-
-  // Each station is a cell of the same mesh: the border uses the lattice's own rail
-  // and corner glyphs, and the caption sits on the top rail so a bay reads as
-  // mounted hardware rather than as a box drawn on top.
-  const caption = (station: { x: number; y: number; w: number; h: number }, label: string): void => {
-    latticeCell(grid, station.x, station.y, station.w, station.h, 7, 0);
-    if (station.w > label.length + 4) {
-      grid.text(station.x + 2, station.y, ` ${label} `, 7, 0, station.w - 4);
-    }
-  };
-
-  caption(stations.identity, "IDENTITY");
-  caption(stations.viewport, "GRAPH");
-  caption(stations.session, "SESSION");
-  caption(stations.dock, "COMMAND");
-
-  // The status station is a bar rather than a box: a full frame around the lockup
-  // read as a second header inside the header.
-  for (let column = stations.status.x + 1; column < stations.status.x + stations.status.w - 1; column += 1) {
-    grid.put(column, stations.status.y + stations.status.h - 1, "\u2500", 7, 0);
-  }
-  grid.put(stations.status.x, stations.status.y + stations.status.h - 1, "+", 3, 0);
-  grid.put(stations.status.x + stations.status.w - 1, stations.status.y + stations.status.h - 1, "+", 3, 0);
 }
-
 
