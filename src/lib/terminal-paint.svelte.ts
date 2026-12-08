@@ -1139,6 +1139,35 @@ function paintSignal(deps: PaintDeps, out: Region[], x: number, y: number, w: nu
   out.push(plain(deps, "signal-return", left, y + h - 2, width, "RETURN TO TERMINAL [ESC]", deps.close));
 }
 
+/** Resolves the active dialog's rectangle.
+ *
+ * The dim pass and the paint pass have to agree on where the dialog sits, so the
+ * geometry is computed once here rather than duplicated in both.
+ *
+ * @param state TerminalState current terminal state
+ * @param grid GlyphMatrix the character grid being painted
+ * @returns {x,y,w,h} the dialog's cell rectangle
+ */
+function dialogRect(
+  state: TerminalState,
+  grid: GlyphMatrix,
+): { x: number; y: number; w: number; h: number } {
+  const mobile = state.mobile;
+  const isColors = state.dialog === "colors";
+  const isSignal = state.dialog === "signal";
+  const width = mobile ? 36 : isColors ? 40 : isSignal ? 50 : 58;
+  const height = isSignal ? 29 : isColors ? 17 + phosphors.length * 2 : mobile ? 39 : 30;
+  const x = Math.floor((grid.cols - width) / 2);
+  const y = isSignal
+    ? Math.max(6, Math.floor((grid.rows - height) / 2))
+    : isColors
+      ? Math.max(9, Math.floor((grid.rows - height) / 2))
+      : mobile
+        ? 9
+        : 10;
+  return { x, y, w: width, h: height };
+}
+
 /** Paints the dialog chrome, dimming the terminal behind it.
  * @param deps PaintDeps paint context
  * @param out Region[] region accumulator
@@ -1148,19 +1177,12 @@ function paintDialog(deps: PaintDeps, out: Region[]): void {
   const { state, grid, reduced } = deps;
   if (!state.dialog) return;
   out.length = 0;
-  const mobile = state.mobile;
-  const isColors = state.dialog === "colors";
-  const isSignal = state.dialog === "signal";
-  const width = mobile ? 36 : isColors ? 40 : isSignal ? 50 : 58;
-  const height = isSignal ? 29 : isColors ? 17 + phosphors.length * 2 : mobile ? 39 : 30;
-  const x = Math.floor((grid.cols - width) / 2);
-  const y = isSignal
-    ? Math.floor((grid.rows - height) / 2)
-    : isColors
-      ? Math.max(9, Math.floor((grid.rows - height) / 2))
-      : mobile
-        ? 9
-        : 10;
+  // One source for the dialog's geometry: the dim pass reads the same rectangle, so
+  // the two cannot drift apart.
+  const { x, y, width, height } = (() => {
+    const rect = dialogRect(state, grid);
+    return { x: rect.x, y: rect.y, width: rect.w, height: rect.h };
+  })();
   // The reference draws the dialog over the live screen instead of blanking
   // the field behind it, so the base layout stays visible around the box.
   const progress = reduced ? 1 : Math.min(1, (state.now - state.dialogStart) / 230);
@@ -1215,6 +1237,13 @@ export function paintTerminal(deps: PaintDeps): Region[] {
   paintSession(deps, out);
   paintDock(deps, out);
   paintScan(deps, deps.state.mobile ? worldFor(true) : worldFor(false));
+
+  // A dialog is modal: the screen behind it drops one tone step so the two are
+  // not competing at equal brightness, then the dialog paints over it undimmed.
+  if (deps.state.dialog) {
+    const box = dialogRect(deps.state, grid);
+    grid.dimOutside(box);
+  }
   paintDialog(deps, out);
   return out;
 }
