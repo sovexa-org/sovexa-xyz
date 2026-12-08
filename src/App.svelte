@@ -18,6 +18,12 @@
   const CELL_HEIGHT = 18;
 
   /** Creates the single WebGL renderer that every pass shares.
+   *
+   * `preserveDrawingBuffer` is deliberately absent: the reference does not set
+   * it, and it forces the browser to keep a copy of every frame rather than
+   * discarding it after compositing. Nothing here reads the canvas back, so the
+   * copy would be pure overhead.
+   *
    * @param canvas HTMLCanvasElement supplied by Threlte
    * @returns WebGLRenderer configured for multi-pass compositing
    */
@@ -26,7 +32,6 @@
       canvas,
       antialias: false,
       alpha: false,
-      preserveDrawingBuffer: true,
       powerPreference: "high-performance",
     });
   }
