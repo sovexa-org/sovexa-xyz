@@ -865,7 +865,12 @@ function paintDock(deps: PaintDeps, out: Region[]): void {
   const stampRow = bay.y + bay.h - 2;
   for (let column = left; column < left + width; column += 1) grid.put(column, stampRow - 1, "\u2500", 7, 0);
   grid.text(left, stampRow, stamp, 2, 0, width);
-  if (!state.mobile) grid.text(left + width - 10, stampRow, "MIT LICENCE", 7, 0, 11);
+  // Was tone 7 (#494949) which rendered at 2.33:1 against the #000 ground - a
+  // contrast review flagged this as failing WCAG AA (needs 4.5:1 for body, 3:1
+  // for large). Bumped to tone 2 (#a8a8a8) to reach 8.83:1 and match the dock
+  // stamp beside it. The rule divider on line 866 keeps tone 7 because it is
+  // decorative, not semantic text.
+  if (!state.mobile) grid.text(left + width - 10, stampRow, "MIT LICENCE", 2, 0, 11);
   // Removed PINNED/OPS counters - the examples list and the ALL KEYS dialog
   // surface the same information where a user who cares about it will look.
 }
