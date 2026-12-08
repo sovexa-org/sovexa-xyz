@@ -593,7 +593,9 @@ function paintIdentity(deps: PaintDeps, out: Region[]): void {
   const left = bay.x + 1;
   let cursor = left;
   const GAP = 2;
-  const SEGMENT_GAP = 4; // slightly wider between the segments and the two views.
+  const SEGMENT_GAP = 3; // one cell wider than GAP - enough to read as a break
+  // between the three segments and the two views, but not so wide that the strip
+  // looks accidentally split.
   const chipWidth = (label: string): number => label.length + 2;
   (["cloud", "team", "apps"] as ModeId[]).forEach((id) => {
     const label = modes[id].menu;
