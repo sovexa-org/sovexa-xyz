@@ -65,6 +65,15 @@ export class SignalPlayer {
 
   private startedAt = 0;
   private readonly bytes = payload();
+  /** When true the dump is presented already resolved and never autoplays. */
+  private readonly still: boolean;
+
+  /** Seeds the motion preference.
+   * @param options {reduced} the reader's reduced-motion setting
+   */
+  constructor(options: { reduced: boolean }) {
+    this.still = options.reduced;
+  }
 
   /** Total frames in one pass, then it holds on the revealed message. */
   private readonly frames = REVEAL_FRAMES + HEIGHT * 2;
@@ -75,8 +84,10 @@ export class SignalPlayer {
    */
   open(now: number): void {
     this.startedAt = now;
-    this.currentFrame = 0;
-    this.playing = true;
+    // Reduced motion presents the finished state: the message is already resolved
+    // and the transport still works, it just does not begin by itself.
+    this.currentFrame = this.still ? this.frames - 1 : 0;
+    this.playing = !this.still;
   }
 
   /** Stops playback and rewinds.
@@ -131,7 +142,9 @@ export class SignalPlayer {
    * @returns void
    */
   replay(now: number): void {
-    this.open(now);
+    this.startedAt = now;
+    this.currentFrame = 0;
+    this.playing = true;
   }
 
   /** Progress through the reveal, 0-1.
@@ -149,6 +162,14 @@ export class SignalPlayer {
    * @returns string[] one string per row
    */
   rows(): string[] {
+    // A still view is the finished state, not a late frame: it starts at offset
+    // zero with every gutter resolved, so it reads as the answer rather than as a
+    // dump that happens to have stopped somewhere.
+    if (this.still) {
+      return Array.from({ length: HEIGHT }, (_, row) =>
+        dumpRow(row * PER_ROW, this.bytes, true),
+      );
+    }
     const reveal = Math.min(this.currentFrame, REVEAL_FRAMES - 1);
     const scroll = Math.max(0, this.currentFrame - REVEAL_FRAMES) % this.bytes.length;
     const visible = Math.floor((reveal / (REVEAL_FRAMES - 1)) * HEIGHT);

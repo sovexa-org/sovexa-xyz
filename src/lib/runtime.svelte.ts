@@ -109,7 +109,7 @@ export class TerminalRuntime {
    */
   constructor(options: { reduced: boolean }) {
     this.reduced = options.reduced;
-    this.signal = new SignalPlayer();
+    this.signal = new SignalPlayer({ reduced: this.reduced });
     const layout = resolveLayout(innerWidth);
     this.state = new TerminalState({
       reduced: this.reduced,

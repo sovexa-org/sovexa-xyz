@@ -148,48 +148,4 @@ export function paintLattice(grid: GlyphMatrix, field: LatticeField, now: number
   }
 }
 
-/** Draws a lattice cell border around a region, so a panel reads as mounted on
- * the mesh rather than floated over it.
- *
- * The corners are nodes and the edges are rails, which is the same vocabulary the
- * field uses; that is what makes a framed panel look like part of the lattice
- * instead of a box drawn on top of it.
- *
- * @param grid GlyphMatrix the character grid being painted
- * @param x number left column of the cell
- * @param y number top row of the cell
- * @param w number width in columns
- * @param h number height in rows
- * @param tone number tone for the border ink
- * @param backdrop number backdrop tone for the cell
- * @returns void
- */
-export function latticeCell(
-  grid: GlyphMatrix,
-  x: number,
-  y: number,
-  w: number,
-  h: number,
-  tone = 7,
-  backdrop = 0,
-): void {
-  if (w < 3 || h < 3) return;
-  for (let column = x + 1; column < x + w - 1; column += 1) {
-    grid.put(column, y, "\u2500", tone, backdrop);
-    grid.put(column, y + h - 1, "\u2500", tone, backdrop);
-  }
-  for (let row = y + 1; row < y + h - 1; row += 1) {
-    grid.put(x, row, "\u2502", tone, backdrop);
-    grid.put(x + w - 1, row, "\u2502", tone, backdrop);
-  }
-  for (const [cornerX, cornerY] of [
-    [x, y],
-    [x + w - 1, y],
-    [x, y + h - 1],
-    [x + w - 1, y + h - 1],
-  ] as Array<[number, number]>) {
-    grid.put(cornerX, cornerY, "+", tone, backdrop);
-  }
-}
-
 export { STEP_X, STEP_Y };
