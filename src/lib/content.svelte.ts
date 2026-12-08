@@ -407,20 +407,22 @@ export const team: Member[] = [
     role: "FOUNDER",
     note: "Started Sovexa.",
     bio: "Started Sovexa and builds the reversing tools, starting with idamcp: IDA Pro behind one MCP code tool, driven through headless idalib. Also makes dither-ui, a React kit of ordered-dither components.",
-    // Rendered from github.com/drvova.png via autocontrast cutoff=3,
-    // Floyd-Steinberg downsample at 14x10. Rebuild by running .tmp/pfp/ against
-    // the same pipeline when the source pfp changes.
+    // Rendered from github.com/drvova.png with half-block encoding (▀▄█), so
+    // each 14x10-cell portrait carries 14x20 effective pixels — twice the
+    // vertical resolution of a single-cell ASCII portrait. Threshold is set
+    // per-image at the 45th percentile so the wolf's cap and face read as
+    // the subject, with the sea background cropped out above.
     avatar: [
-      "%%%%%%%%%%%%%o",
-      "%%%%%#@#%%%%%%",
-      "#%#o-o%#@@##%%",
-      "###*- =:.+o=o%",
-      "@@#=---:.  :*#",
-      ":*o==+=== .+##",
-      "+*o=-=++++%@##",
-      "@@*======+%@##",
-      "*++++==++=+*++",
-      "*+====**===+++",
+      "\u2588\u2588\u2588\u2588\u2588\u2588\u2588\u2588\u2588\u2588\u2588\u2588\u2588\u2588",
+      "\u2588\u2588\u2588\u2588\u2588\u2588\u2588\u2588\u2588\u2588\u2588\u2588\u2588\u2588",
+      "\u2588\u2588\u2588\u2588\u2588\u2588\u2588\u2588\u2588\u2588\u2588\u2588\u2588\u2588",
+      "\u2588\u2588\u2588  \u2580\u2580\u2588\u2588\u2588\u2588\u2588\u2588\u2588",
+      "\u2588\u2588\u2588       \u2580\u2580\u2580\u2588",
+      "\u2588\u2588\u2588          \u2588",
+      " \u2580          \u2588\u2588",
+      "\u2584\u2584\u2584       \u2584\u2588\u2588\u2588",
+      "\u2588\u2588        \u2584\u2588\u2588\u2588",
+      " \u2580          \u2580 ",
     ],
     links: [
       { label: "X", href: "https://x.com/DrVova101" },
@@ -433,19 +435,19 @@ export const team: Member[] = [
     role: "CO-FOUNDER",
     note: "Co-founded Sovexa.",
     bio: "Co-founded Sovexa. Works across the lab's product surface and the engineering behind it.",
-    // Rendered from github.com/vibheksoni.png via the same 14x10 downsample as
-    // DRVOVA's avatar so the two portraits read as one grid.
+    // Rendered from github.com/vibheksoni.png with the same half-block encoding
+    // as DRVOVA — 14x10 cells carrying 14x20 effective pixels.
     avatar: [
-      "....          ",
-      "... :=-       ",
-      ".. +@@#o=:    ",
-      ". -@%o#*==+   ",
-      ". =%==%--=*:  ",
-      "..=@##@+***:  ",
-      "..:@@o=:+o+.  ",
-      "...*o*+-:=:   ",
-      "...:-*--..-.  ",
-      "......   --   ",
+      "              ",
+      "    \u2588\u2588\u2584\u2584      ",
+      "  \u2584\u2588\u2588\u2588\u2588\u2588\u2588\u2584\u2584   ",
+      "  \u2588\u2588\u2588\u2588\u2588\u2588\u2580\u2580\u2588\u2584  ",
+      "  \u2588\u2588\u2588\u2588\u2588\u2588\u2588\u2588\u2588\u2588  ",
+      "  \u2588\u2588\u2588\u2588\u2588\u2588\u2588\u2588\u2588\u2588  ",
+      "  \u2588\u2588\u2588\u2588\u2588\u2580\u2588\u2588\u2588\u2580  ",
+      "  \u2580\u2588\u2588\u2588\u2588\u2584\u2584\u2588\u2588   ",
+      "   \u2580\u2588\u2588\u2588\u2588\u2580 \u2584   ",
+      "         \u2584\u2588   ",
     ],
     links: [
       { label: "SITE", href: "https://vibheksoni.com/" },
