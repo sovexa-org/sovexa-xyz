@@ -104,6 +104,11 @@ export class SignalPlayer {
   }
 
   /** Toggles playback.
+   *
+   * Resuming from the final frame would set the clock so that the very next tick
+   * crosses the end, so playback would stop again immediately and the control would
+   * look dead. Once the reveal has finished, play means replay from the top.
+   *
    * @param now number animation timestamp
    * @returns boolean whether it is now playing
    */
@@ -112,7 +117,10 @@ export class SignalPlayer {
       this.playing = false;
       return false;
     }
-    // Resume from where it stopped rather than restarting.
+    if (this.currentFrame >= this.frames - 1) {
+      this.open(now);
+      return true;
+    }
     this.startedAt = now - this.currentFrame * FRAME_MS;
     this.playing = true;
     return true;
