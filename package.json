@@ -9,8 +9,7 @@
     "preview": "vite preview --host 0.0.0.0",
     "check": "svelte-check --tsconfig ./tsconfig.json",
     "lint": "oxlint && stylelint \"src/**/*.css\"",
-    "lint:fix": "oxlint --fix && stylelint --fix \"src/**/*.css\"",
-    "deploy": "npm run build && npx wrangler pages deploy dist --project-name=sovexa --branch=main"
+    "lint:fix": "oxlint --fix && stylelint --fix \"src/**/*.css\""
   },
   "dependencies": {
     "@threlte/core": "^8.0.0",

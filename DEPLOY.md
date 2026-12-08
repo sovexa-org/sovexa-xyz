@@ -1,85 +1,80 @@
 # Deploying
 
-The site deploys to Cloudflare Pages through GitHub Actions on every push.
-Workflow is in `.github/workflows/deploy.yml` and the Cloudflare project config
-is in `wrangler.toml`. One-time setup is below; after it, every push to `main`
-publishes production and every push to any other branch publishes a preview URL.
+The site deploys to GitHub Pages on every push to `main`. Workflow lives in
+`.github/workflows/deploy.yml`; the custom domain is pinned in `public/CNAME`.
+One-time setup is below.
 
 ## One-time setup
 
-1. **Create the Cloudflare Pages project.** You only have to do this once,
-   because the GitHub Action deploys into an existing project.
+1. **Enable Pages on the repo.** Repo → Settings → Pages → **Source:
+   GitHub Actions**. (Do not pick a branch; that is the legacy flow and
+   will fight the workflow.)
 
-   ```bash
-   npx wrangler pages project create sovexa --production-branch=main
+2. **Point DNS at GitHub.** If the site should answer at `sovexa.xyz`
+   rather than `<org>.github.io/<repo>`, add the four GitHub Pages
+   apex-domain A records at your DNS provider:
+
+   ```
+   @   A   185.199.108.153
+   @   A   185.199.109.153
+   @   A   185.199.110.153
+   @   A   185.199.111.153
    ```
 
-   The project name `sovexa` matches `wrangler.toml` and the `--project-name`
-   flag in the workflow. If you rename it, change both places.
+   For a `www.sovexa.xyz` alternative, add a CNAME record pointing
+   `www` at `<org>.github.io.`.
 
-2. **Mint an API token.** In the Cloudflare dashboard, go to **My Profile →
-   API Tokens → Create Token** and use the **Edit Cloudflare Workers** template
-   (which includes Pages). The scopes the token needs are:
+   The `public/CNAME` file in this repo (which gets copied to `dist/CNAME`
+   on build) tells GitHub Pages which domain to answer on.
 
-   - `Account → Cloudflare Pages → Edit`
-   - `Account → Account Settings → Read`
-   - `User → User Details → Read`
+3. **Push and wait.** The first push to `main` triggers the workflow.
+   On Repo → Settings → Pages the custom domain shows with
+   **DNS check in progress** for a minute, then switches to green. Pages
+   provisions the TLS cert through Let's Encrypt automatically once DNS
+   is verified.
 
-   Copy the token; it is shown once.
-
-3. **Find your Account ID.** It is on the right side of the Cloudflare
-   dashboard home page, under the account name. Nine-digit hex string.
-
-4. **Add both as GitHub repository secrets.** Repo → Settings → Secrets and
-   variables → Actions → New repository secret:
-
-   | Secret name            | Value                        |
-   | ---------------------- | ---------------------------- |
-   | `CLOUDFLARE_API_TOKEN` | the token from step 2        |
-   | `CLOUDFLARE_ACCOUNT_ID` | the account id from step 3  |
-
-   The workflow does not read either value in plain text; the `cloudflare/wrangler-action`
-   step picks them up from `secrets.*`.
-
-5. **Point a git remote at the repo and push.** The workflow runs the first
-   time a push arrives at a branch that matches its `on:` rules.
+No API tokens, no secrets. The workflow uses the built-in `GITHUB_TOKEN`
+with `pages: write` and `id-token: write` scopes, which the workflow file
+requests directly.
 
 ## What the workflow does
 
-- `on: push` to `main` or `on: pull_request` against `main` triggers the job.
-  Everything else is ignored.
-- `npm ci` installs the lockfile exactly.
-- `npm run check` runs `svelte-check`; a type error fails the deploy.
-- `npm run build` runs `scripts/check-copy.ts` (catches copy that overruns
-  its bay) and `scripts/build-embeds.ts` (regenerates `sitemap.xml`,
-  `robots.txt` and the Discord embed payload), then `vite build`.
-- `cloudflare/wrangler-action@v3` runs `wrangler pages deploy dist` against
-  the `sovexa` project. The `--branch` flag maps a pushed branch to a Pages
-  preview environment; `main` publishes to production.
+- `on: push` to `main` or `workflow_dispatch` triggers the job.
+- **build job:**
+  - `npm ci` installs the lockfile exactly.
+  - `npm run check` runs `svelte-check`; a type error fails the deploy.
+  - `npm run build` runs `scripts/check-copy.ts` (catches copy that overruns
+    its bay) and `scripts/build-embeds.ts` (regenerates `sitemap.xml`,
+    `robots.txt` and the Discord embed payload), then `vite build`.
+  - `actions/upload-pages-artifact@v3` packages `dist/` as a Pages artifact.
+- **deploy job:**
+  - `actions/deploy-pages@v4` publishes the artifact. Prints the live URL
+    as the job's environment URL.
 
-## Manual deploy (no CI)
+Concurrency is set to `group: pages, cancel-in-progress: true`, so if two
+pushes arrive fast the second cancels the first and only the latest commit
+reaches production.
 
-If you ever need to ship without pushing a commit, build locally and run
-Wrangler directly. You have to be logged into Wrangler (`npx wrangler login`)
-or set the two env vars the Action uses.
+## Local preview (no CI)
 
 ```bash
 npm run build
-npx wrangler pages deploy dist --project-name=sovexa --branch=main
+npm run preview
 ```
 
-Preview a branch manually by swapping `main` for its name.
-
-## Custom domain
-
-If the project should answer at `sovexa.xyz` rather than a `*.pages.dev`
-subdomain, add the domain in **Pages → sovexa → Custom domains** in the
-Cloudflare dashboard. Pages provisions the TLS cert through Cloudflare's
-own CA and updates DNS automatically when the domain is on the same
-Cloudflare account.
+`npm run preview` serves the built `dist/` on `http://localhost:4173`. This
+is the same bundle the workflow uploads, so what preview shows is exactly
+what production will serve.
 
 ## Rollback
 
-Every deploy is kept in Pages' deployment history. To roll back, open the
-project in the dashboard, pick an earlier deployment, and press **Rollback**.
-This is instant and reversible.
+GitHub Pages does not keep a deployment history you can one-click roll
+back to. The equivalent is a `git revert` of the bad commit:
+
+```bash
+git revert <bad-commit-sha>
+git push
+```
+
+The workflow redeploys automatically and the production URL swaps back
+within a minute.

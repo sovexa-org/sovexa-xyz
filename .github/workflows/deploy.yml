@@ -1,34 +1,36 @@
-# Builds the site on every push and PR and deploys it to Cloudflare Pages.
-# Pushes to main publish the production URL; every other branch publishes to a
-# preview URL named after the branch so a reviewer can see a change before merge.
+# Builds the site on every push to main and publishes it to GitHub Pages.
 #
-# One-time setup lives in DEPLOY.md: create the Cloudflare Pages project, mint
-# an API token with Pages:Edit, add CLOUDFLARE_API_TOKEN and
-# CLOUDFLARE_ACCOUNT_ID as GitHub repository secrets, point a git remote at
-# this repo.
+# Uses the official actions/upload-pages-artifact + actions/deploy-pages pair,
+# which is the modern Pages flow (replaces the old gh-pages-branch dance). The
+# site is a static Vite bundle, so the artifact is just the dist/ directory.
+#
+# One-time setup lives in DEPLOY.md: enable Pages on the repo (Settings -
+# Pages - Source: GitHub Actions), and if you want sovexa.xyz instead of the
+# default *.github.io URL, add the CNAME in the same panel and point your DNS
+# at GitHub's IPs.
 
-name: Deploy to Cloudflare Pages
+name: Deploy to GitHub Pages
 
 on:
   push:
     branches: [main]
-  pull_request:
-    branches: [main]
+  workflow_dispatch:
 
 concurrency:
-  # Only one deploy per branch in flight; a new push cancels the previous run.
-  group: deploy-${{ github.ref }}
+  # One deploy at a time; a newer push cancels a running build so only the
+  # latest commit reaches production.
+  group: pages
   cancel-in-progress: true
 
 permissions:
   contents: read
-  deployments: write
-  pull-requests: write
+  pages: write
+  id-token: write
 
 jobs:
-  deploy:
+  build:
     runs-on: ubuntu-latest
-    name: Build and deploy
+    name: Build
     steps:
       - name: Check out the source
         uses: actions/checkout@v4
@@ -46,15 +48,24 @@ jobs:
         run: npm run check
 
       - name: Build
-        # The build step runs scripts/check-copy.ts and scripts/build-embeds.ts
-        # before vite build, so a copy overrun or broken embed fails the deploy
-        # instead of shipping to production.
+        # Runs scripts/check-copy.ts (bay-fit gate) and scripts/build-embeds.ts
+        # (sitemap, robots, discord.json regen) before vite build, so a copy
+        # overrun or broken embed fails the deploy instead of shipping.
         run: npm run build
 
-      - name: Deploy to Cloudflare Pages
-        uses: cloudflare/wrangler-action@v3
+      - name: Upload Pages artifact
+        uses: actions/upload-pages-artifact@v3
         with:
-          apiToken: ${{ secrets.CLOUDFLARE_API_TOKEN }}
-          accountId: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
-          command: pages deploy dist --project-name=sovexa --branch=${{ github.head_ref || github.ref_name }}
-          gitHubToken: ${{ secrets.GITHUB_TOKEN }}
+          path: dist
+
+  deploy:
+    runs-on: ubuntu-latest
+    name: Deploy
+    needs: build
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - name: Deploy to GitHub Pages
+        id: deployment
+        uses: actions/deploy-pages@v4
