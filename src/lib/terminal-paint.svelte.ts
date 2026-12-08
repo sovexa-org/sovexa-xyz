@@ -765,9 +765,16 @@ function paintDock(deps: PaintDeps, out: Region[]): void {
   if (!state.mobile) grid.text(left + width - 10, stampRow, "MIT LICENCE", 7, 0, 11);
   // Counters rather than a leader line: what the session has done, which is what a
   // dock reports while it waits.
+  //
+  // The segment figure used to be `modes[state.mode].menu.length`, which is the
+  // character count of the menu label - "1 AGENT SURFACE" is fifteen characters, so
+  // the dock claimed fifteen segments. It now counts the operations filed under the
+  // active segment's category, which is a number the screen can be held to.
+  const operations = cases.filter((entry) => entry.category === modes[state.mode].category).length;
+  const pinned = String(state.saved.length).padStart(2, "0");
   const counters = state.mobile
-    ? `${String(state.saved.length).padStart(2, "0")} PINNED / ${String(modes[state.mode].menu.length).padStart(2, "0")} SEGMENT`
-    : `${String(state.saved.length).padStart(2, "0")} PINNED / ${String(modes[state.mode].menu.length).padStart(2, "0")} SEGMENT / TIER READONLY`;
+    ? `${pinned} PINNED / ${String(operations).padStart(2, "0")} OPS`
+    : `${pinned} PINNED / ${String(operations).padStart(2, "0")} OPS IN SEGMENT / TIER READONLY`;
   grid.text(left, bay.y + 9, counters, 2, 0, width);
 }
 

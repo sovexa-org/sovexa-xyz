@@ -23,17 +23,19 @@
 import { LOCKUP_EMBLEM_ART, WORDMARK_ROWS_ART } from "./wordmark";
 
 /** How long the sequence runs before handing over to the terminal. */
-const DURATION = 3600;
+const DURATION = 2600;
 
 /** Where the raster begins, and how much of the timeline it takes to cross.
  *
- * The raster finishes at 0.72 rather than past the halfway mark: the first version
+ * The raster finishes at 0.70 rather than past the halfway mark. The first version
  * ran the decode over the first sixty per cent of a longer timeline, which left the
- * finished logo sitting still for nearly three seconds. The remaining third is the
- * landing pulse and the hold, which is as long as that beat is worth.
+ * finished logo sitting completely still for more than two seconds - measured by
+ * hashing the lockup region frame by frame and finding thirty-four identical frames
+ * in a row. The block now lands with about a second left, which is long enough for
+ * the landing pulse and for the mark to be read, and short enough not to feel stuck.
  */
 const RASTER_START = 0.06;
-const RASTER_SPAN = 0.66;
+const RASTER_SPAN = 0.64;
 
 /** The half-block glyphs a cell shows before it has fallen into place. */
 const HEX_BYTES = "0123456789ABCDEF".split("");
@@ -227,21 +229,30 @@ export class IntroSequence {
     };
 
     // The lockup itself. A cell falls when the front reaches its row, over the next
-    // row and a half of front travel, so the columns of one row land together and
-    // the block fills line by line - the order a dump is read in.
+    // row and a half of front travel, so the block fills line by line - the order a
+    // dump is read in.
+    //
+    // The front is slanted per column rather than flat. A flat front flips an entire
+    // row of cells in the same frame, which lands as a visible step eleven times; a
+    // slanted one means neighbouring cells arrive a few frames apart and the eye
+    // reads the decode as a surface moving rather than a series of row swaps.
     for (let row = 0; row < lockup.rows; row += 1) {
       for (let column = 0; column < lockup.cols; column += 1) {
         const target = lockup.cells[row * lockup.cols + column];
         if (!target) continue;
         const noise = hash01(column, row);
-        const arrive = clamp01((front - row) / 1.5);
+        const slant = (column / Math.max(1, lockup.cols - 1) - 0.5) * 1.6 + (noise - 0.5) * 0.5;
+        const arrive = clamp01((front - row - slant) / 1.5);
         const fall = easeOutCubic(arrive);
         const settled = arrive >= 1;
         // The travel is short and vertical: each byte drops into its cell from just
         // above it, with a little sideways drift, rather than crossing the screen.
         const x = lockup.left + column + (noise - 0.5) * 7 * (1 - fall);
         const y = lockup.top + row - (3 + noise * 5) * (1 - fall);
-        const glyph = settled ? target : HEX_BYTES[Math.floor(noise * HEX_BYTES.length)];
+        // A cell in the last third of its fall shows a half block rather than a hex
+        // digit, so the switch from byte to letterform is a shade rather than a cut.
+        const closing = fall > 0.66 && !settled;
+        const glyph = settled || closing ? target : HEX_BYTES[Math.floor(noise * HEX_BYTES.length)];
         const intensity = settled ? 0.95 : 0.3 + fall * 0.5;
         place(Math.round(x), Math.round(y), settled ? 1 : 0.3 + fall * 0.6, intensity, glyph);
       }
