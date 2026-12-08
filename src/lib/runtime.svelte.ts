@@ -307,10 +307,10 @@ export class TerminalRuntime {
           : dialog === "help"
             ? "guide-return"
             : dialog === "colors"
-              ? null
+              ? `color-${this.state.color}`
               : dialog === "list" || dialog === "saved"
                 ? "@list"
-                : "detail-return";
+                : "@detail";
     if (dialog === "rickroll") {
       this.rick.open(this.state.dialogStart);
       this.setStatus(
