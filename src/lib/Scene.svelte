@@ -128,6 +128,7 @@
       zoomTarget = Math.max(8, Math.min(23, zoomTarget + direction * 0.65));
       hasZoomed = true;
     },
+    zoomPercent: () => Math.round((baseDistanceValue / zoomTarget) * 100),
     resetView: () => {
       zoomTarget = baseDistanceValue;
       rotationValue = 0;

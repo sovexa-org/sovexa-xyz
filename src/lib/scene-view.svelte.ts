@@ -11,6 +11,14 @@ export interface SceneView {
   zoom(direction: number): void;
   /** Returns the world camera to its default framing. */
   resetView(): void;
+  /** Current world zoom as a percentage of the default framing.
+   *
+   * Read by the terminal's readout so the figure it prints is the camera's actual
+   * distance rather than a fixed 100% that never moved.
+   *
+   * @returns number zoom percentage, 100 at the default distance
+   */
+  zoomPercent(): number;
   /** Rebuilds render targets and camera aspect for a new grid size. */
   reflow(cols: number, rows: number, rect: { x: number; y: number; w: number; h: number }): void;
   /** Positions the lit band that sweeps the world solids during a scan.

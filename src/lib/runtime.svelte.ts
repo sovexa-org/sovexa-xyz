@@ -1007,6 +1007,11 @@ export class TerminalRuntime {
       this.lastTime = now;
       this.state.now = now;
       this.state.delta = delta;
+      // The graph readout reports the camera's own framing. Reading it here, once per
+      // frame, is the one seam that keeps it true: the wheel, the +- keys, the reset
+      // and a viewport reflow all move the camera through different paths, so syncing
+      // at each of those call sites would mean four chances for the number to go stale.
+      this.state.zoom = this.view?.zoomPercent() ?? this.state.zoom;
       this.easePointer(delta);
       this.advance(now);
       this.paint();

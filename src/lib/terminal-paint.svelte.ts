@@ -84,6 +84,11 @@ export class TerminalState {
   pointerX = 0;
   pointerY = 0;
   boot = $state(0);
+  /** World zoom as a percentage of the default framing, kept in sync with the
+   * camera so the graph readout reports the view that is actually on screen.
+   * A plain field, like `now`: the paint loop runs every frame, so nothing needs
+   * to be tracked to make this visible. */
+  zoom = 100;
   worldVisibility = $state(0);
   gridVersion = 0;
   delta = 0.016;
@@ -621,7 +626,7 @@ function paintGraph(deps: PaintDeps): void {
     grid.text(left, footTop, "sub_140001000", 1, 0, width);
     grid.text(left, footTop + 1, `BLOCKS ${graph.blocks.length} / EDGES ${graph.edges.length}`, 2, 0, width);
     // The bay's own interior size, which is the grid the view is actually drawn on.
-    grid.text(left, footTop + 2, `VIEW 100% / GRID ${world.w}x${world.h}`, 2, 0, width);
+    grid.text(left, footTop + 2, `VIEW ${state.zoom}% / GRID ${world.w}x${world.h}`, 2, 0, width);
   }
   // The segment's two claims fill the last rows of the bay, so it ends on content.
   mode.lines.forEach((line, index) => {
@@ -642,7 +647,7 @@ function paintGraph(deps: PaintDeps): void {
  * @returns void
  */
 function paintSession(deps: PaintDeps, out: Region[]): void {
-  const { state, grid, reduced } = deps;
+  const { state, grid } = deps;
   const bay = stationsFor(state.mobile).session;
   const left = bay.x + 2;
   const width = Math.max(8, bay.w - 4);
@@ -650,16 +655,26 @@ function paintSession(deps: PaintDeps, out: Region[]): void {
 
   grid.text(left, row, "CATALOG", 3, 0, width);
   row += 1;
-  // The catalog is listed as a block rather than a running line: a bay is narrow,
-  // and a wrapped strip reads as a paragraph while a column reads as a list.
-  const fitted = state.mobile
-    ? ["DECOMPILE", "DISASM", "XREFS", "CALLGRAPH", "SIGS"]
-    : ["DECOMPILE", "DISASM", "XREFS", "CALLGRAPH", "SIGS", "STRINGS", "TYPES", "DATAFLOW"];
-  const pointer = reduced ? -1 : Math.floor(state.now / 700) % fitted.length;
-  fitted.forEach((name, index) => {
-    grid.text(left, row + index, `\u00b7 ${name}`, index === pointer ? 3 : 1, 0, width);
+  // The catalog lists the operations filed under the active segment, and each one
+  // opens. Before this it was a hardcoded array of eight names with no callback: four
+  // of them (DISASM, CALLGRAPH, TYPES, DATAFLOW) name operations no case exists for,
+  // so half the "catalog" could not have opened anything even if it were wired, and
+  // the dock underneath counted the real total while the list above invented one.
+  //
+  // The row count is derived from the bay rather than fixed. Everything below the
+  // catalog costs eleven rows (PY_EXEC, three bytes, PHOSPHOR, the colour bar, and the
+  // three links with the gap above each), so the catalog may claim whatever is left.
+  // A hardcoded six fitted the desktop rail but pushed SIGNAL below the mobile bay's
+  // last row, where it painted over the dock.
+  const RESERVED_BELOW = 14;
+  const catalogRows = Math.max(2, Math.min(6, bay.h - RESERVED_BELOW));
+  const operations = cases.filter((entry) => entry.category === modes[state.mode].category);
+  operations.slice(0, catalogRows).forEach((operation, index) => {
+    const label = `\u00b7 ${operation.id.toUpperCase()}`;
+    const id = `catalog-${operation.id}`;
+    out.push(plain(deps, id, left, row + index, width, label, () => deps.selectCase(operation)));
   });
-  row += fitted.length + 1;
+  row += catalogRows + 1;
 
   grid.text(left, row, "PY_EXEC", 3, 0, width);
   row += 1;
