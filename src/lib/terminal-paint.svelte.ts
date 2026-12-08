@@ -768,13 +768,21 @@ function paintDock(deps: PaintDeps, out: Region[]): void {
     linkControl(deps, "start", cursor, actionRow, compact ? 9 : 12, compact ? "[G] ORG" : "[G] THE ORG", "start"),
   );
 
+  // The save line used to read "EACH CALL SAVES THE DATABASE FIRST" while the tier
+  // four rows up said READONLY. Those cannot both be true: idamcp only saves the IDB
+  // before a call at the triage and unsafe tiers, and readonly exists precisely so a
+  // session cannot write. The line now names the tiers that actually save.
   if (!state.mobile) grid.text(left, bay.y + 5, "ARROWS MOVE / ENTER OPENS / TAB CYCLES", 2, 0, width);
   if (!state.mobile) grid.text(left, bay.y + 7, "PY_EXEC RUNS PYTHON INSIDE THE IDA PROCESS", 2, 0, width);
-  if (!state.mobile) grid.text(left, bay.y + 8, "EACH CALL SAVES THE DATABASE FIRST", 2, 0, width);
+  if (!state.mobile) grid.text(left, bay.y + 8, "TRIAGE AND UNSAFE SAVE THE IDB BEFORE EACH CALL", 2, 0, width);
 
   // The dock closes on a build stamp, which is what a terminal signs off with.
   // Without it the last four rows were empty and the screen appeared cut short.
-  const stamp = state.mobile ? "IDAMCP 1.0" : `IDAMCP 1.0 / IDA 9.5 / PYTHON 3.14`;
+  // The stamp reports the tool's real version and platform. idamcp's pyproject says
+  // 2.0.0 and the README targets IDA Pro 9.5 on Python 3.11-3.14, so those are the
+  // figures printed here; the version used to read 1.0, which was the site's own
+  // invention rather than anything the project states.
+  const stamp = state.mobile ? "IDAMCP 2.0" : `IDAMCP 2.0 / IDA 9.5 / PYTHON 3.14`;
   const stampRow = bay.y + bay.h - 2;
   for (let column = left; column < left + width; column += 1) grid.put(column, stampRow - 1, "\u2500", 7, 0);
   grid.text(left, stampRow, stamp, 2, 0, width);

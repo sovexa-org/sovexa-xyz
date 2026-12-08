@@ -404,7 +404,7 @@ export const shortcuts: Array<[string, string]> = [
   ["ARROWS / TAB", "SELECT A CONTROL"],
   ["ENTER / SPACE", "OPEN / APPLY"],
   ["1 - 5", "3 LAYERS / ACCESS / DISPLAY"],
-  ["U / E / A", "SEGMENT / TASKS / OVERVIEW"],
+  ["U / E / A", "SEGMENT / EXAMPLES / OVERVIEW"],
   ["C / T / M", "COLOUR / RASTER / AUDIO"],
   ["W / G", "THE LAB / OPEN THE ORG"],
   ["SHIFT + ARROWS", "ROTATE THE 3D IMAGE"],

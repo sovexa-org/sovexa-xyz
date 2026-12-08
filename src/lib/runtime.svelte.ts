@@ -928,7 +928,7 @@ export class TerminalRuntime {
     this.state.scanning = true;
     this.state.scanProgress = 0;
     this.scanStartedAt = performance.now();
-    this.setStatus("Sweeping the visual field. Open TASKS for the example set.");
+    this.setStatus("Sweeping the visual field. Press E for the example set.");
     this.audio.tick("scan");
   };
 
