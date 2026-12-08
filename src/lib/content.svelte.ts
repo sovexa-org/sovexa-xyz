@@ -98,7 +98,7 @@ export const modes: Record<ModeId, TerminalMode> = {
       id: "usp-cloud",
       title: "ONE CALL. THE WHOLE DATABASE.",
       tag: "01 / AGENT SURFACE",
-      body: "idamcp exposes IDA Pro to an agent over JSON-RPC. It drives IDA through idalib, the headless library, so no GUI is needed: the agent opens a binary and writes Python against the IDA API in a single call.\n\nThe catalog holds seventy-six operations, but tools/list advertises only py_exec plus three session helpers. The agent asks what exists from inside its own code, which keeps the advertised surface small and the reachable surface complete.\n\nA capability tier decides what that code may do: readonly by default, with triage and unsafe opening file and network access.",
+      body: "idamcp exposes IDA Pro to an agent over JSON-RPC. It drives IDA through idalib, the headless library, so no GUI is needed: the agent opens a binary and writes Python against the IDA API in a single call.\n\nThe catalog holds ninety-nine operations, but tools/list advertises only py_exec plus three session helpers. The agent asks what exists from inside its own code, which keeps the advertised surface small and the reachable surface complete.\n\nA capability tier decides what that code may do: readonly by default, with triage and unsafe opening file and network access.",
     },
   },
   team: {

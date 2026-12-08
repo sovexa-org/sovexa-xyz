@@ -653,19 +653,20 @@ function paintSession(deps: PaintDeps, out: Region[]): void {
   const width = Math.max(8, bay.w - 4);
   let row = bay.y + 1;
 
-  grid.text(left, row, "CATALOG", 3, 0, width);
+  // Titled EXAMPLES, which is what the dock calls this same set. It was CATALOG, a
+  // word the copy above already uses for idamcp's ninety-nine operations - a
+  // different thing - so the most prominent label pointed at something else.
+  grid.text(left, row, "EXAMPLES", 3, 0, width);
   row += 1;
-  // The catalog lists the operations filed under the active segment, and each one
-  // opens. Before this it was a hardcoded array of eight names with no callback: four
-  // of them (DISASM, CALLGRAPH, TYPES, DATAFLOW) name operations no case exists for,
-  // so half the "catalog" could not have opened anything even if it were wired, and
-  // the dock underneath counted the real total while the list above invented one.
+  // The examples filed under the active segment, each one opening. Before this it was
+  // a hardcoded array of eight names with no callback, so none of it could be
+  // clicked; four of those names (DISASM, CALLGRAPH, TYPES, DATAFLOW) named
+  // operations no case exists for.
   //
   // The row count is derived from the bay rather than fixed. Everything below the
-  // catalog costs eleven rows (PY_EXEC, three bytes, PHOSPHOR, the colour bar, and the
-  // three links with the gap above each), so the catalog may claim whatever is left.
-  // A hardcoded six fitted the desktop rail but pushed SIGNAL below the mobile bay's
-  // last row, where it painted over the dock.
+  // list costs fourteen rows, so it may claim whatever is left; a hardcoded six
+  // fitted the desktop rail but pushed SIGNAL one row past the bottom of the mobile
+  // bay, where it painted into the dock.
   const RESERVED_BELOW = 14;
   const catalogRows = Math.max(2, Math.min(6, bay.h - RESERVED_BELOW));
   const operations = cases.filter((entry) => entry.category === modes[state.mode].category);
