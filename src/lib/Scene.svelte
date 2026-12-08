@@ -68,11 +68,19 @@
   const worldCamera = new PerspectiveCamera(32, 2, 0.1, 80);
   const quadCamera = new OrthographicCamera(-1, 1, 1, -1, 0, 1);
 
-  const initial = untrack(() => ({ grid, rotation }));
+  const initial = untrack(() => ({
+    grid,
+    rotation,
+    rect: { ...worldRect },
+  }));
 
+  // The world buffer covers the embedded viewport only, so it is sized to the
+  // world rect. The camera aspect is derived from that same rect, so buffer and
+  // camera describe one shape; sizing the buffer to the full grid instead left
+  // the two disagreeing and spread the wireframe thin across the cells.
   const worldTarget = new WebGLRenderTarget(
-    initial.grid.cols * CELL_WIDTH,
-    initial.grid.rows * CELL_HEIGHT,
+    initial.rect.w * CELL_WIDTH,
+    initial.rect.h * CELL_HEIGHT,
     {
     minFilter: LinearMipmapLinearFilter,
     magFilter: LinearFilter,
@@ -123,7 +131,9 @@
       rotationValue = 0;
     },
     reflow: (cols: number, rows: number, rect: { x: number; y: number; w: number; h: number }) => {
-      worldTarget.setSize(cols * CELL_WIDTH, rows * CELL_HEIGHT);
+      // The terminal buffer spans the whole grid; the world buffer covers only
+      // the embedded viewport, matching the camera aspect set just below.
+      worldTarget.setSize(rect.w * CELL_WIDTH, rect.h * CELL_HEIGHT);
       terminal.setSize(cols * CELL_WIDTH, rows * CELL_HEIGHT);
       worldCamera.aspect = (rect.w * CELL_WIDTH) / (rect.h * CELL_HEIGHT);
       worldCamera.updateProjectionMatrix();
