@@ -230,6 +230,27 @@
     };
   }
 
+  /** Applies the terminal semantics to a freshly created canvas and binds its
+   * input handlers.
+   * @param canvas HTMLCanvasElement the Threlte renderer draws into
+   * @returns void
+   */
+  function prepareCanvas(canvas: HTMLCanvasElement): void {
+    const instance = runtime;
+    if (!instance) return;
+    canvas.tabIndex = 0;
+    canvas.setAttribute("role", "application");
+    canvas.setAttribute(
+      "aria-label",
+      "Ardor character terminal. Arrow keys select controls; Enter opens them. " +
+        "Keys 1, 2 and 3 explore cloud work, private team collaboration and real " +
+        "serverless apps. C chooses a color. U opens the current story. K opens a " +
+        "secret ASCII signal. Shift with arrow keys rotates the 3D image. Press " +
+        "question mark for all shortcuts. Enter or Escape skips the introduction.",
+    );
+    instance.bindCanvas(canvas);
+  }
+
   onMount(() => {
     const reduced = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
     const instance = new TerminalRuntime({ reduced });
@@ -237,19 +258,7 @@
     instance.attach({ status: statusNode, copy: copyNode, controls: controlsNode });
     instance.setCommandFocus(() => commandInput?.focus());
     const canvas = host.querySelector("canvas");
-    if (canvas) {
-      canvas.tabIndex = 0;
-      canvas.setAttribute("role", "application");
-      canvas.setAttribute(
-        "aria-label",
-        "Ardor character terminal. Arrow keys select controls; Enter opens them. " +
-          "Keys 1, 2 and 3 explore cloud work, private team collaboration and real " +
-          "serverless apps. C chooses a color. U opens the current story. K opens a " +
-          "secret ASCII signal. Shift with arrow keys rotates the 3D image. Press " +
-          "question mark for all shortcuts. Enter or Escape skips the introduction.",
-      );
-      instance.bindCanvas(canvas);
-    }
+    if (canvas) prepareCanvas(canvas);
     instance.start();
     resize();
     const observer = new ResizeObserver(resize);
@@ -264,6 +273,17 @@
       window.removeEventListener("keydown", handleKeyDown);
       instance.dispose();
     };
+  });
+
+  // A grid-size change remounts the Canvas component, which produces a brand new
+  // canvas element. Without re-binding, pointer, wheel and hover input stops
+  // working after the first breakpoint crossing. bindCanvas detaches any previous
+  // handlers, so running this on every generation is safe.
+  $effect(() => {
+    const generation = runtime?.gridGeneration;
+    if (generation === undefined) return;
+    const canvas = host?.querySelector("canvas");
+    if (canvas) prepareCanvas(canvas);
   });
 
 </script>

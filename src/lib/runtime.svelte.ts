@@ -118,6 +118,9 @@ export class TerminalRuntime {
    * @returns void
    */
   bindCanvas(canvas: HTMLCanvasElement): void {
+    // Re-binding happens whenever the canvas is recreated (a breakpoint change
+    // remounts the Canvas component), so detach any previous handlers first.
+    this.canvasDetach?.();
     this.canvas = canvas;
     // Handlers are kept so dispose() can remove them. An inline arrow cannot be
     // removed later, which would leave the canvas holding a reference to a
