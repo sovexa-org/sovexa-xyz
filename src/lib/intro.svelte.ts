@@ -97,11 +97,6 @@ export class IntroSequence {
     return Math.max(0, 280 - (now - this.skipAt));
   }
 
-  /** Current presentation state, read by the scene to place the mark. */
-  get layout(): IntroPresentation {
-    return this.presentation;
-  }
-
   /** Draws one frame of the introduction into a grid.
    *
    * The depth buffer is a flat array of the same shape as the grid; each
