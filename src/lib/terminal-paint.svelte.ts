@@ -22,7 +22,8 @@ import { EmblemMarkFrames, MARK_COLS, MARK_ROWS } from "./emblem-mark.svelte";
 import { WORDMARK_ROWS_ART } from "./wordmark";
 import { paintLattice } from "./lattice.svelte";
 import { stationsFor, worldFor } from "./stations";
-import { GRAPHS, WORLD_GRAPHS } from "./world/control-flow-graph";
+import { WORLD_GRAPHS } from "./world/control-flow-graph";
+import { paintAsciiGraph, asciiGraphCounts } from "./world/ascii-graph";
 import type { GlyphMatrix } from "./glyph-matrix.svelte";
 import type { Region } from "./regions.svelte";
 import { SignalPlayer } from "./signal.svelte";
@@ -644,15 +645,20 @@ function paintGraph(deps: PaintDeps): void {
   // opening segment and clipped to "CYBER AN". Each mode ships a shortField for
   // this case.
   grid.text(left, bay.y + 2, state.mobile ? mode.shortField : mode.field, 2, 0, width);
+  // The graph is drawn directly into the character grid as box-drawing cards and
+  // arrows. The 3D render below the grid still animates behind, but a vector-level
+  // pass over the top gives the reader a readable structure rather than the density
+  // dither the compositor turns solid 3D faces into.
+  paintAsciiGraph(grid, world, WORLD_GRAPHS[state.mode]);
   const footTop = world.y + world.h;
   if (footTop + 3 <= bay.y + bay.h) {
-    // These counts are read from the same graph the view draws. They used to be
-    // typed in as "BLOCKS 11 / EDGES 14" over all three worlds, none of which has
-    // eleven blocks - the readout was the one measurement on screen and it was made
-    // up. Now it cannot disagree with the picture above it.
-    const graph = GRAPHS[WORLD_GRAPHS[state.mode]];
+    // Counts are read from the ASCII graph the terminal draws, not from the 3D
+    // graph data the readout used to cite. Those were five blocks and four edges
+    // on every variant, which disagreed with the branch's four blocks and the
+    // loop's five edges once the ASCII layout replaced the 3D view.
+    const counts = asciiGraphCounts(WORLD_GRAPHS[state.mode]);
     grid.text(left, footTop, "sub_140001000", 1, 0, width);
-    grid.text(left, footTop + 1, `BLOCKS ${graph.blocks.length} / EDGES ${graph.edges.length}`, 2, 0, width);
+    grid.text(left, footTop + 1, `BLOCKS ${counts.blocks} / EDGES ${counts.edges}`, 2, 0, width);
     // The bay's own interior size, which is the grid the view is actually drawn on.
     grid.text(left, footTop + 2, `VIEW ${state.zoom}% / GRID ${world.w}x${world.h}`, 2, 0, width);
   }

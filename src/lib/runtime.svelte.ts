@@ -1150,7 +1150,13 @@ export class TerminalRuntime {
       // not exist on the first frame; dropping the request then would leave
       // the dialog with no focused control and no marker.
     }
-    state.worldVisibility = state.dialog ? 0 : reveal;
+    // The 3D world used to be the hero of this bay, but its per-cell density ramp
+    // sampled solid faces as mottled noise and drowned out the ASCII control-flow
+    // graph above it. The graph is now the hero; the 3D layer is kept off in the
+    // finished frame (the boot intro still plays it in). The world scene still
+    // mounts so the shader pipeline is warm and so the compositor's sampler path
+    // stays on - a visibility of exactly zero short-circuits the pass.
+    state.worldVisibility = state.dialog ? 0 : reveal < 1 ? reveal : 0;
   }
 
   /** Builds the painter dependency bundle for the current state.
