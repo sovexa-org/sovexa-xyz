@@ -16,7 +16,7 @@ import {
   type Phosphor,
   type Story,
 } from "./content.svelte";
-import { ArdorMarkFrames } from "./ardor-mark.svelte";
+import { ArdorMarkFrames, MARK_COLS } from "./ardor-mark.svelte";
 import type { GlyphMatrix } from "./glyph-matrix.svelte";
 import type { Region } from "./regions.svelte";
 import { RickrollPlayer } from "./rickroll.svelte";
@@ -59,6 +59,9 @@ export class TerminalState {
   focus = $state<string | null>(null);
   hoverStart = 0;
   pageStart = 0;
+  /** When the terminal first booted. The header mark's rotation runs from here
+   * and never restarts, so switching worlds does not rewind the animation. */
+  started = 0;
   now = 0;
   ready = $state(false);
   commandFocused = $state(false);
@@ -368,18 +371,24 @@ function track(
  * @returns Region the interactive region covering the mark
  */
 function brandMark(deps: PaintDeps, x: number, y: number): Region {
-  const { grid, state, mark } = deps;
-  const step =
-    state.phase === "intro"
-      ? 0
-      : Math.floor(((state.now - state.pageStart) / 1000) * 24) % mark.length;
+  const { grid, state, mark, reduced } = deps;
+  // The reference samples the mark from a single clock that starts when the
+  // terminal boots, so a world switch never rewinds it. It also drives two
+  // independent cycles off that clock: the rotation completes in 8 seconds, and
+  // a brighter band sweeps the glyphs every 3.4 seconds.
+  const seconds = Math.max(0, (state.now - state.started) / 1000);
+  const step = reduced
+    ? 0
+    : Math.min(mark.length - 1, Math.floor(((seconds % 8) / 8) * mark.length));
+  const sweep = reduced ? -20 : ((seconds % 3.4) / 3.4) * 13 - 3;
   const glyphs = mark.frame(step);
   for (let index = 0; index < glyphs.length; index += 1) {
     const glyph = glyphs[index];
     if (glyph === " ") continue;
-    const column = index % 10;
-    const row = Math.floor(index / 10);
-    grid.put(x + column, y + row, glyph, 1);
+    const column = index % MARK_COLS;
+    const row = Math.floor(index / MARK_COLS);
+    const lit = Math.abs(column * 0.36 + row - sweep) < 0.9;
+    grid.put(x + column, y + row, glyph, lit ? 3 : 1);
   }
   return {
     id: "brand",

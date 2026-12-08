@@ -372,6 +372,21 @@ export class TerminalRuntime {
     this.audio.tick();
   };
 
+  /** Switches world and moves focus onto that world's own control.
+   *
+   * The reference runs its mode change and then its focus move, which is what
+   * puts the `>` keyboard marker on the world you just selected. Calling
+   * `setMode` alone leaves the marker wherever it was, so the bar that is now
+   * active is the one that looks inactive.
+   *
+   * @param mode ModeId world to select and focus
+   * @returns void
+   */
+  selectWorld = (mode: ModeId): void => {
+    this.setMode(mode);
+    this.focusRegion(mode);
+  };
+
   /** Applies a phosphor palette immediately.
    * @param id PaletteId palette to activate
    * @returns void
@@ -975,6 +990,10 @@ export class TerminalRuntime {
       this.paint();
     };
     this.lastTime = performance.now();
+    // The header mark's rotation runs from boot and is never rewound, so a
+    // world switch cannot restart it mid-cycle. The reference anchors this on
+    // its scene's own start time rather than on the page-change timestamp.
+    this.state.started = this.lastTime;
     this.frame = requestAnimationFrame(tick);
   }
 

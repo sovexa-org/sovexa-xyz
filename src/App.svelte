@@ -220,9 +220,13 @@
       }
     }
     const hotkeys: Record<string, () => void> = {
-      "1": () => instance.setMode("cloud"),
-      "2": () => instance.setMode("team"),
-      "3": () => instance.setMode("apps"),
+      // A world key both switches the world and moves focus to that world's own
+      // control, which is what paints its `>` marker. Switching the mode alone
+      // leaves the marker on whichever control was focused before, so the bar
+      // you just selected is the one that does not look selected.
+      "1": () => instance.selectWorld("cloud"),
+      "2": () => instance.selectWorld("team"),
+      "3": () => instance.selectWorld("apps"),
       "4": () => instance.open("free"),
       "5": () => instance.open("config"),
       "?": () => instance.open("help"),
