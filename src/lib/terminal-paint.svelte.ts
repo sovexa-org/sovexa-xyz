@@ -520,7 +520,6 @@ function paintStatus(deps: PaintDeps, out: Region[]): void {
   if (!mobile && readoutWidth >= 12) {
     grid.text(readoutX, markTop, "IDB OPEN", 2, 0, readoutWidth);
     grid.text(readoutX, markTop + 1, "PY_EXEC +3", 2, 0, readoutWidth);
-    grid.text(readoutX, markTop + 2, "IDA 9.5", 1, 0, readoutWidth);
   }
   out.push(
     linkControl(
@@ -550,7 +549,7 @@ function paintStatus(deps: PaintDeps, out: Region[]): void {
     // One line on the same row as the caret, right-aligned. The stacked version this
     // replaced right-aligned into the fourteen columns between the wordmark and the
     // link, which is not enough room, so its first row started inside the wordmark.
-    const telemetry = `TIER READONLY / CALLS ${String(calls).padStart(3, "0")} / UPTIME ${String(uptime).padStart(2, "0")}M`;
+    const telemetry = `TIER READONLY / CALLS ${String(calls).padStart(2, "0")} / UPTIME ${String(uptime).padStart(2, "0")}M`;
     const x = cols - linkWidth - 4 - telemetry.length;
     if (x > 3 + caret.length + 2) grid.text(x, caretRow, telemetry, 1, 0, telemetry.length);
   }
@@ -669,7 +668,7 @@ function paintGraph(deps: PaintDeps): void {
     // loop's five edges once the ASCII layout replaced the 3D view.
     const counts = asciiGraphCounts(WORLD_GRAPHS[state.mode]);
     grid.text(left, footTop, "sub_140001000", 1, 0, width);
-    grid.text(left, footTop + 1, `BLOCKS ${counts.blocks} / EDGES ${counts.edges}`, 2, 0, width);
+    grid.text(left, footTop + 1, `BLOCKS ${String(counts.blocks).padStart(2, "0")} / EDGES ${String(counts.edges).padStart(2, "0")}`, 2, 0, width);
     // The bay's own interior size, which is the grid the view is actually drawn on.
     grid.text(left, footTop + 2, `VIEW ${state.zoom}% / GRID ${world.w}x${world.h}`, 2, 0, width);
   }
