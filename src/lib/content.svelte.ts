@@ -387,10 +387,13 @@ export interface Member {
   note: string;
   /** A short paragraph for the card, so the person is more than a label. */
   bio: string;
-  /** ASCII portrait rendered from the person's own pfp. Each entry is one
-   * row of a 14-column, 10-row grid using the brightness ramp ` .:-=+*o%#@`;
-   * reading as a dithered thumbnail when painted in the terminal face. */
-  avatar?: string[];
+  /** ASCII portrait rendered from the person's own pfp. `glyphs` is an array
+   * of rows of characters (half-blocks ▀▄█ and shade blocks ░▒▓); `tones` is
+   * the same shape, each character a single digit naming the phosphor tone the
+   * matching glyph paints at. The painter walks both in step so one cell can
+   * carry dense half-block texture plus a bright-mid-dim tone, giving two axes
+   * of shading inside a 14x10 grid. */
+  avatar?: { glyphs: string[]; tones: string[] };
   /** Profile links, keyed by the label shown beside them. */
   links: Array<{ label: string; href: string }>;
 }
@@ -407,23 +410,37 @@ export const team: Member[] = [
     role: "FOUNDER",
     note: "Started Sovexa.",
     bio: "Started Sovexa and builds the reversing tools, starting with idamcp: IDA Pro behind one MCP code tool, driven through headless idalib. Also makes dither-ui, a React kit of ordered-dither components.",
-    // Rendered from github.com/drvova.png with half-block encoding (▀▄█), so
-    // each 14x10-cell portrait carries 14x20 effective pixels — twice the
-    // vertical resolution of a single-cell ASCII portrait. Threshold is set
-    // per-image at the 45th percentile so the wolf's cap and face read as
-    // the subject, with the sea background cropped out above.
-    avatar: [
-      "\u2588\u2588\u2588\u2588\u2588\u2588\u2588\u2588\u2588\u2588\u2588\u2588\u2588\u2588",
-      "\u2588\u2588\u2588\u2588\u2588\u2588\u2588\u2588\u2588\u2588\u2588\u2588\u2588\u2588",
-      "\u2588\u2588\u2588\u2588\u2588\u2588\u2588\u2588\u2588\u2588\u2588\u2588\u2588\u2588",
-      "\u2588\u2588\u2588  \u2580\u2580\u2588\u2588\u2588\u2588\u2588\u2588\u2588",
-      "\u2588\u2588\u2588       \u2580\u2580\u2580\u2588",
-      "\u2588\u2588\u2588          \u2588",
-      " \u2580          \u2588\u2588",
-      "\u2584\u2584\u2584       \u2584\u2588\u2588\u2588",
-      "\u2588\u2588        \u2584\u2588\u2588\u2588",
-      " \u2580          \u2580 ",
-    ],
+    // Rendered from github.com/drvova.png with half-block + shade encoding so
+    // one 14x10 cell carries both 2x vertical subpixels (▀ ▄ █) and 3-level
+    // shade density (░ ▒ ▓), plus a per-cell phosphor tone (7 dim / 2 mid /
+    // 1 bright). Two axes of shading on the same grid: block pattern picks
+    // the sub-pixel position, tone picks the brightness.
+    avatar: {
+      glyphs: [
+        "\u2593\u2593\u2593\u2593\u2593\u2593\u2593\u2593\u2593\u2593\u2592\u2592\u2592\u2592",
+        "\u2593\u2593\u2593\u2593\u2593\u2592\u2592\u2592\u2592\u2592\u2592\u2592\u2592\u2592",
+        "\u2593\u2593\u2593\u2593\u2592\u2593\u2593\u2593\u2593\u2592\u2592\u2592\u2592\u2592",
+        "\u2593\u2593\u2593\u2591 \u2580\u2591\u2592\u2593\u2593\u2592\u2592\u2592\u2592",
+        "\u2593\u2593\u2593\u2591  \u2580  \u2580\u2580\u2580\u2580\u2593",
+        "\u2593\u2593\u2592 \u2580\u2584\u2584    \u2584\u2584\u2593",
+        "\u2580\u2592\u2591\u2591\u2591\u2591\u2591\u2580\u2580  \u2584\u2592\u2593",
+        "\u2584\u2584\u2591  \u2591\u2584\u2584\u2591\u2591\u2591\u2593\u2593\u2593",
+        "\u2593\u2593\u2580\u2584\u2584\u2591\u2580\u2584\u2591\u2584\u2592\u2593\u2593\u2593",
+        "\u2591\u2580\u2591\u2591\u2591\u2591\u2591\u2591\u2591\u2580\u2580\u2591\u2591\u2591",
+      ],
+      tones: [
+        "11111111111222",
+        "11111111222222",
+        "11111111112222",
+        "11120121111212",
+        "11170070021221",
+        "11107770000271",
+        "71277777700721",
+        "21100777721111",
+        "11777777772111",
+        "22277777777722",
+      ],
+    },
     links: [
       { label: "X", href: "https://x.com/DrVova101" },
       { label: "GITHUB", href: "https://github.com/sovexa-org" },
@@ -435,20 +452,35 @@ export const team: Member[] = [
     role: "CO-FOUNDER",
     note: "Co-founded Sovexa.",
     bio: "Co-founded Sovexa. Works across the lab's product surface and the engineering behind it.",
-    // Rendered from github.com/vibheksoni.png with the same half-block encoding
-    // as DRVOVA — 14x10 cells carrying 14x20 effective pixels.
-    avatar: [
-      "              ",
-      "    \u2588\u2588\u2584\u2584      ",
-      "  \u2584\u2588\u2588\u2588\u2588\u2588\u2588\u2584\u2584   ",
-      "  \u2588\u2588\u2588\u2588\u2588\u2588\u2580\u2580\u2588\u2584  ",
-      "  \u2588\u2588\u2588\u2588\u2588\u2588\u2588\u2588\u2588\u2588  ",
-      "  \u2588\u2588\u2588\u2588\u2588\u2588\u2588\u2588\u2588\u2588  ",
-      "  \u2588\u2588\u2588\u2588\u2588\u2580\u2588\u2588\u2588\u2580  ",
-      "  \u2580\u2588\u2588\u2588\u2588\u2584\u2584\u2588\u2588   ",
-      "   \u2580\u2588\u2588\u2588\u2588\u2580 \u2584   ",
-      "         \u2584\u2588   ",
-    ],
+    // Rendered from github.com/vibheksoni.png with the same half-block + shade
+    // + per-cell-tone encoding as DRVOVA so the two portraits share one grid
+    // and read with the same tonal vocabulary.
+    avatar: {
+      glyphs: [
+        "              ",
+        "    \u2584\u2591\u2584       ",
+        "   \u2592\u2593\u2593\u2593\u2592\u2591\u2584    ",
+        "  \u2592\u2592\u2580\u2591\u2593\u2580\u2580\u2580\u2591   ",
+        "  \u2591\u2592\u2580\u2591\u2593 \u2580\u2580\u2592   ",
+        "  \u2591\u2593\u2592\u2593\u2593\u2591\u2591\u2591\u2592\u2580  ",
+        "  \u2591\u2593\u2593\u2592\u2580\u2580\u2591\u2592\u2591   ",
+        "   \u2592\u2591\u2591\u2591  \u2580\u2580   ",
+        "   \u2580\u2580\u2592\u2584\u2584      ",
+        "          \u2580   ",
+      ],
+      tones: [
+        "00000000000000",
+        "00001120000000",
+        "00011111270000",
+        "00211112772000",
+        "00217710772000",
+        "00211117222700",
+        "00711127722000",
+        "00012220077000",
+        "00072277000000",
+        "00000000007000",
+      ],
+    },
     links: [
       { label: "SITE", href: "https://vibheksoni.com/" },
       { label: "GITHUB", href: "https://github.com/vibheksoni" },

@@ -1220,27 +1220,6 @@ function paintColors(deps: PaintDeps, out: Region[], x: number, y: number, w: nu
   }
 }
 
-/** Phosphor tone for one glyph in a half-block ASCII portrait. The avatar
- * grid uses only four characters: space (both sub-pixels off), ▀ upper half,
- * ▄ lower half, █ both halves. Painting them at tone 1 (#dedede) rather than
- * pure white 3 keeps the figure bright but not blown out by the CRT bloom;
- * space paints tone 0 so the backdrop stays dark.
- * @param glyph string one character sampled from the avatar row
- * @returns number phosphor tone index
- */
-function avatarTone(glyph: string): number {
-  switch (glyph) {
-    case " ":
-      return 0;
-    case "\u2580":
-    case "\u2584":
-    case "\u2588":
-      return 1;
-    default:
-      return 2;
-  }
-}
-
 /** Paints the team view: who runs the lab, and where to find them.
  *
  * Modelled on how a real team page reads - heading, standfirst, then a card per
@@ -1283,22 +1262,25 @@ function paintTeam(deps: PaintDeps, out: Region[], x: number, y: number, w: numb
     // body copy into a right-hand column so the portrait and prose read as one
     // card instead of two stacked blocks.
     const avatar = member.avatar;
-    const avatarW = avatar ? (avatar[0]?.length ?? 0) : 0;
-    const avatarH = avatar?.length ?? 0;
+    const avatarW = avatar ? (avatar.glyphs[0]?.length ?? 0) : 0;
+    const avatarH = avatar?.glyphs.length ?? 0;
     const bodyGutter = avatar ? 2 : 0;
     const bodyLeft = left + avatarW + bodyGutter;
     const bodyWidth = width - avatarW - bodyGutter;
     const cardTop = row;
     if (avatar) {
-      // Paint each character with a phosphor tone picked from the glyph's own
-      // density. The chars sit on a 15-step brightness ramp (` .:-+=*░▒o▓#%█@`);
-      // mapping the darkest cluster to tone 7 (dim ink), mid chars to tones 2
-      // and 4, and the brightest cluster to tones 1 and 3 (near-white) gives
-      // the portrait real tonal depth instead of one flat grey.
-      avatar.forEach((line, lineIndex) => {
+      // Paint each cell with its own glyph and phosphor tone. The paired
+      // arrays carry two axes of shading: the glyph (half-block ▀▄█ or shade
+      // block ░▒▓) places light inside the cell, and the tone (7 dim, 2 mid,
+      // 1 bright, 0 off) picks the brightness. Reading the tone off the paired
+      // tones row rather than inferring from the glyph alone lets one block
+      // character render at several brightness levels across the portrait.
+      avatar.glyphs.forEach((line, lineIndex) => {
+        const toneLine = avatar.tones[lineIndex] ?? "";
         for (let column = 0; column < line.length; column += 1) {
           const glyph = line[column];
-          grid.text(left + column, cardTop + lineIndex, glyph, avatarTone(glyph), 0, 1);
+          const tone = Number.parseInt(toneLine[column] ?? "2", 10);
+          grid.text(left + column, cardTop + lineIndex, glyph, tone, 0, 1);
         }
       });
     }
