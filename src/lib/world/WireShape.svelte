@@ -8,6 +8,7 @@
     type LineSegments,
     type Mesh,
   } from "three";
+  import { toneMaterial } from "./tone-shader.svelte";
 
   interface Props {
     kind: "box" | "sphere";
@@ -20,7 +21,7 @@
 
   let { kind, size, position, rotation, tone = 0.2, edge = 0.6 }: Props = $props();
 
-  /** Maps a 0-1 tone to a greyscale colour the ASCII shader reads as luminance.
+  /** Maps a 0-1 tone to a greyscale colour for the wire overlay.
    * @param value number 0-1 tone
    * @returns number packed RGB colour
    */
@@ -35,6 +36,10 @@
       : new SphereGeometry(size[0], size[1], size[2]),
   );
   let edges = $derived(edge ? new EdgesGeometry(geometry, 28) : null);
+
+  // The solid surface is lit by the shared tone shader rather than filled flat,
+  // so each face carries a gradient the ASCII sampler reads as varied density.
+  let material = $derived(toneMaterial(tone));
 
   let mesh = $state<Mesh | undefined>(undefined);
   let lines = $state<LineSegments | undefined>(undefined);
@@ -60,9 +65,7 @@
   });
 </script>
 
-<T.Mesh bind:ref={mesh} frustumCulled={false}>
-  <T.MeshBasicMaterial color={grey(tone)} />
-</T.Mesh>
+<T.Mesh bind:ref={mesh} {geometry} {material} frustumCulled={false} />
 
 {#if edges}
   <T.LineSegments bind:ref={lines} frustumCulled={false}>

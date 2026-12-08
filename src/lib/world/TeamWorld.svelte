@@ -3,21 +3,13 @@
   import { CatmullRomCurve3, SphereGeometry, TubeGeometry, Vector3 } from "three";
   import WireLink from "./WireLink.svelte";
   import WireShape from "./WireShape.svelte";
+  import { toneMaterial } from "./tone-shader.svelte";
 
   interface Props {
     reduced: boolean;
   }
 
   let { reduced }: Props = $props();
-
-  /** Maps a 0-1 tone to a greyscale colour the ASCII shader reads as luminance.
-   * @param value number 0-1 tone
-   * @returns number packed RGB colour
-   */
-  function grey(value: number): number {
-    const channel = Math.round(Math.max(0, Math.min(1, value)) * 255);
-    return (channel << 16) | (channel << 8) | channel;
-  }
 
   const people: Array<[number, number, number, number]> = [
     [-3.35, 0.45, 1.55, 0],
@@ -76,22 +68,14 @@
 <T.Group name="Private team workspace">
   {#each people as [x, y, z], index}
     <T.Group position={[x, bob[index] ?? y, z]}>
-      <T.Mesh geometry={headGeometry}>
-        <T.MeshBasicMaterial color={grey(0.63)} />
-      </T.Mesh>
-      <T.Mesh geometry={torsoGeometry} position={[0, -0.58, 0]} scale={[0.6, 0.38, 0.28]}>
-        <T.MeshBasicMaterial color={grey(0.31)} />
-      </T.Mesh>
-      <T.Mesh geometry={ringGeometry}>
-        <T.MeshBasicMaterial color={grey(0.2)} />
-      </T.Mesh>
+      <T.Mesh geometry={headGeometry} material={toneMaterial(0.63)} />
+      <T.Mesh geometry={torsoGeometry} position={[0, -0.58, 0]} scale={[0.6, 0.38, 0.28]} material={toneMaterial(0.31)} />
+      <T.Mesh geometry={ringGeometry} material={toneMaterial(0.2)} />
     </T.Group>
   {/each}
 
   {#each cursors as cursor}
-    <T.Mesh geometry={cursorGeometry} position={cursor} scale={[0.3, 1.1, 0.3]}>
-      <T.MeshBasicMaterial color={grey(0.9)} />
-    </T.Mesh>
+    <T.Mesh geometry={cursorGeometry} position={cursor} scale={[0.3, 1.1, 0.3]} material={toneMaterial(0.9)} />
   {/each}
 
   <T.Group position={[2, 3.36, -0.34]}>

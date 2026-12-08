@@ -16,6 +16,7 @@
   import TeamWorld from "./world/TeamWorld.svelte";
   import AppsWorld from "./world/AppsWorld.svelte";
   import WorldCamera from "./world/WorldCamera.svelte";
+  import { scanUniform } from "./world/tone-shader.svelte";
   import type { GlyphMatrix } from "./glyph-matrix.svelte";
   import { CELL_HEIGHT, CELL_WIDTH } from "./glyphs.svelte";
   import type { ModeId, Phosphor } from "./content.svelte";
@@ -126,6 +127,11 @@
       terminal.setSize(cols * CELL_WIDTH, rows * CELL_HEIGHT);
       worldCamera.aspect = (rect.w * CELL_WIDTH) / (rect.h * CELL_HEIGHT);
       worldCamera.updateProjectionMatrix();
+    },
+    setScan: (y: number) => {
+      // Every world solid shares this uniform, so one write moves the lit band
+      // across all of them at once.
+      scanUniform.value = y;
     },
   };
 

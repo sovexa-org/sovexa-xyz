@@ -872,9 +872,16 @@ export class TerminalRuntime {
       if (progress < 0 || progress >= 1) {
         state.scanning = false;
         state.scanCount += 1;
+        // Park the band off-screen so the lit band stops sweeping world space.
+        this.view?.setScan(-1);
         this.setStatus("Field sweep complete. One agent. Every app. Any task.");
         this.audio.tick("scan");
-      } else state.scanProgress = progress;
+      } else {
+        state.scanProgress = progress;
+        // Drives the lit band every world solid shares, matching the
+        // reference's sweep from just below the scene to just above it.
+        this.view?.setScan(-1.8 + progress * 7);
+      }
     }
     if (state.dialog === "rickroll") this.rick.tick(now);
     if (state.pendingFocus && this.regions.length) {

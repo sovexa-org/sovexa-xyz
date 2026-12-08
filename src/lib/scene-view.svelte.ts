@@ -13,4 +13,9 @@ export interface SceneView {
   resetView(): void;
   /** Rebuilds render targets and camera aspect for a new grid size. */
   reflow(cols: number, rows: number, rect: { x: number; y: number; w: number; h: number }): void;
+  /** Positions the lit band that sweeps the world solids during a scan.
+   * Negative values park the band off the scene, which is the resting state.
+   * @param y number world-space height of the band
+   */
+  setScan(y: number): void;
 }

@@ -3,21 +3,13 @@
   import { CatmullRomCurve3, SphereGeometry, TubeGeometry, Vector3 } from "three";
   import WireLink from "./WireLink.svelte";
   import WireShape from "./WireShape.svelte";
+  import { toneMaterial } from "./tone-shader.svelte";
 
   interface Props {
     reduced: boolean;
   }
 
   let { reduced }: Props = $props();
-
-  /** Maps a 0-1 tone to a greyscale colour the ASCII shader reads as luminance.
-   * @param value number 0-1 tone
-   * @returns number packed RGB colour
-   */
-  function grey(value: number): number {
-    const channel = Math.round(Math.max(0, Math.min(1, value)) * 255);
-    return (channel << 16) | (channel << 8) | channel;
-  }
 
   const bars = [0, 1, 2, 3].map((index) => ({
     x: -1.7 + index * 0.49,
@@ -110,9 +102,7 @@
 
   {#each cells as cell, cellIndex}
     <T.Group position={[cell.x, -1.12, cell.z]} scale={[1, cellScale[cellIndex] ?? 1, 1]}>
-      <T.Mesh geometry={cellGeometry}>
-        <T.MeshBasicMaterial color={grey(0.27)} />
-      </T.Mesh>
+      <T.Mesh geometry={cellGeometry} material={toneMaterial(0.27)} />
     </T.Group>
   {/each}
 
@@ -120,7 +110,5 @@
     <WireLink points={link.points} phase={link.phase} {reduced} />
   {/each}
 
-  <T.Mesh geometry={ringGeometry}>
-    <T.MeshBasicMaterial color={grey(0.2)} />
-  </T.Mesh>
+  <T.Mesh geometry={ringGeometry} material={toneMaterial(0.2)} />
 </T.Group>
