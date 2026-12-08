@@ -1151,12 +1151,17 @@ function paintSignal(deps: PaintDeps, out: Region[], x: number, y: number, w: nu
 function dialogRect(
   state: TerminalState,
   grid: GlyphMatrix,
+  signal: SignalPlayer,
 ): { x: number; y: number; w: number; h: number } {
   const mobile = state.mobile;
   const isColors = state.dialog === "colors";
   const isSignal = state.dialog === "signal";
-  const width = mobile ? 36 : isColors ? 40 : isSignal ? 50 : 58;
-  const height = isSignal ? 29 : isColors ? 17 + phosphors.length * 2 : mobile ? 39 : 30;
+  // The signal view sizes itself from the dump it renders, so PER_ROW or HEIGHT
+  // cannot drift away from the dialog that frames them.
+  const signalWidth = signal.width + 6;
+  const signalHeight = signal.height + 15;
+  const width = mobile ? 36 : isColors ? 40 : isSignal ? signalWidth : 58;
+  const height = isSignal ? signalHeight : isColors ? 17 + phosphors.length * 2 : mobile ? 39 : 30;
   const x = Math.floor((grid.cols - width) / 2);
   const y = isSignal
     ? Math.max(6, Math.floor((grid.rows - height) / 2))
@@ -1180,7 +1185,7 @@ function paintDialog(deps: PaintDeps, out: Region[]): void {
   // One source for the dialog's geometry: the dim pass reads the same rectangle, so
   // the two cannot drift apart.
   const { x, y, width, height } = (() => {
-    const rect = dialogRect(state, grid);
+    const rect = dialogRect(state, grid, deps.signal);
     return { x: rect.x, y: rect.y, width: rect.w, height: rect.h };
   })();
   // The reference draws the dialog over the live screen instead of blanking
@@ -1241,7 +1246,7 @@ export function paintTerminal(deps: PaintDeps): Region[] {
   // A dialog is modal: the screen behind it drops one tone step so the two are
   // not competing at equal brightness, then the dialog paints over it undimmed.
   if (deps.state.dialog) {
-    const box = dialogRect(deps.state, grid);
+    const box = dialogRect(deps.state, grid, deps.signal);
     grid.clearOutside(box);
   }
   paintDialog(deps, out);
