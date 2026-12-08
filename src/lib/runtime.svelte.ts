@@ -75,7 +75,7 @@ export class TerminalRuntime {
   readonly mark = new EmblemMarkFrames();
   readonly signal: SignalPlayer;
   readonly audio = new AmbientAudio();
-  /** The abstract signal-genesis introduction, drawn before the terminal. */
+  /** The opening sequence: a byte field resolving into the lockup, drawn before the terminal. */
   readonly intro = new IntroSequence();
   regions = $state<Region[]>([]);
   grid = $state<GlyphMatrix>(new GlyphMatrix(1, 1));
@@ -615,7 +615,7 @@ export class TerminalRuntime {
     this.setStatus(
       this.reduced
         ? "Introduction is skipped because reduced motion is enabled."
-        : "Signal genesis. Enter or Escape skips the introduction.",
+        : "Resolving the mark. Enter or Escape skips the introduction.",
     );
   };
 
@@ -1234,7 +1234,7 @@ export class TerminalRuntime {
   private describeScreen(): string {
     const state = this.state;
     if (!state.ready) {
-      return "Abstract ASCII signal-genesis introduction. Press Enter or Escape to skip.";
+      return "Opening sequence: a field of hex bytes resolving into the Sovexa lockup. Press Enter or Escape to skip.";
     }
     const dialog = state.dialog;
     if (dialog === "message" || dialog === "usp" || dialog === "free") {
