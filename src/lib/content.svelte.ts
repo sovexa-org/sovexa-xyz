@@ -9,6 +9,7 @@ export interface Story {
 export type ModeId = "cloud" | "team" | "apps";
 export type CategoryId = "people" | "devs" | "teams";
 export type PaletteId =
+  | "silver"
   | "purple"
   | "pink"
   | "orange"
@@ -146,6 +147,15 @@ export const modes: Record<ModeId, TerminalMode> = {
 };
 
 export const phosphors: Phosphor[] = [
+  {
+    // The lab's own ink: the wordmark is #E7E7EB on near-black, so the terminal
+    // opens in the colour the identity is drawn in.
+    id: "silver",
+    label: "SILVER",
+    rgb: [0.905, 0.905, 0.921],
+    bleed: [0.32, 0.42, 0.95],
+    haze: [0.1, 0.15, 0.6],
+  },
   {
     id: "purple",
     label: "PURPLE",

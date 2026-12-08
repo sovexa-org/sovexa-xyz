@@ -18,6 +18,8 @@ import {
 } from "./content.svelte";
 import { EmblemMarkFrames, MARK_COLS, MARK_ROWS } from "./emblem-mark.svelte";
 import { WORDMARK_ROWS_ART } from "./wordmark";
+import { latticeCell, paintLattice } from "./lattice.svelte";
+import { stationsFor, worldFor } from "./stations";
 import type { GlyphMatrix } from "./glyph-matrix.svelte";
 import type { Region } from "./regions.svelte";
 import { RickrollPlayer } from "./rickroll.svelte";
@@ -415,179 +417,246 @@ function dotted(label: string, width: number): string {
   return `${label}${".".repeat(Math.max(0, width - label.length))}`.slice(0, width);
 }
 
-/** Paints the header band: brand mark, comms line, promo block and mode name.
+/** Real x64 prologue bytes for the session readout.
+ *
+ * The panel shows bytes at an address advancing on a slow clock, because that is
+ * what a live disassembly view does. These are the first bytes of a real x64
+ * function prologue rather than random values, so the readout is honest about the
+ * kind of thing it is displaying.
+ */
+const HEX_POOL = [
+  0x48, 0x8b, 0x05, 0x3c, 0x2a, 0x00, 0x00, 0x48, 0x85, 0xc0,
+  0x74, 0x12, 0x55, 0x41, 0x54, 0x53, 0x56, 0x57, 0xe8, 0x2a,
+  0xff, 0xff, 0xff, 0x33, 0xc0, 0xc3, 0x48, 0x89, 0x5c, 0x24,
+];
+
+/** One row of the session's byte readout.
+ * @param row number zero-based row within the readout
+ * @param now number animation timestamp in milliseconds
+ * @returns string an address followed by four byte pairs
+ */
+function sessionBytes(row: number, now: number): string {
+  const address = 0x140001000 + row * 0x10;
+  const shift = Math.floor(now / 900) % HEX_POOL.length;
+  const bytes: string[] = [];
+  for (let index = 0; index < 4; index += 1) {
+    const value = HEX_POOL[(shift + row * 4 + index) % HEX_POOL.length];
+    bytes.push(value.toString(16).toUpperCase().padStart(2, "0"));
+  }
+  return `${address.toString(16).toUpperCase().slice(-8)}  ${bytes.join(" ")}`;
+}
+
+/** Paints the status station: the identity lockup, the session readout and the
+ * site link, across the top of the grid.
+ *
+ * This is a status bar, not a hero. It carries the mark, what database is open and
+ * at which tier, and where the project lives - the four facts an operator wants
+ * before touching anything. The marketing copy the previous band carried is gone
+ * because it was describing a product to a visitor rather than reporting a session
+ * to an operator, and that was most of what made the screen read as a landing page.
+ *
  * @param deps PaintDeps paint context
  * @param out Region[] region accumulator
  * @returns void
  */
-function paintHeader(deps: PaintDeps, out: Region[]): void {
+function paintStatus(deps: PaintDeps, out: Region[]): void {
   const { state, grid, reduced } = deps;
   const mobile = state.mobile;
   const cols = grid.cols;
-  const mode = modes[state.mode];
-  grid.text(
-    3,
-    2,
-    (reduced || Math.floor(state.now / 1000) % 2 ? "\u2197" : "\u2192") + "SOVEXA / IN COMMUNICATION",
-    1,
-  );
-  if (!mobile) out.push(linkControl(deps, "source", cols - 18, 2, 14, "SOVEXA.COM \u2197", "home", true));
-  // The header is a lockup, not two things sharing a row: the emblem sits on the
-  // left, centred against the wordmark, with a vertical rule between them so the
-  // two read as one mark rather than as adjacent fragments.
-  const markTop = 5;
+
+  // The mark sits on the bar's own baseline, joined to the wordmark by a rule so
+  // the two read as one lockup rather than as neighbours.
+  const markTop = 2;
   out.push(brandMark(deps, 3, markTop));
   const ruleX = 3 + MARK_COLS + 1;
-  for (let row = markTop; row < markTop + 3; row += 1) grid.put(ruleX, row, "│", 7, 4);
-  const left = ruleX + 2;
-  const width = cols - left - 4;
-  grid.fill(left, 4, width, 5, " ", 5, 4);
-  // The header band is five rows. The artwork needs four of them to keep the
-  // counters in O and A open, so it takes rows 4 to 7 and the band carries one
-  // line beneath it. The lines that used to fill that space restated facts the
-  // catalog strip and the segment line already carry, so the brand line is the
-  // one that stays.
-  const wordmarkFits =
-    !mobile && WORDMARK_ROWS_ART.length <= 4 && width > WORDMARK_ROWS_ART[0].length;
-  if (wordmarkFits) {
-    WORDMARK_ROWS_ART.forEach((line, row) => {
-      grid.text(left + 1, 4 + row, line, 3, 4, line.length);
-    });
-    grid.text(left + 1, 8, "TOOLS FOR PEOPLE WHO READ BINARIES.", 5, 4, width - 2);
-  } else {
-    const promo = mobile
-      ? ["TOOLS FOR REVERSERS", "IDA PRO OVER MCP", "ONE CODE TOOL", "HEADLESS IDALIB"]
-      : [
-          "TOOLS FOR PEOPLE WHO READ BINARIES.",
-          "IDAMCP: IDA PRO OVER MCP, DRIVEN BY HEADLESS IDALIB.",
-          "ONE PY_EXEC CALL REACHES THE WHOLE IDA API.",
-          "ARROWS TO EXPLORE. ENTER TO OPEN.",
-        ];
-    promo.forEach((line, index) =>
-      grid.text(left + 1, 4 + index, line, index === 0 ? 3 : 5, 4, width - 2),
-    );
-  }
-  if (!mobile)
-    grid.text(
-      cols - 5 - mode.name.length,
-      4,
-      shimmer(mode.name, state.pageStart, state.now, reduced),
-      3,
-      4,
-      mode.name.length,
-    );
+  for (let row = markTop; row < markTop + 3; row += 1) grid.put(ruleX, row, "\u2502", 7, 0);
 
-  // A tool index in the band the header leaves empty. This is the one strip a
-  // generic product page cannot have: it names the operations the agent actually
-  // exposes, from the catalog itself, rather than describing a benefit.
-  const census = [
-    "DECOMPILE",
-    "DISASM",
-    "XREFS",
-    "CALLGRAPH",
-    "FIND_PATHS",
-    "SIGS",
-    "STRINGS",
-    "TYPES",
-    "PATCH",
-    "DATAFLOW",
-  ];
-  // The pointer walks the index on a slow clock, the way a cursor moves across a
-  // listing, and the strip is written as one run so it reads as a catalog line
-  // rather than ten separate buttons.
-  const censusRow = mobile ? 9 : 9;
-  const head =
-    mobile
-      ? "TOOLS "
-      : "CATALOG / ";
-  const room = cols - 7 - head.length;
-  // The separator is emitted by whatever follows it, so the strip can never end
-  // on a dangling slash when the last name does not fit.
-  const fitted: string[] = [];
-  let measured = 0;
-  for (const name of census) {
-    const cost = name.length + (fitted.length ? 3 : 0);
-    if (measured + cost > room) break;
-    fitted.push(name);
-    measured += cost;
+  const lockupX = ruleX + 2;
+  if (!mobile) {
+    WORDMARK_ROWS_ART.forEach((line, row) => grid.text(lockupX, markTop + row, line, 2, 0, line.length));
+  } else {
+    grid.text(lockupX, markTop, "SOVEXA", 2, 0, 8);
+    grid.text(lockupX, markTop + 1, "LAB TERMINAL", 7, 0, 14);
   }
-  grid.text(3, censusRow, head, 2, 0, head.length);
-  const rest = census.filter((name) => !fitted.includes(name)).length;
-  const pointer = reduced ? -1 : Math.floor(state.now / 700) % fitted.length;
-  let written = 0;
-  fitted.forEach((name, index) => {
-    if (index > 0) {
-      grid.text(3 + head.length + written, censusRow, " / ", 7, 0, 3);
-      written += 3;
-    }
-    grid.text(3 + head.length + written, censusRow, name, index === pointer ? 3 : 1, 0, name.length);
-    written += name.length;
-  });
-  if (rest > 0 && written + 6 <= room)
-    grid.text(3 + head.length + written, censusRow, ` +${rest}`, 2, 0, 6);
-  if (!mobile)
-    grid.text(
-      3,
-      10,
-      "TOOLS HIDDEN FROM TOOLS/LIST. ASK CAPABILITIES() INSIDE PY_EXEC FOR THE REST.",
-      7,
-      0,
-      cols - 7,
-    );
-  grid.text(3, 11, dotted(`USP: ${mode.name}`, cols - 7), 1);
-  if (mobile) grid.text(3, 12, shimmer(mode.shortField, state.pageStart, state.now, reduced), 2, 0, 34);
-  else {
-    grid.text(3, 12, shimmer(mode.field, state.pageStart, state.now, reduced), 2, 0, 54);
-    grid.text(60, 12, "AGENT / METHOD / OUTPUT", 2);
+
+  // The session readout: what is open, at which tier, and what the surface is.
+  const readoutX = lockupX + WORDMARK_ROWS_ART[0].length + 3;
+  if (!mobile && readoutX < cols - 26) {
+    grid.text(readoutX, markTop, "IDB OPEN / TIER READONLY", 2, 0, 26);
+    grid.text(readoutX, markTop + 1, "PY_EXEC + 3 SESSION HELPERS", 7, 0, 26);
+    grid.text(readoutX, markTop + 2, "IDA 9.5 / IDALIB / PY 3.11-3.14", 7, 0, 30);
   }
+
+  // The link lives on the bar's last row so it never competes with the lockup.
+  const linkWidth = 12;
+  out.push(
+    linkControl(deps, "source", cols - linkWidth - 2, markTop + 2, linkWidth, "SOVEXA.COM \u2197", "home"),
+  );
+
+  // A live caret on the bar's first row is what makes the station read as running
+  // rather than as a banner.
+  grid.text(3, 1, (reduced || Math.floor(state.now / 800) % 2 ? ">" : "#") + " SESSION ACTIVE", 7, 0, 18);
 }
 
-/** Paints the mode switcher, USP links, shortcut hints and the secret signal.
+/** Paints the identity station: the segment list and the current segment's shape.
+ *
+ * The right-hand numbered menu this replaces sat beside a hero and listed benefits.
+ * This bay is the left-hand column of a workstation: it says which layer of the
+ * tool is on screen, lets you switch, and shows the shape of what that layer does.
+ *
  * @param deps PaintDeps paint context
  * @param out Region[] region accumulator
  * @returns void
  */
-function paintModePanel(deps: PaintDeps, out: Region[]): void {
+function paintIdentity(deps: PaintDeps, out: Region[]): void {
   const { state, grid, reduced } = deps;
+  const bay = stationsFor(state.mobile).identity;
   const mode = modes[state.mode];
-  if (state.mobile) {
-    grid.text(3, 13, `[ ${mode.number} / ${mode.mobileProjection} ]`, 2, 0, 34);
-    mode.mobile.forEach((line, index) =>
-      grid.text(3, 31 + index, shimmer(line, state.pageStart, state.now, reduced), index === 0 ? 1 : 2, 0, 34),
-    );
-    out.push(bar(deps, "cloud", 3, 34, 16, "1 ALWAYS ON", state.mode === "cloud", () => deps.setMode("cloud")));
-    out.push(bar(deps, "team", 22, 34, 15, "2 TOGETHER", state.mode === "team", () => deps.setMode("team")));
-    out.push(bar(deps, "apps", 3, 36, 16, "3 REAL APPS", state.mode === "apps", () => deps.setMode("apps")));
-    out.push(bar(deps, "free", 22, 36, 15, "4 ACCESS", false, () => deps.open("free", freePlan)));
-    out.push(bar(deps, "config", 3, 38, 16, "5 DISPLAY", false, () => deps.open("config")));
-    out.push(plain(deps, "story", 22, 38, 15, "STORY [U] \u21B5", deps.openStory));
-    out.push(
-      plain(deps, "color", 3, 39, 18, `COLOR: ${activeColor(deps).toUpperCase()} [C]`, deps.openColors),
-    );
-    out.push(plain(deps, "secret-signal", 22, 39, 15, "SECRET [K] \u21B5", () => deps.open("rickroll")));
-    return;
+  const left = bay.x + 2;
+  const width = Math.max(8, bay.w - 4);
+  const top = bay.y + 1;
+
+  grid.text(left, top, "SEGMENT", 7, 0, width);
+  let row = top + 1;
+  (["cloud", "team", "apps"] as ModeId[]).forEach((id) => {
+    out.push(bar(deps, id, left, row, width, modes[id].menu, state.mode === id, () => deps.setMode(id)));
+    row += 1;
+  });
+  row += 1;
+  out.push(bar(deps, "free", left, row, width, "4 ACCESS", false, () => deps.open("free", freePlan)));
+  out.push(bar(deps, "config", left, row + 1, width, "5 DISPLAY", false, () => deps.open("config")));
+
+  row += 3;
+  grid.text(left, row, dotted("SHAPE", width), 7, 0, width);
+  row += 1;
+  grid.text(left, row, mode.projection === undefined ? "" : `[ ${mode.number} / ${mode.projection} ]`, 2, 0, width);
+  row += 2;
+
+  // The segment's own claim, wrapped to the bay rather than to the page: a bay is
+  // the unit of measure now, so long lines break to fit it.
+  wrapText(mode.field, width).forEach((line, index) => {
+    grid.text(left, row + index, shimmer(line, state.pageStart, state.now, reduced), index === 0 ? 1 : 2, 0, width);
+  });
+  row += wrapText(mode.field, width).length + 1;
+  out.push(plain(deps, "story", left, row, width, "SEGMENT NOTE [U] \u21B5", deps.openStory));
+}
+
+/** Paints the session station: the operation catalog, a live byte readout and the
+ * display controls.
+ *
+ * This bay is the right-hand column of a workstation, so it carries telemetry: the
+ * operations the agent can reach, real prologue bytes advancing at an address, and
+ * the switches that change how the terminal itself behaves.
+ *
+ * @param deps PaintDeps paint context
+ * @param out Region[] region accumulator
+ * @returns void
+ */
+function paintSession(deps: PaintDeps, out: Region[]): void {
+  const { state, grid, reduced } = deps;
+  const bay = stationsFor(state.mobile).session;
+  const left = bay.x + 2;
+  const width = Math.max(8, bay.w - 4);
+  let row = bay.y + 1;
+
+  grid.text(left, row, "CATALOG", 7, 0, width);
+  row += 1;
+  // The catalog is listed as a block rather than a running line: a bay is narrow,
+  // and a wrapped strip reads as a paragraph while a column reads as a list.
+  const fitted = ["DECOMPILE", "DISASM", "XREFS", "CALLGRAPH", "SIGS", "STRINGS", "TYPES", "DATAFLOW"];
+  const pointer = reduced ? -1 : Math.floor(state.now / 700) % fitted.length;
+  fitted.forEach((name, index) => {
+    grid.text(left, row + index, `\u00b7 ${name}`, index === pointer ? 3 : 1, 0, width);
+  });
+  row += fitted.length + 1;
+
+  grid.text(left, row, dotted("PY_EXEC", width), 7, 0, width);
+  row += 1;
+  for (let index = 0; index < 3; index += 1) {
+    grid.text(left, row + index, sessionBytes(index, state.now), 7, 0, width);
   }
-  grid.text(3, 13, `[ ${mode.number} / ${mode.projection} ]`, 2);
-  grid.text(60, 14, "WHY SOVEXA / 3 USPs", 1);
-  grid.rule(60, 15, 20, 2, ".");
-  (["cloud", "team", "apps"] as ModeId[]).forEach((id, index) =>
-    out.push(
-      bar(deps, id, 60, 17 + index * 2, 20, modes[id].menu, state.mode === id, () =>
-        deps.setMode(id),
-      ),
-    ),
+  row += 4;
+
+  grid.text(left, row, "PHOSPHOR", 7, 0, width);
+  row += 1;
+  out.push(bar(deps, "color", left, row, width, activeColor(deps).toUpperCase(), false, deps.openColors));
+  row += 2;
+  out.push(plain(deps, "help", left, row, width, "ALL KEYS [?] \u21B5", () => deps.open("help")));
+  out.push(plain(deps, "secret-signal", left, row + 1, width, "SIGNAL [K] \u21B5", () => deps.open("rickroll")));
+}
+
+/** Paints the command dock: the log, the prompt and the action row.
+ *
+ * The footer this replaces was a call-to-action block with dotted leaders pushing
+ * "EXAMPLES / OVERVIEW / START" to the right, which is the signature of a landing
+ * page. A dock is the input surface of an instrument: it reports what the last call
+ * returned and waits for the next one.
+ *
+ * @param deps PaintDeps paint context
+ * @param out Region[] region accumulator
+ * @returns void
+ */
+function paintDock(deps: PaintDeps, out: Region[]): void {
+  const { state, grid, reduced } = deps;
+  const bay = stationsFor(state.mobile).dock;
+  const left = bay.x + 2;
+  const width = Math.max(12, bay.w - 4);
+
+  // Log first: what the session last said, revealed at reading speed.
+  const logLines = wrapText(state.log, width);
+  const logReveal = reduced ? Infinity : Math.floor((state.now - state.logAt) / 12);
+  let consumed = 0;
+  logLines.slice(0, 2).forEach((line, index) => {
+    grid.text(
+      left,
+      bay.y + 1 + index,
+      (index === 0 ? "\u21B3 " : "  ") + line.slice(0, Math.max(0, logReveal - consumed)),
+      2,
+      0,
+      width,
+    );
+    consumed += line.length;
+  });
+
+  // Then the prompt, on its own row, spanning the dock.
+  const promptRow = bay.y + 4;
+  grid.text(left, promptRow, "idb> ", 1, 0, 5);
+  const fieldX = left + 5;
+  const fieldWidth = width - 5 - 12;
+  const typed = state.command.toUpperCase();
+  const visible = (typed.slice(Math.max(0, typed.length - fieldWidth + 1)) + "\u00B7".repeat(fieldWidth)).slice(0, fieldWidth);
+  grid.text(fieldX, promptRow, visible, state.commandFocused ? 3 : 2, 0, fieldWidth);
+  if (reduced || Math.floor(state.now / 650) % 2 === 0) {
+    grid.put(fieldX + Math.min(typed.length, fieldWidth - 1), promptRow, "\u2588", state.commandFocused ? 3 : 2);
+  }
+  out.push({
+    id: "command",
+    x: fieldX,
+    y: promptRow,
+    w: fieldWidth,
+    h: 1,
+    label: "Enter a session command. Type HELP for the command list.",
+    callback: () => deps.focusCommand(),
+  });
+  out.push(bar(deps, "send", left + width - 11, promptRow, 11, "RUN \u21B5", true, () => deps.submitCommand()));
+
+  // Actions run in a row rather than down a column with leaders: at the foot of a
+  // dock they are keys, not calls to action.
+  const actionRow = bay.y + 6;
+  const actions: Array<[string, string, () => void]> = [
+    ["examples", "[E] EXAMPLES", () => deps.open("list")],
+    ["overview", "[A] OVERVIEW", () => deps.open("overview")],
+  ];
+  let cursor = left;
+  actions.forEach(([id, label, action]) => {
+    out.push(plain(deps, id, cursor, actionRow, label.length + 1, label, action));
+    cursor += label.length + 3;
+  });
+  out.push(
+    linkControl(deps, "start", cursor, actionRow, 12, "[G] THE ORG", "start"),
   );
-  out.push(bar(deps, "free", 60, 23, 20, "4 ACCESS", false, () => deps.open("free", freePlan)));
-  out.push(bar(deps, "config", 60, 25, 20, "5 DISPLAY CONFIG.", false, () => deps.open("config")));
-  grid.text(60, 27, "KEYBOARD READY", 2);
-  grid.text(60, 28, "\u2191\u2193\u2190\u2192 SELECT / \u21B5 OPEN", 2);
-  out.push(plain(deps, "story", 60, 30, 20, "READ THIS USP [U] \u21B5", deps.openStory));
-  out.push(plain(deps, "help", 60, 31, 20, "ALL SHORTCUTS [?] \u21B5", () => deps.open("help")));
-  out.push(plain(deps, "color", 60, 33, 20, `COLOR: ${activeColor(deps).toUpperCase()} [C]`, deps.openColors));
-  out.push(plain(deps, "secret-signal", 60, 35, 20, "SECRET SIGNAL [K] \u21B5", () => deps.open("rickroll")));
-  mode.lines.forEach((line, index) =>
-    grid.text(3, 33 + index, shimmer(line, state.pageStart, state.now, reduced), index === 0 ? 1 : 2, 0, 54),
-  );
+
+  grid.text(left, bay.y + 8, "ARROWS MOVE / ENTER OPENS / TAB CYCLES", 7, 0, width);
 }
 
 /** Resolves the colour currently displayed, honouring a live preview.
@@ -596,88 +665,6 @@ function paintModePanel(deps: PaintDeps, out: Region[]): void {
  */
 function activeColor(deps: PaintDeps): string {
   return deps.state.colorPreview ?? deps.state.color;
-}
-
-/** Paints the action strip, command line, cursor and status log.
- * @param deps PaintDeps paint context
- * @param out Region[] region accumulator
- * @returns void
- */
-function paintFooter(deps: PaintDeps, out: Region[]): void {
-  const { state, grid, reduced } = deps;
-  const mobile = state.mobile;
-  const cols = grid.cols;
-  const ruleY = mobile ? 40 : 36;
-  const actionY = mobile ? 42 : 37;
-  const commandY = mobile ? 47 : 42;
-  const statusY = mobile ? 49 : 44;
-  const commandX = mobile ? 5 : 11;
-  const commandWidth = mobile ? 22 : cols - commandX - 19;
-  const labels = mobile
-    ? ["ask the binary", "meet the agent", "read the source"]
-    : ["what can this agent answer?", "one idalib session, every IDA call", "read the bytes. prove the claim."];
-  const actionX = mobile ? 23 : cols - 18;
-  const actionWidth = 15;
-  grid.rule(3, ruleY, cols - 7, 2);
-  const actions: Array<[string, string]> = [
-    ["examples", "EXAMPLES [E]"],
-    ["overview", "OVERVIEW [A]"],
-    ["start", "THE ORG [G]"],
-  ];
-  actions.forEach(([id, label], index) => {
-    const copy = labels[index].slice(0, actionX - 5);
-    const labelX = 3;
-    grid.text(labelX, actionY + index, copy, 2);
-    const dotStart = labelX + copy.length + 1;
-    grid.text(dotStart, actionY + index, ".".repeat(Math.max(0, actionX - dotStart - 2)), 7);
-    out.push(
-      id === "examples"
-        ? plain(deps, id, actionX, actionY + index, actionWidth, label, () => deps.open("list"))
-        : id === "overview"
-          ? plain(deps, id, actionX, actionY + index, actionWidth, label, () => deps.open("overview"))
-          : linkControl(deps, id, actionX, actionY + index, actionWidth, label, "start", true),
-    );
-  });
-  grid.text(3, commandY, mobile ? "> " : "idb> ", 1);
-  const typed = state.command.toUpperCase();
-  const field = commandWidth;
-  const visible = (typed.slice(Math.max(0, typed.length - field + 1)) + "\u00B7".repeat(field)).slice(0, field);
-  grid.text(commandX, commandY, visible, state.commandFocused ? 3 : 2);
-  if (reduced || Math.floor(state.now / 650) % 2 === 0) {
-    grid.put(commandX + Math.min(typed.length, field - 1), commandY, "\u2588", state.commandFocused ? 3 : 2);
-  }
-  // The command line is a focusable control in the reference, which is what
-  // lets Tab leave it and land on the other controls rather than tabbing into
-  // the hidden mirror.
-  out.push({
-    id: "command",
-    x: commandX,
-    y: commandY,
-    w: field,
-    h: 1,
-    label: "Enter a session command. Type HELP for the command list.",
-    callback: () => deps.focusCommand(),
-  });
-  out.push(
-    bar(deps, "send", mobile ? 29 : cols - 17, commandY, mobile ? 8 : 13, "RUN \u21B5", true, () =>
-      deps.submitCommand(),
-    ),
-  );
-  const logLines = wrapText(state.log, mobile ? 32 : cols - 11);
-  const logReveal = reduced ? Infinity : Math.floor((state.now - state.logAt) / 12);
-  let consumed = 0;
-  for (let index = 0; index < Math.min(mobile ? 2 : 1, logLines.length); index += 1) {
-    grid.text(
-      3,
-      statusY + index,
-      (index === 0 ? "\u21B3 " : "  ") + logLines[index].slice(0, Math.max(0, logReveal - consumed)),
-      2,
-      0,
-      cols - 6,
-    );
-    consumed += logLines[index].length;
-  }
-  if (mobile) grid.text(3, 53, `SOVEXA.COM / ${deps.audio.active ? "AUDIO ON" : "? FOR HELP"}`, 2);
 }
 
 /** Paints the running visual field sweep indicator over the 3D viewport.
@@ -1141,10 +1128,87 @@ export function paintTerminal(deps: PaintDeps): Region[] {
   const out: Region[] = [];
   const { grid } = deps;
   grid.clear();
-  paintHeader(deps, out);
-  paintModePanel(deps, out);
-  paintFooter(deps, out);
-  paintScan(deps, { x: grid.cols < 60 ? 2 : 3, y: 14, w: grid.cols < 60 ? 36 : 54, h: grid.cols < 60 ? 17 : 18 });
+  paintFrame(deps);
+  paintStatus(deps, out);
+  paintIdentity(deps, out);
+  paintSession(deps, out);
+  paintDock(deps, out);
+  paintScan(deps, deps.state.mobile ? worldFor(true) : worldFor(false));
   paintDialog(deps, out);
   return out;
 }
+
+/** Mounts the whole screen on one lattice.
+ *
+ * The layout this replaces was four full-width bands stacked down the page with
+ * panels pinned to the edges, which is the shape of a marketing page: each band
+ * stood alone. Here every region is a bay in a single mesh, so the identity, the
+ * graph, the session panel and the command line read as parts of one instrument.
+ *
+ * The mesh is drawn only in the chassis between bays. A rail crossing a paragraph
+ * makes it unreadable, and a lattice that eats its own content is decoration. The
+ * world viewport is deliberately left open so the graph reads as plotted on the
+ * instrument's own grid.
+ *
+ * Drawn before any content so the mesh sits underneath rather than over it, and
+ * dimmed while a dialog is open so it stays present without competing.
+ *
+ * @param deps PaintDeps paint context
+ * @returns void
+ */
+function paintFrame(deps: PaintDeps): void {
+  const { grid, state, reduced } = deps;
+  const stations = stationsFor(state.mobile);
+  const dim = state.dialog ? 0.34 : 1;
+
+  // The station interiors are the text bays. The lattice is drawn only between
+  // them - a rail crossing a paragraph makes it unreadable, and a mesh that eats
+  // its own content is decoration rather than structure.
+  const bays = [stations.status, stations.identity, stations.session, stations.dock];
+
+  // The graph station is the one open bay: the mesh runs underneath it as dots so
+  // the plot sits on graph paper, and the composited world is drawn over it. Its
+  // rectangle comes from the same source the render target reads, so the bay and
+  // the texture cannot disagree.
+  const sparse = [stations.viewport];
+
+  paintLattice(
+    grid,
+    {
+      x: 0,
+      y: 0,
+      w: grid.cols,
+      h: grid.rows,
+      visibility: dim,
+      animate: !reduced,
+      bays,
+      sparse,
+    },
+    state.now,
+  );
+
+  // Each station is a cell of the same mesh: the border uses the lattice's own rail
+  // and corner glyphs, and the caption sits on the top rail so a bay reads as
+  // mounted hardware rather than as a box drawn on top.
+  const caption = (station: { x: number; y: number; w: number; h: number }, label: string): void => {
+    latticeCell(grid, station.x, station.y, station.w, station.h, 7, 0);
+    if (station.w > label.length + 4) {
+      grid.text(station.x + 2, station.y, ` ${label} `, 7, 0, station.w - 4);
+    }
+  };
+
+  caption(stations.identity, "IDENTITY");
+  caption(stations.viewport, "GRAPH");
+  caption(stations.session, "SESSION");
+  caption(stations.dock, "COMMAND");
+
+  // The status station is a bar rather than a box: a full frame around the lockup
+  // read as a second header inside the header.
+  for (let column = stations.status.x + 1; column < stations.status.x + stations.status.w - 1; column += 1) {
+    grid.put(column, stations.status.y + stations.status.h - 1, "\u2500", 7, 0);
+  }
+  grid.put(stations.status.x, stations.status.y + stations.status.h - 1, "+", 3, 0);
+  grid.put(stations.status.x + stations.status.w - 1, stations.status.y + stations.status.h - 1, "+", 3, 0);
+}
+
+

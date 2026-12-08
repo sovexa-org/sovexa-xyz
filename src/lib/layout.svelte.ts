@@ -1,9 +1,11 @@
+import { worldFor, type WorldRect } from "./stations";
+
 /** The terminal grid shape for one viewport width. */
 interface ScreenLayout {
   cols: number;
   rows: number;
   mobile: boolean;
-  worldRect: { x: number; y: number; w: number; h: number };
+  worldRect: WorldRect;
 }
 
 /** Resolves the terminal grid size for a given viewport width.
@@ -14,8 +16,8 @@ interface ScreenLayout {
 export function resolveLayout(width: number): ScreenLayout {
   const mobile = width < 700;
   return mobile
-    ? { mobile, cols: 40, rows: 56, worldRect: { x: 2, y: 14, w: 36, h: 17 } }
-    : { mobile, cols: 84, rows: 46, worldRect: { x: 3, y: 14, w: 54, h: 18 } };
+    ? { mobile, cols: 40, rows: 56, worldRect: worldFor(true) }
+    : { mobile, cols: 84, rows: 46, worldRect: worldFor(false) };
 }
 
 /** Live viewport width, so layout is a derivation rather than a chore.

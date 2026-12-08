@@ -571,8 +571,8 @@ export class TerminalRuntime {
     this.view?.resetView();
     // setColor already announces the palette and ticks; this overrides that
     // message with the fuller one, so no extra tick is needed here.
-    this.setColor("orange");
-    this.setStatus("Orange phosphor and original display settings restored.");
+    this.setColor("silver");
+    this.setStatus("Silver phosphor and original display settings restored.");
   };
 
   /** Restarts the intro/reveal sequence.
