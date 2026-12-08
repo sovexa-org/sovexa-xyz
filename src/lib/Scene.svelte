@@ -156,6 +156,7 @@
   let zoomTarget = $state(13.2);
   let baseDistanceValue = $state(13.2);
   let hasZoomed = $state(false);
+  let groupSpin = $state(0);
 
   $effect(() => {
     onReady(view);
@@ -182,6 +183,11 @@
   }
 
   useTask((delta) => {
+    // The scene spins beneath a fixed camera, matching how the reference
+    // animates this view, so the auto-orbit advances the group rather than
+    // the camera angle.
+    if (auto && !reduced) groupSpin += delta * 0.16;
+    if (worldGroup) worldGroup.rotation.y = groupSpin;
 
     only("world");
     renderer.setRenderTarget(worldTarget);
@@ -207,8 +213,8 @@
   });
 </script>
 
+<WorldCamera {worldCamera} {mode} rotation={rotationValue} distance={zoomTarget} />
 <T.Group bind:ref={worldGroup}>
-  <WorldCamera {worldCamera} {mode} {auto} {reduced} rotation={rotationValue + rotation} distance={zoomTarget} />
   {#if mode === "cloud"}
     <CloudWorld {reduced} {auto} />
   {:else if mode === "team"}
