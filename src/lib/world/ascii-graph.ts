@@ -36,6 +36,10 @@ interface AsciiEdge {
   from: [number, number];
   to: [number, number];
   kind?: EdgeKind;
+  /** Optional single-character label stamped on the horizontal segment out of the
+   * source (T/F on the two arms of a conditional, so a reader can tell the taken
+   * branch from the fall-through without a legend). */
+  label?: string;
 }
 
 interface AsciiGraph {
@@ -90,8 +94,12 @@ const LAYOUTS: Record<GraphVariant, AsciiGraph> = {
       { address: "140001040", instruction: "call step", col: 40, row: 5, width: 12 },
     ],
     edges: [
-      { from: [12, 6], to: [19, 2], kind: "right-then-down" },
-      { from: [12, 8], to: [19, 12], kind: "right-then-down" },
+      // x86 convention: fall-through is the next sequential address (block 1010,
+      // the upper arm) and the jump target is the lower arm (1028). Labels follow
+      // that - F on the upper arm, T on the lower - so a reverser does not have to
+      // second-guess which arm the branch takes.
+      { from: [12, 6], to: [19, 2], kind: "right-then-down", label: "F" },
+      { from: [12, 8], to: [19, 12], kind: "right-then-down", label: "T" },
       { from: [32, 2], to: [39, 6], kind: "right-then-down" },
       { from: [32, 12], to: [39, 8], kind: "right-then-down" },
       // targets' x1 is one column before the block so the ▸ sits just outside it;
@@ -205,8 +213,14 @@ function drawRightThenDown(grid: GlyphMatrix, edge: AsciiEdge): void {
   const hStep = x1 > x0 ? 1 : -1;
   const vStep = y1 > y0 ? 1 : -1;
   const midX = x0 + Math.trunc((x1 - x0) / 2);
-  // First horizontal segment: source to midX.
-  for (let x = x0; x !== midX; x += hStep) grid.put(x, y0, H_LINE, 2);
+  // First horizontal segment: source to midX. If the edge carries a label, it is
+  // stamped one column before the first corner so it reads as a tag on the edge
+  // (╶T┘ style) rather than as a loose glyph beside the path.
+  const labelX = midX - hStep;
+  for (let x = x0; x !== midX; x += hStep) {
+    if (edge.label && x === labelX) grid.put(x, y0, edge.label[0], 3);
+    else grid.put(x, y0, H_LINE, 2);
+  }
   // First corner: turn from horizontal to vertical.
   const firstCorner =
     vStep > 0
@@ -290,6 +304,7 @@ export function paintAsciiGraph(grid: GlyphMatrix, world: WorldRect, variant: Gr
       from: [dx + edge.from[0], dy + edge.from[1]],
       to: [dx + edge.to[0], dy + edge.to[1]],
       kind: edge.kind,
+      label: edge.label,
     };
     const [x0, y0] = translated.from;
     const [x1, y1] = translated.to;
