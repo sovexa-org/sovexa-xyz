@@ -199,7 +199,14 @@
       "/": () => commandInput?.focus(),
     };
     if (state.dialog && !["config", "rickroll", "colors"].includes(state.dialog)) return;
-    hotkeys[key]?.();
+    const action = hotkeys[key];
+    if (!action) return;
+    // The reference claims the key and marks the interaction as keyboard-driven
+    // before running it, and ignores auto-repeat so holding a key does not fire
+    // the action dozens of times.
+    event.preventDefault();
+    state.keyboard = true;
+    if (!event.repeat) action();
   }
 
   /** Resizes the terminal grid and fits the CRT canvas to the viewport.
