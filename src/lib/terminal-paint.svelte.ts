@@ -135,6 +135,8 @@ export interface PaintDeps {
   submitCommand: () => void;
   /** Moves focus into the command line without submitting it. */
   focusCommand: () => void;
+  /** Skips the introduction or jumps the reveal to its end. */
+  skipIntro: () => void;
   /** Reactive audio handle; the painter reads `active` as the single source of
    * truth for whether the drone is audible. */
   audio: { readonly active: boolean };
@@ -1046,5 +1048,20 @@ export function paintTerminal(deps: PaintDeps): Region[] {
   paintFooter(deps, out);
   paintScan(deps, { x: grid.cols < 60 ? 2 : 3, y: 14, w: grid.cols < 60 ? 36 : 54, h: grid.cols < 60 ? 17 : 18 });
   paintDialog(deps, out);
+  // During the introduction the screen is still fading in and the normal
+  // controls are not yet meaningful. Register a skip target so a pointer user,
+  // or anyone reading the accessible mirror, has a way past it - the keyboard
+  // already accepts Enter or Escape.
+  if (deps.state.phase === "intro") {
+    out.push({
+      id: "boot-skip",
+      x: Math.floor((grid.cols - 28) / 2),
+      y: grid.rows - 3,
+      w: 28,
+      h: 1,
+      label: "Skip introduction. Enter or Escape.",
+      callback: () => deps.skipIntro(),
+    });
+  }
   return out;
 }

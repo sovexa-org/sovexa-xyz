@@ -1028,6 +1028,7 @@ export class TerminalRuntime {
         else this.focusCommand();
       },
       focusCommand: this.focusCommand,
+      skipIntro: this.skipIntro,
       audio: this.audio,
     };
   }
