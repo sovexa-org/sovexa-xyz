@@ -33,6 +33,10 @@ body {
   font-family: "Terminal", monospace;
 }
 
+#app {
+  display: contents;
+}
+
 .screen-holder {
   position: relative;
   display: grid;
