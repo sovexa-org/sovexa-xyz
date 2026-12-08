@@ -82,54 +82,60 @@ def rounded_icon(size, radius_ratio=0.22, padding=0.20):
 
 def social_card():
     """The 1200x630 card used for link previews.
+
+    Painted as the terminal paints the lockup: ASCII emblem and wordmark from the
+    same arrays the site reads, in a monospaced phosphor-silver face, on near-black.
+    The whole image is bloomed, scan-lined and barrel-warped so a tweet or a Slack
+    unfurl shows the same still the Discord v2 embed carries, rather than two
+    different-looking attempts at one brand.
     @returns Image the rendered card
     """
     width, height = 1200, 630
     image = Image.new("RGB", (width, height), GROUND)
     draw = ImageDraw.Draw(image)
+    mono = ImageFont.truetype("C:/Windows/Fonts/consola.ttf", 26)
+    mono_hi = ImageFont.truetype("C:/Windows/Fonts/consolab.ttf", 26)
+    small = ImageFont.truetype("C:/Windows/Fonts/consola.ttf", 20)
 
-    # The emblem sits top-left on the card's own margin, scaled to the mark's box.
-    mark_h = 150
-    mark_w = int(mark_h * VIEW_W / VIEW_H)
-    scale = mark_h / VIEW_H
-    left, top = 96, 96
-    for subpath in SUBPATHS:
-        points = [(left + x * scale, top + y * scale) for x, y in subpath]
-        draw.polygon(points, fill=INK)
+    # Top status row, like the terminal's own.
+    draw.text((64, 40), "> SESSION ACTIVE", font=mono_hi, fill=INK_HI)
+    status = "TIER READONLY / IDA 9.5 / PYTHON 3.14"
+    sw = draw.textlength(status, font=mono)
+    draw.text((width - 64 - sw, 40), status, font=mono, fill=INK_MID)
 
-    face = ROOT / "fonts" / "VovaWare-Medium.ttf"
-    wordmark = ImageFont.truetype(str(face), 118)
-    draw.text((left, top + mark_h + 34), "SOVEXA", font=wordmark, fill=INK)
+    # Lockup, centred horizontally, upper-middle vertically.
+    lockup_cell = 22
+    lockup_font = ImageFont.truetype("C:/Windows/Fonts/consolab.ttf", lockup_cell)
+    cell_w = max(1, int(round(draw.textlength("\u2588", font=lockup_font))))
+    emblem_top = 110
+    emblem_left = (width - 26 * cell_w) // 2
+    paint_ascii(draw, ASCII_EMBLEM, emblem_left, emblem_top, lockup_font, INK_HI, line_h=lockup_cell)
+    word_top = emblem_top + len(ASCII_EMBLEM) * lockup_cell + lockup_cell
+    word_left = (width - 36 * cell_w) // 2
+    paint_ascii(draw, ASCII_WORDMARK, word_left, word_top, lockup_font, INK_HI, line_h=lockup_cell)
 
-    mono = ImageFont.truetype("C:/Windows/Fonts/consola.ttf", 27)
-    # The sub-head and the line below it are the two things the lab wants a stranger
-    # to see first: what it is, and what the first two product lines are. The second
-    # line used to describe idamcp alone, which stopped being true when the modified-
-    # weights line was announced.
-    draw.text(
-        (left, height - 190),
-        "An AI lab shipping reversing tools and modified weights.",
-        font=mono,
-        fill=(150, 158, 166),
-    )
-    draw.text(
-        (left, height - 150),
-        "idamcp  /  IDA Pro over MCP, shipped.",
-        font=mono,
-        fill=(104, 112, 120),
-    )
-    draw.text(
-        (left, height - 110),
-        "modified weights  /  open models tuned for reversing, announced.",
-        font=mono,
-        fill=(104, 112, 120),
-    )
-    draw.text(
-        (width - 300, height - 56),
-        "sovexa.xyz",
-        font=mono,
-        fill=(104, 112, 120),
-    )
+    # Three-line standfirst, centred.
+    lines = [
+        ("AN AI LAB SHIPPING REVERSING TOOLS AND MODIFIED WEIGHTS.", INK_MID, mono_hi),
+        ("IDAMCP     /  IDA PRO OVER MCP, SHIPPED.", INK_DIM, mono),
+        ("WEIGHTS    /  OPEN MODELS TUNED FOR REVERSING, ANNOUNCED.", INK_DIM, mono),
+    ]
+    y = word_top + len(ASCII_WORDMARK) * lockup_cell + 40
+    for text, ink, font in lines:
+        tw = draw.textlength(text, font=font)
+        draw.text(((width - tw) / 2, y), text, font=font, fill=ink)
+        y += 36
+
+    # Dock rule + stamp, the way the terminal signs off.
+    rule_y = height - 68
+    for x in range(64, width - 64, 10):
+        draw.line((x, rule_y, x + 5, rule_y), fill=INK_FAINT, width=1)
+    draw.text((64, rule_y + 14), "IDAMCP 2.0 / IDA 9.5 / PYTHON 3.14", font=small, fill=INK_HI)
+    footer = "MIT LICENCE  /  sovexa.xyz"
+    fw = draw.textlength(footer, font=small)
+    draw.text((width - 64 - fw, rule_y + 14), footer, font=small, fill=INK_MID)
+
+    return barrel_warp(apply_crt(image), strength=0.05)
     return image
 
 
