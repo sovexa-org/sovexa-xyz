@@ -47,7 +47,10 @@ export class TerminalState {
   mosaic = $state(false);
   crt = $state(true);
   gain = $state(1);
-  lens = $state(0.11);
+  // Default was 0.11; the CRT shader's barrel warp and vignette interact enough at
+  // that strength that the top row's center sits inside the dim-edge falloff. 0.085
+  // keeps a clear curve without clipping readable content at the top.
+  lens = $state(0.085);
   glow = $state(0.9);
   scanning = $state(false);
   scanProgress = $state(0);
@@ -330,9 +333,12 @@ function linkControl(
   key: keyof typeof LINKS,
   solid = false,
 ): Region {
+  // Was `bar(..., true)`: every outbound link painted with the persistent focus
+  // caret, which read as if GITHUB and THE ORG were the terminal's default action.
+  // Link controls now mark themselves only when the user is actually on them.
   const region = solid
     ? plain(deps, id, x, y, width, label, () => deps.link(key))
-    : bar(deps, id, x, y, width, label, true);
+    : bar(deps, id, x, y, width, label, false);
   region.callback = () => deps.link(key);
   region.href = LINKS[key];
   return region;
@@ -445,7 +451,10 @@ function sessionBytes(row: number, now: number): string {
     const value = HEX_POOL[(shift + row * 4 + index) % HEX_POOL.length];
     bytes.push(value.toString(16).toUpperCase().padStart(2, "0"));
   }
-  return `${address.toString(16).toUpperCase().slice(-8)}  ${bytes.join(" ")}`;
+  // The function label above this reads sub_140001000 (9 hex nibbles); the dump
+  // used to slice to the last eight, so it showed 40001000 and the mismatch read as
+  // two different addresses on one screen.
+  return `${address.toString(16).toUpperCase().slice(-9)}  ${bytes.join(" ")}`;
 }
 
 /** Paints the status station: the identity lockup, the session readout and the
@@ -465,10 +474,13 @@ function paintStatus(deps: PaintDeps, out: Region[]): void {
   const { state, grid, reduced } = deps;
   const mobile = state.mobile;
   const cols = grid.cols;
+  const bay = stationsFor(state.mobile).status;
 
   // The mark sits on the bar's own baseline, joined to the wordmark by a rule so
-  // the two read as one lockup rather than as neighbours.
-  const markTop = 1;
+  // the two read as one lockup rather than as neighbours. markTop derives from the
+  // station rather than being hardcoded; the station's y moved down to clear the
+  // barrel-warped shader's top edge and the bar needs to follow.
+  const markTop = bay.y + 1;
   out.push(brandMark(deps, 3, markTop));
   const ruleX = 3 + MARK_COLS + 1;
   for (let row = markTop; row < markTop + 3; row += 1) grid.put(ruleX, row, "\u2502", 7, 0);
@@ -724,10 +736,14 @@ function paintSession(deps: PaintDeps, out: Region[]): void {
   // same column rather than drifting in with the label length. The earlier set had
   // THE LAB, ALL KEYS and SIGNAL ending at columns seven, eight and six, which made
   // the bracketed hotkeys zig-zag.
-  out.push(plain(deps, "team", left, row, width, "THE LAB  [W] \u21B5", () => deps.open("team")));
+  // The label on the rail used to say THE LAB too, which was the same name the dock
+  // uses for the OVERVIEW dialog ([A] ABOUT THE LAB). Two keys opened two different
+  // dialogs, both called THE LAB. The W key opens the team dialog, whose title bar
+  // reads THE LAB / PEOPLE, so the rail now says THE PEOPLE.
+  out.push(plain(deps, "team", left, row, width, "THE PEOPLE [W] \u21B5", () => deps.open("team")));
   row += 1;
-  out.push(plain(deps, "help", left, row, width, "ALL KEYS [?] \u21B5", () => deps.open("help")));
-  out.push(plain(deps, "secret-signal", left, row + 1, width, "SIGNAL   [K] \u21B5", () => deps.open("signal")));
+  out.push(plain(deps, "help", left, row, width, "ALL KEYS   [?] \u21B5", () => deps.open("help")));
+  out.push(plain(deps, "secret-signal", left, row + 1, width, "SIGNAL     [K] \u21B5", () => deps.open("signal")));
 }
 
 /** Paints the command dock: the log, the prompt and the action row.
@@ -837,7 +853,9 @@ function paintDock(deps: PaintDeps, out: Region[]): void {
   const pinned = String(state.saved.length).padStart(2, "0");
   const counters = state.mobile
     ? `${pinned} PINNED / ${String(operations).padStart(2, "0")} OPS`
-    : `${pinned} PINNED / ${String(operations).padStart(2, "0")} OPS IN SEGMENT / TIER READONLY`;
+    // Was "... / TIER READONLY" too, which the top status bar four rows above also
+    // prints; one tier label per screen.
+    : `${pinned} PINNED / ${String(operations).padStart(2, "0")} OPS IN SEGMENT`;
   grid.text(left, bay.y + 9, counters, 2, 0, width);
 }
 

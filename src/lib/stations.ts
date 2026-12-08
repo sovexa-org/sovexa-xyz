@@ -43,16 +43,22 @@ export interface WorldRect {
  * above it rather than a left column, and the session readouts sit in a narrower
  * rail beside it. The eye lands once, on the graph, then moves out.
  */
+// The stack sits three rows below the top of the grid so the barrel-warped CRT
+// shader cannot graze the status row. Two rows of margin still clipped the right
+// half of the status line: the asymmetric lens (uCurvature with a 0.72 modifier on
+// x) pulls the right-of-center columns UP past the visible area. Three rows of
+// clearance is the minimum that reads clean at the default lens strength. The
+// grid is 84x46; the stack now uses rows 3 through 45.
 const DESKTOP: StationGrid = {
-  status: { x: 1, y: 0, w: 82, h: 5 },
-  identity: { x: 2, y: 5, w: 80, h: 1 },
-  viewport: { x: 2, y: 6, w: 54, h: 24 },
-  session: { x: 58, y: 6, w: 24, h: 24 },
-  dock: { x: 2, y: 30, w: 80, h: 14 },
+  status: { x: 1, y: 3, w: 82, h: 5 },
+  identity: { x: 2, y: 8, w: 80, h: 1 },
+  viewport: { x: 2, y: 9, w: 54, h: 24 },
+  session: { x: 58, y: 9, w: 24, h: 24 },
+  dock: { x: 2, y: 33, w: 80, h: 12 },
 };
 
 /** The graph fills its bay's interior, less two rows of caption and readout. */
-const DESKTOP_WORLD: WorldRect = { x: 3, y: 7, w: 52, h: 18 };
+const DESKTOP_WORLD: WorldRect = { x: 3, y: 10, w: 52, h: 18 };
 
 /** Narrow screens: 40x56 cells. The same bays, stacked, because three do not fit. */
 const MOBILE: StationGrid = {

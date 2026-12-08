@@ -19,7 +19,7 @@
   let {
     terminalTexture,
     palette,
-    curvature = 0.11,
+    curvature = 0.085,
     glow = 0.9,
     gain = 1,
     crt = 1,
@@ -38,7 +38,7 @@
     uResolution: { value: new Vector2(1, 1) },
     uPointer: { value: new Vector2() },
     uTime: { value: 0 },
-    uCurvature: { value: 0.11 },
+    uCurvature: { value: 0.085 },
     uGlow: { value: 0.9 },
     uGain: { value: 1 },
     uCRT: { value: 1 },

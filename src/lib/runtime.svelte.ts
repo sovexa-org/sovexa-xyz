@@ -599,7 +599,7 @@ export class TerminalRuntime {
    */
   resetConfig = (): void => {
     this.state.gain = 1;
-    this.state.lens = 0.11;
+    this.state.lens = 0.085;
     this.state.glow = 0.9;
     this.state.crt = true;
     this.state.mosaic = false;
