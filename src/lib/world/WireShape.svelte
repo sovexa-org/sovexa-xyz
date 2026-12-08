@@ -11,7 +11,7 @@
     type Mesh,
   } from "three";
   import { toneMaterial } from "./tone-shader.svelte";
-  import { slabGeometry } from "./wire-geometry.svelte";
+  import { slabGeometry, greyTone } from "./wire-geometry.svelte";
 
   interface Props {
     kind: "box" | "sphere" | "slab" | "hex" | "torus";
@@ -24,15 +24,6 @@
   }
 
   let { kind, size, position, rotation, tone = 0.2, edge = 0.6, radius = 0.13 }: Props = $props();
-
-  /** Maps a 0-1 tone to a greyscale colour for the wire overlay.
-   * @param value number 0-1 tone
-   * @returns number packed RGB colour
-   */
-  function grey(value: number): number {
-    const channel = Math.round(Math.max(0, Math.min(1, value)) * 255);
-    return (channel << 16) | (channel << 8) | channel;
-  }
 
   let geometry = $derived<BufferGeometry>(
     kind === "box"
@@ -69,9 +60,16 @@
     }
   });
 
-  $effect(() => () => {
-    geometry.dispose();
-    edges?.dispose();
+  $effect(() => {
+    // Read the current geometry and edges during setup so this effect tracks
+    // them. With only a cleanup body the effect never registers a dependency,
+    // so a replaced geometry would be swapped in but never disposed.
+    const currentGeometry = geometry;
+    const currentEdges = edges;
+    return () => {
+      currentGeometry.dispose();
+      currentEdges?.dispose();
+    };
   });
 </script>
 
@@ -79,6 +77,6 @@
 
 {#if edges}
   <T.LineSegments bind:ref={lines} frustumCulled={false}>
-    <T.LineBasicMaterial color={grey(edge)} />
+    <T.LineBasicMaterial color={greyTone(edge)} />
   </T.LineSegments>
 {/if}

@@ -37,7 +37,11 @@
   });
   const ringGeometry = new BufferGeometry().setFromPoints(ringPoints);
   const ringMaterial = new LineBasicMaterial({ color: 0x4a4a4a });
-  const ring = new LineLoop(ringGeometry, ringMaterial);
+  // One ring per avatar. A single LineLoop instance cannot be placed three
+  // times: adding an object3D to a new parent moves it rather than cloning it,
+  // so sharing one instance leaves only the last avatar with a ring. Geometry
+  // and material are shared, which is what actually needs to be reused.
+  const rings = people.map(() => new LineLoop(ringGeometry, ringMaterial));
 
   // The two collaborator cursors are extruded arrowheads lying on the panel.
   const arrowShape = new Shape();
@@ -125,7 +129,7 @@
         scale={[0.6, 0.38, 0.28]}
         material={toneMaterial(0.31)}
       />
-      <T is={ring} />
+      <T is={rings[index]} />
     </T.Group>
   {/each}
 

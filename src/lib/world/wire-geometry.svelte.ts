@@ -5,8 +5,20 @@ import {
   LineBasicMaterial,
   Shape,
   Vector3,
-  type Object3D,
 } from "three";
+
+/** Packs a 0-1 tone into the greyscale number Three.js materials expect.
+ *
+ * The ASCII sampler reads luminance, so every wire overlay is a shade of grey
+ * built from a single tone value; this is the one conversion.
+ *
+ * @param value number 0-1 tone, clamped
+ * @returns number packed RGB colour
+ */
+export function greyTone(value: number): number {
+  const channel = Math.round(Math.max(0, Math.min(1, value)) * 255);
+  return (channel << 16) | (channel << 8) | channel;
+}
 
 /** Builds the rounded-corner slab the reference uses for device bodies.
  *
@@ -64,30 +76,9 @@ export function slabGeometry(
  * @param tone number 0-1 greyscale tone for the stroke
  * @returns Line the stroked line, ready to add to a group
  */
-export function strokeLine(
-  points: Array<[number, number, number]>,
-  tone: number,
-): Line {
+export function strokeLine(points: Array<[number, number, number]>, tone: number): Line {
   const geometry = new BufferGeometry().setFromPoints(
     points.map(([x, y, z]) => new Vector3(x, y, z)),
   );
-  const channel = Math.round(Math.max(0, Math.min(1, tone)) * 255);
-  const color = (channel << 16) | (channel << 8) | channel;
-  return new Line(geometry, new LineBasicMaterial({ color }));
-}
-
-/** Adds a polyline to a parent without disposing the shared tone material.
- * @param parent Object3D receiving the line
- * @param points Array<[number, number, number]> polyline vertices
- * @param tone number 0-1 greyscale tone for the stroke
- * @returns Line the added line
- */
-export function addLine(
-  parent: Object3D,
-  points: Array<[number, number, number]>,
-  tone: number,
-): Line {
-  const line = strokeLine(points, tone);
-  parent.add(line);
-  return line;
+  return new Line(geometry, new LineBasicMaterial({ color: greyTone(tone) }));
 }

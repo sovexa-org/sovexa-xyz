@@ -16,7 +16,7 @@
   import TeamWorld from "./world/TeamWorld.svelte";
   import AppsWorld from "./world/AppsWorld.svelte";
   import WorldCamera from "./world/WorldCamera.svelte";
-  import { scanUniform } from "./world/tone-shader.svelte";
+  import { scanUniform, disposeToneMaterials } from "./world/tone-shader.svelte";
   import type { GlyphMatrix } from "./glyph-matrix.svelte";
   import { CELL_HEIGHT, CELL_WIDTH } from "./glyphs.svelte";
   import type { ModeId, Phosphor } from "./content.svelte";
@@ -204,12 +204,14 @@
     renderer.render(scene, quadCamera);
 
     resolution.set(renderer.domElement.width, renderer.domElement.height);
-    void delta;
   });
 
   $effect(() => () => {
     worldTarget.dispose();
     terminal.dispose();
+    // Scene owns the whole world graph, so it is the right place to release the
+    // module-scoped tone materials that graph was drawn with.
+    disposeToneMaterials();
   });
 </script>
 

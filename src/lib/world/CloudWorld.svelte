@@ -9,7 +9,7 @@
   import WireLink from "./WireLink.svelte";
   import WireShape from "./WireShape.svelte";
   import { toneMaterial } from "./tone-shader.svelte";
-  import { strokeLine } from "./wire-geometry.svelte";
+  import { strokeLine, greyTone } from "./wire-geometry.svelte";
 
   interface Props {
     reduced: boolean;
@@ -17,15 +17,6 @@
   }
 
   let { reduced, auto }: Props = $props();
-
-  /** Maps a 0-1 tone to a greyscale colour for the wire overlay.
-   * @param value number 0-1 tone
-   * @returns number packed RGB colour
-   */
-  function grey(value: number): number {
-    const channel = Math.round(Math.max(0, Math.min(1, value)) * 255);
-    return (channel << 16) | (channel << 8) | channel;
-  }
 
   const cloudOutline = new Shape();
   cloudOutline.moveTo(-1.8, 0);
@@ -118,14 +109,14 @@
   <T.Group position={[0, bodyY, -0.75]}>
     <T.Mesh geometry={cloudGeometry} material={toneMaterial(0.21)} />
     <T.LineSegments geometry={cloudEdges}>
-      <T.LineBasicMaterial color={grey(0.78)} />
+      <T.LineBasicMaterial color={greyTone(0.78)} />
     </T.LineSegments>
   </T.Group>
 
   <T.Group position={[0, 2.6, -0.29]} rotation={[0, coreRotY, coreRotZ]}>
     <T.Mesh geometry={coreGeometry} material={toneMaterial(0.7)} />
     <T.LineSegments geometry={coreEdges}>
-      <T.LineBasicMaterial color={grey(0.8)} />
+      <T.LineBasicMaterial color={greyTone(0.8)} />
     </T.LineSegments>
   </T.Group>
 
