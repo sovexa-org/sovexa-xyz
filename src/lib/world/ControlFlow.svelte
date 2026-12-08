@@ -3,9 +3,10 @@
   import WireLink from "./WireLink.svelte";
   import WireShape from "./WireShape.svelte";
   import { strokeLine } from "./wire-geometry.svelte";
+  import { BLOCK, GRAPHS, type Block, type GraphVariant } from "./control-flow-graph";
 
   interface Props {
-    variant: "entry" | "branch" | "loop";
+    variant: GraphVariant;
     reduced: boolean;
   }
 
@@ -15,87 +16,8 @@
   // basic blocks as plates with their instructions inside, edges between them,
   // and a packet travelling the edge to show which way control moves.
   //
-  // This is the signature of a reversing tool. The wireframe it replaces - a
-  // laptop, three collaborators, elastic compute bars - described a cloud
-  // product, and no amount of new copy could make that read as a lab.
-  interface Block {
-    x: number;
-    y: number;
-    w: number;
-    h: number;
-    lines: number;
-    tone: number;
-  }
-
-  interface Edge {
-    points: Array<[number, number, number]>;
-    phase: number;
-  }
-
-  interface Graph {
-    blocks: Block[];
-    edges: Edge[];
-  }
-
-  // A block is 2.6 x 1.15 world units, which lands at roughly nine character
-  // cells across and three down: enough for a header bar and two instruction
-  // lines to survive the ASCII sampler.
-  const BLOCK = { w: 2.6, h: 1.15, depth: 0.045 };
-
-  const GRAPHS: Record<Props["variant"], Graph> = {
-    // Entry, a straight run, then a call that returns into the next block.
-    entry: {
-      blocks: [
-        { x: -5.0, y: 1.45, w: BLOCK.w, h: BLOCK.h, lines: 2, tone: 0.13 },
-        { x: -1.9, y: 1.45, w: BLOCK.w, h: BLOCK.h, lines: 3, tone: 0.15 },
-        { x: 1.4, y: 1.45, w: BLOCK.w, h: BLOCK.h, lines: 2, tone: 0.12 },
-        { x: 4.5, y: 1.45, w: 2.2, h: BLOCK.h, lines: 2, tone: 0.2 },
-        { x: -1.35, y: -0.35, w: 1.9, h: 0.95, lines: 1, tone: 0.09 },
-      ],
-      edges: [
-        { points: [[-3.68, 1.45, 0.2], [-3.22, 1.45, 0.2]], phase: 0 },
-        { points: [[-0.58, 1.45, 0.2], [-0.12, 1.45, 0.2]], phase: 0.25 },
-        { points: [[2.72, 1.45, 0.2], [3.18, 1.45, 0.2]], phase: 0.5 },
-        { points: [[-0.6, 1.05, 0.2], [-0.6, 0.6, 0.2], [-0.6, 0.2, 0.2]], phase: 0.75 },
-      ],
-    },
-    // A conditional: two arms, then a merge.
-    branch: {
-      blocks: [
-        { x: -5.0, y: 1.6, w: BLOCK.w, h: BLOCK.h, lines: 2, tone: 0.13 },
-        { x: -1.8, y: 2.35, w: BLOCK.w, h: BLOCK.h, lines: 3, tone: 0.17 },
-        { x: -1.8, y: 0.2, w: BLOCK.w, h: BLOCK.h, lines: 2, tone: 0.1 },
-        { x: 1.5, y: 1.25, w: 2.7, h: 1.2, lines: 3, tone: 0.14 },
-        { x: 4.7, y: 0.35, w: 2.2, h: 1.05, lines: 2, tone: 0.21 },
-      ],
-      edges: [
-        { points: [[-3.68, 1.75, 0.2], [-3.22, 2.1, 0.2], [-3.12, 2.35, 0.2]], phase: 0 },
-        { points: [[-3.68, 1.4, 0.2], [-3.3, 0.85, 0.2], [-3.12, 0.4, 0.2]], phase: 0.34 },
-        { points: [[-0.48, 2.35, 0.2], [0.1, 2.0, 0.2], [0.1, 1.55, 0.2]], phase: 0.62 },
-        { points: [[-0.48, 0.35, 0.2], [0.1, 0.75, 0.2], [0.1, 1.0, 0.2]], phase: 0.82 },
-        { points: [[2.86, 1.1, 0.2], [3.55, 0.8, 0.2]], phase: 0.95 },
-      ],
-    },
-    // A loop: the back edge is the shape everyone recognises.
-    loop: {
-      blocks: [
-        { x: -5.0, y: 1.35, w: BLOCK.w, h: BLOCK.h, lines: 2, tone: 0.13 },
-        { x: -1.9, y: 1.35, w: BLOCK.w, h: BLOCK.h, lines: 3, tone: 0.16 },
-        { x: 1.4, y: 1.35, w: 2.2, h: BLOCK.h, lines: 2, tone: 0.24 },
-        { x: 1.15, y: -0.5, w: BLOCK.w, h: BLOCK.h, lines: 3, tone: 0.11 },
-        { x: 4.7, y: 0.4, w: 2.2, h: 1.05, lines: 2, tone: 0.19 },
-      ],
-      edges: [
-        { points: [[-3.68, 1.35, 0.2], [-3.22, 1.35, 0.2]], phase: 0 },
-        { points: [[-0.58, 1.35, 0.2], [0.28, 1.35, 0.2]], phase: 0.22 },
-        { points: [[1.4, 0.76, 0.2], [1.4, 0.1, 0.2]], phase: 0.46 },
-        // the back edge, climbing from the loop body to the header
-        // climbs from the loop body and re-enters the header block from below
-        { points: [[1.15, -1.12, 0.2], [1.15, -1.55, 0.2], [-1.9, -1.55, 0.2], [-1.9, 0.72, 0.2]], phase: 0.7 },
-        { points: [[2.52, 1.0, 0.2], [3.55, 0.75, 0.2]], phase: 0.9 },
-      ],
-    },
-  };
+  // The geometry lives in control-flow-graph.ts so the terminal can read the same
+  // block and edge counts the view draws, instead of restating them by hand.
 
   const graph = $derived(GRAPHS[variant]);
 

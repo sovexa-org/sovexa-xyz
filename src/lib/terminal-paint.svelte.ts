@@ -22,6 +22,7 @@ import { EmblemMarkFrames, MARK_COLS, MARK_ROWS } from "./emblem-mark.svelte";
 import { WORDMARK_ROWS_ART } from "./wordmark";
 import { paintLattice } from "./lattice.svelte";
 import { stationsFor, worldFor } from "./stations";
+import { GRAPHS, WORLD_GRAPHS } from "./world/control-flow-graph";
 import type { GlyphMatrix } from "./glyph-matrix.svelte";
 import type { Region } from "./regions.svelte";
 import { SignalPlayer } from "./signal.svelte";
@@ -497,8 +498,11 @@ function paintStatus(deps: PaintDeps, out: Region[]): void {
       cols - linkWidth - 2,
       mobile ? markTop + 2 : markTop,
       linkWidth,
-      mobile ? "SITE \u2197" : "SOVEXA.XYZ \u2197",
-      "home",
+      // The bar used to offer this site's own domain, which on this site is a link
+      // that goes nowhere the reader has not already been. The org on GitHub is a
+      // real destination and the one a lab's bar should carry.
+      mobile ? "ORG \u2197" : "GITHUB \u2197",
+      "start",
     ),
   );
   // The live caret. Its row is the one above the mark's first row: the mark is six
@@ -606,15 +610,18 @@ function paintGraph(deps: PaintDeps): void {
   if (claimX >= left + caption.length + 2) {
     grid.text(claimX, bay.y + 1, shimmer(claim, state.pageStart, state.now, deps.reduced), 2, 0, claim.length);
   }
-  if (claimX > left + "CONTROL FLOW".length + 2) {
-    grid.text(claimX, bay.y + 1, shimmer(claim, state.pageStart, state.now, deps.reduced), 2, 0, claim.length);
-  }
   grid.text(left, bay.y + 2, mode.field, 2, 0, width);
   const footTop = world.y + world.h;
   if (footTop + 3 <= bay.y + bay.h) {
+    // These counts are read from the same graph the view draws. They used to be
+    // typed in as "BLOCKS 11 / EDGES 14" over all three worlds, none of which has
+    // eleven blocks - the readout was the one measurement on screen and it was made
+    // up. Now it cannot disagree with the picture above it.
+    const graph = GRAPHS[WORLD_GRAPHS[state.mode]];
     grid.text(left, footTop, "sub_140001000", 1, 0, width);
-    grid.text(left, footTop + 1, "BLOCKS 11 / EDGES 14", 2, 0, width);
-    grid.text(left, footTop + 2, "VIEW 100% / GRID 8x8", 2, 0, width);
+    grid.text(left, footTop + 1, `BLOCKS ${graph.blocks.length} / EDGES ${graph.edges.length}`, 2, 0, width);
+    // The bay's own interior size, which is the grid the view is actually drawn on.
+    grid.text(left, footTop + 2, `VIEW 100% / GRID ${world.w}x${world.h}`, 2, 0, width);
   }
   // The segment's two claims fill the last rows of the bay, so it ends on content.
   mode.lines.forEach((line, index) => {
@@ -864,7 +871,10 @@ function paintDetail(
         bar(deps, "detail-next", x + w - 12, navRow, 9, "NEXT >", false, () => deps.pageDetail(1)),
       );
   }
-  out.push(linkControl(deps, "detail-source", left, y + h - 6, width, "SOURCE: SOVEXA.XYZ \u2197", "home", true));
+  // The footer used to offer this site's own domain, which is not a destination from
+  // inside this site. A task detail's useful outbound link is the tool the task runs
+  // on, so it points at the idamcp repository instead.
+  out.push(linkControl(deps, "detail-source", left, y + h - 6, width, "IDAMCP REPO \u2197", "pricing", true));
   const half = Math.floor((width - 2) / 2);
   if (saved) out.push(linkControl(deps, "detail-pricing", left, y + h - 4, half, "PRICING \u2197", "pricing"));
   else
