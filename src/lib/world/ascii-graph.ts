@@ -73,7 +73,7 @@ const LAYOUTS: Record<GraphVariant, AsciiGraph> = {
     blocks: [
       { address: "140001000", instruction: "push rbp", col: 0, row: 0, width: 12 },
       { address: "14000100C", instruction: "test rax", col: 14, row: 0, width: 12 },
-      { address: "140001018", instruction: "jz +0F", col: 28, row: 0, width: 12 },
+      { address: "140001018", instruction: "jz fail", col: 28, row: 0, width: 12 },
       { address: "14000102A", instruction: "ret", col: 41, row: 0, width: 11 },
       { address: "140002100", instruction: "int3", col: 28, row: 9, width: 12 },
     ],

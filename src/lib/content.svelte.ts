@@ -85,7 +85,7 @@ export const modes: Record<ModeId, TerminalMode> = {
     number: "01",
     slug: "overview",
     name: "A SMALL LAB. REAL TOOLS.",
-    menu: "1 OVERVIEW",
+    menu: "01 OVERVIEW",
     // Fifty columns is the viewport bay's text width on desktop; the previous
     // wording ran to fifty-three and clipped "REVERSING." to "REVERSI", visible on
     // the opening segment every load. Forty-four leaves slack for edits.
@@ -119,7 +119,7 @@ export const modes: Record<ModeId, TerminalMode> = {
     number: "02",
     slug: "library",
     name: "WHAT THE LAB SHIPS",
-    menu: "2 LIBRARY",
+    menu: "02 LIBRARY",
     field: "TOOLS AND WEIGHTS. ONE RELEASE PER LINE.",
     shortField: "TOOLS. WEIGHTS. ONE PER LINE.",
     projection: "TOOLS <-> WEIGHTS <-> RELEASES",
@@ -145,7 +145,7 @@ export const modes: Record<ModeId, TerminalMode> = {
     number: "03",
     slug: "method",
     name: "EVIDENCE FIRST",
-    menu: "3 METHOD",
+    menu: "03 METHOD",
     field: "THE BINARY IS THE ONLY SOURCE OF TRUTH.",
     shortField: "THE BINARY DECIDES.",
     projection: "READ -> PROVE -> WRITE",

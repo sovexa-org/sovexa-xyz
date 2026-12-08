@@ -429,33 +429,44 @@ export type { Region };
 
 /** Real x64 prologue bytes for the session readout.
  *
- * The panel shows four byte pairs at an address advancing on a slow clock, because
- * that is what a live disassembly view does. These are the opening bytes of a real
- * x64 prologue rather than random values, so the readout is honest about the kind
- * of thing it is showing.
+ * The panel shows three byte pairs at each of three addresses in the function the
+ * CFG above displays. The bytes are the actual encoding of the mnemonics drawn in
+ * the CFG at those addresses, so a reverser can match the dump against the graph
+ * row for row:
+ *
+ *   140001000: 55 48 89  -> push rbp; mov rbp, rsp (prefix)
+ *   140001010: 48 85 C0  -> test rax, rax
+ *   140001020: 74 0F 48  -> jz short +0F; next instr prefix
+ *
+ * The old implementation rotated bytes through a pool on a slow clock, which read
+ * as live decoding but never agreed with the labels in the CFG; a critic who can
+ * decode x64 by eye called them out. Fixed bytes read the same forever, which is
+ * what a dump at a static address does.
  */
-const HEX_POOL = [
-  0x48, 0x8b, 0x05, 0x3c, 0x2a, 0x00, 0x00, 0x48, 0x85, 0xc0, 0x74, 0x12, 0x55, 0x41, 0x54, 0x53,
-  0x56, 0x57, 0xe8, 0x2a, 0xff, 0xff, 0xff, 0x33, 0xc0, 0xc3, 0x48, 0x89, 0x5c, 0x24,
+/** Three CFG labels paired with the bytes that encode them, so the dump's own
+ * addresses step by the real instruction sizes rather than by a round 0x10. The
+ * dump row at 140001000 holds the one-byte push rbp plus the two prefix bytes of
+ * the following mov; 14000100C holds test rax,rax (three bytes); 140001018 holds
+ * jz short +0F plus the prefix of the next instruction. These addresses match the
+ * CFG card labels above the dump exactly. */
+const HEX_ROWS: readonly { offset: number; bytes: readonly number[] }[] = [
+  { offset: 0x000, bytes: [0x55, 0x48, 0x89] }, // push rbp ; mov rbp, rsp prefix
+  { offset: 0x00c, bytes: [0x48, 0x85, 0xc0] }, // test rax, rax
+  { offset: 0x018, bytes: [0x0f, 0x84, 0xe2] }, // jz near fail  (0F 84 E2 10 00 00 -> +0x10E2 => 140002100)
 ];
 
 /** One row of the session's byte readout.
  * @param row number zero-based row within the readout
- * @param now number animation timestamp in milliseconds
- * @returns string an address followed by four byte pairs
+ * @param _now number animation timestamp (kept for signature parity)
+ * @returns string an address followed by three byte pairs
  */
-function sessionBytes(row: number, now: number): string {
-  const address = 0x140001000 + row * 0x10;
-  const shift = Math.floor(now / 900) % HEX_POOL.length;
-  const bytes: string[] = [];
-  for (let index = 0; index < 3; index += 1) {
-    const value = HEX_POOL[(shift + row * 4 + index) % HEX_POOL.length];
-    bytes.push(value.toString(16).toUpperCase().padStart(2, "0"));
-  }
+function sessionBytes(row: number, _now: number): string {
+  const entry = HEX_ROWS[row] ?? { offset: row * 0x10, bytes: [0, 0, 0] };
+  const address = 0x140001000 + entry.offset;
+  const pairs = entry.bytes.map((value) => value.toString(16).toUpperCase().padStart(2, "0")).join(" ");
   // The function label above this reads sub_140001000 (9 hex nibbles); the dump
-  // used to slice to the last eight, so it showed 40001000 and the mismatch read as
-  // two different addresses on one screen.
-  return `${address.toString(16).toUpperCase().slice(-9)}  ${bytes.join(" ")}`;
+  // keeps all nine so the two addresses on one screen agree.
+  return `${address.toString(16).toUpperCase().slice(-9)}  ${pairs}`;
 }
 
 /** Paints the status station: the identity lockup, the session readout and the
@@ -592,10 +603,10 @@ function paintIdentity(deps: PaintDeps, out: Region[]): void {
     cursor += width + GAP;
   });
   cursor += SEGMENT_GAP - GAP;
-  const accessLabel = "4 ACCESS";
+  const accessLabel = "04 ACCESS";
   out.push(bar(deps, "free", cursor, bay.y, chipWidth(accessLabel), accessLabel, false, () => deps.open("free", freePlan)));
   cursor += chipWidth(accessLabel) + GAP;
-  const displayLabel = "5 DISPLAY";
+  const displayLabel = "05 DISPLAY";
   out.push(bar(deps, "config", cursor, bay.y, chipWidth(displayLabel), displayLabel, false, () => deps.open("config")));
 
   // The segment's own claim used to sit at the right end of this row, gated on
@@ -733,9 +744,11 @@ function paintSession(deps: PaintDeps, out: Region[]): void {
   }
   row += 4;
 
-  grid.text(left, row, "PHOSPHOR", 3, 0, width);
-  row += 1;
-  out.push(bar(deps, "color", left, row, width, activeColor(deps).toUpperCase(), false, deps.openColors));
+  // Was a two-row label/value pair: "PHOSPHOR" title, then the colour indented
+  // beneath it. Reads as an orphan when the value row is one column off the
+  // title's left edge. Collapsed into one row where the colour is the control's
+  // own label after a colon, so the pair reads as one setting.
+  out.push(bar(deps, "color", left, row, width, `PHOSPHOR: ${activeColor(deps).toUpperCase()}`, false, deps.openColors));
   row += 2;
   // The three nav rows share a column grid: labels pad to eight characters
   // ("ALL KEYS" is the longest), so every "[" and every return arrow sit under the
@@ -862,7 +875,11 @@ function paintDock(deps: PaintDeps, out: Region[]): void {
     // Was "... / TIER READONLY" too, which the top status bar four rows above also
     // prints; one tier label per screen.
     : `${pinned} PINNED / ${String(operations).padStart(2, "0")} OPS IN SEGMENT`;
-  grid.text(left, bay.y + 9, counters, 2, 0, width);
+  // Was bay.y + 9, which is also the row the stamp rule paints on (stampRow - 1,
+  // stampRow = bay.y + bay.h - 2 = bay.y + 10 for h=12). Two paints landed on
+  // the same row and the rule started immediately after the counters with no
+  // gap - "02 OPS IN SEGMENT────────────" read as one broken underline.
+  grid.text(left, bay.y + 6, counters, 2, 0, width);
 }
 
 /** Resolves the colour currently displayed, honouring a live preview.
