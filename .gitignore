@@ -9,3 +9,7 @@ dist/
 __pycache__/
 glyphs/.build/
 .tmp/
+
+# Wrangler local state: auth cache, build cache, local KV/D1 emulations.
+# None of it belongs in version control.
+.wrangler/

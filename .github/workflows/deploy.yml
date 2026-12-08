@@ -1,0 +1,60 @@
+# Builds the site on every push and PR and deploys it to Cloudflare Pages.
+# Pushes to main publish the production URL; every other branch publishes to a
+# preview URL named after the branch so a reviewer can see a change before merge.
+#
+# One-time setup lives in DEPLOY.md: create the Cloudflare Pages project, mint
+# an API token with Pages:Edit, add CLOUDFLARE_API_TOKEN and
+# CLOUDFLARE_ACCOUNT_ID as GitHub repository secrets, point a git remote at
+# this repo.
+
+name: Deploy to Cloudflare Pages
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+concurrency:
+  # Only one deploy per branch in flight; a new push cancels the previous run.
+  group: deploy-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+  deployments: write
+  pull-requests: write
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    name: Build and deploy
+    steps:
+      - name: Check out the source
+        uses: actions/checkout@v4
+
+      - name: Install Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: npm
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Type-check
+        run: npm run check
+
+      - name: Build
+        # The build step runs scripts/check-copy.ts and scripts/build-embeds.ts
+        # before vite build, so a copy overrun or broken embed fails the deploy
+        # instead of shipping to production.
+        run: npm run build
+
+      - name: Deploy to Cloudflare Pages
+        uses: cloudflare/wrangler-action@v3
+        with:
+          apiToken: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          accountId: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          command: pages deploy dist --project-name=sovexa --branch=${{ github.head_ref || github.ref_name }}
+          gitHubToken: ${{ secrets.GITHUB_TOKEN }}
