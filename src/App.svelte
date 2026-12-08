@@ -114,6 +114,22 @@
     if (event.key.startsWith("Arrow")) {
       event.preventDefault();
       state.keyboard = true;
+      // A focused slider consumes Left/Right to change its own value; every
+      // other control uses the arrow to move focus spatially, as the reference
+      // does. Without this a range is focusable but cannot be adjusted.
+      const slider = instance.regions.find((entry) => entry.id === state.focus);
+      if (
+        slider?.range &&
+        slider.onChange &&
+        (event.key === "ArrowLeft" || event.key === "ArrowRight")
+      ) {
+        const next = Math.max(
+          0,
+          Math.min(1, (slider.value ?? 0) + (event.key === "ArrowRight" ? 0.05 : -0.05)),
+        );
+        slider.onChange(next);
+        return;
+      }
       const id = regionToward(instance.regions, state.focus ?? state.mode, event.key);
       if (id) instance.focusRegion(id);
       return;
