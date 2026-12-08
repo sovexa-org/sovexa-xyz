@@ -54,7 +54,7 @@ const DESKTOP: StationGrid = {
   identity: { x: 2, y: 8, w: 80, h: 1 },
   viewport: { x: 2, y: 9, w: 54, h: 24 },
   session: { x: 58, y: 9, w: 24, h: 24 },
-  dock: { x: 2, y: 33, w: 80, h: 12 },
+  dock: { x: 2, y: 35, w: 80, h: 10 },
 };
 
 /** The graph fills its bay's interior, less two rows of caption and readout. */

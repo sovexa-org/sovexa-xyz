@@ -675,15 +675,16 @@ function paintGraph(deps: PaintDeps): void {
     grid.text(left, footTop + 2, `VIEW ${state.zoom}% / GRID ${world.w}x${world.h}`, 2, 0, width);
   }
   // The segment's two claims fill the last rows of the bay, so it ends on content.
-  // The gate used to be `row > footTop + 3`, which demanded an empty row between
-  // the VIEW readout and the first claim. The bay is exactly deep enough for the
-  // readout and both claims when they sit contiguous, so the one-row gap meant line
-  // index zero fell off the top of the test and the only line painted was line one.
-  // Half of the segment's own tagline went missing on every load.
-  mode.lines.forEach((line, index) => {
-    const row = bay.y + bay.h - 2 + index;
-    if (row >= footTop + 3) grid.text(left, row, line, 2, 0, width);
-  });
+  // The segment's tagline closes the bay, dimmer than the stats above so the
+  // graph stats and the segment claim do not read as one text block. Was both
+  // lines of mode.lines painted contiguous with the readout; shrunk to the
+  // second (the stronger of the two) so the bay ends on breathing room above
+  // and the one strong line below.
+  const tagline = mode.lines[1] ?? mode.lines[0];
+  // Tone 2, not 7: tone 7 (same as the footer's MIT LICENCE) was almost
+  // unreadable through the bloom. The blank row above the tagline carries the
+  // "separate from stats" signal; the tone stays normal so the line is legible.
+  if (tagline) grid.text(left, bay.y + bay.h - 1, tagline, 2, 0, width);
 }
 
 /** Paints the session station: the operation catalog, a live byte readout and the
@@ -820,7 +821,9 @@ function paintDock(deps: PaintDeps, out: Region[]): void {
 
   // Actions run in a row rather than down a column with leaders: at the foot of a
   // dock they are keys, not calls to action.
-  const actionRow = bay.y + 4;
+  // Was bay.y + 4, which sits directly under the prompt row (bay.y + 3). A one-
+  // row gap stops the action bar reading as a continuation of the prompt.
+  const actionRow = bay.y + 5;
   // Three items do not fit a narrow dock at full length, so the labels shorten
   // rather than the last one being clipped off the right edge.
   const compact = state.mobile;
@@ -836,17 +839,9 @@ function paintDock(deps: PaintDeps, out: Region[]): void {
   out.push(
     linkControl(deps, "start", cursor, actionRow, compact ? 9 : 12, compact ? "[G] ORG" : "[G] THE ORG", "start"),
   );
-
-  // The save line used to read "EACH CALL SAVES THE DATABASE FIRST" while the tier
-  // four rows up said READONLY. Those cannot both be true: idamcp only saves the IDB
-  // before a call at the triage and unsafe tiers, and readonly exists precisely so a
-  // session cannot write. The line now names the tiers that actually save.
-  if (!state.mobile) grid.text(left, bay.y + 5, "ARROWS MOVE / ENTER OPENS / TAB CYCLES", 2, 0, width);
-  if (!state.mobile) grid.text(left, bay.y + 7, "PY_EXEC RUNS PYTHON INSIDE THE IDA PROCESS", 2, 0, width);
-  // Previously "TRIAGE AND UNSAFE SAVE THE IDB" parsed as a verb phrase; "TIERS"
-  // in front fixes which word is the noun without lengthening the line enough to
-  // matter.
-  if (!state.mobile) grid.text(left, bay.y + 8, "TRIAGE AND UNSAFE TIERS SAVE THE IDB BEFORE EACH CALL", 2, 0, width);
+  // Removed: generic ARROWS MOVE hint (lives in the ALL KEYS dialog) and two
+  // PY_EXEC doc lines (duplicate the segment copy). The dock reads cleaner with
+  // breathing room between log, prompt, actions, rule and stamp.
 
   // The dock closes on a build stamp, which is what a terminal signs off with.
   // Without it the last four rows were empty and the screen appeared cut short.
@@ -859,25 +854,8 @@ function paintDock(deps: PaintDeps, out: Region[]): void {
   for (let column = left; column < left + width; column += 1) grid.put(column, stampRow - 1, "\u2500", 7, 0);
   grid.text(left, stampRow, stamp, 2, 0, width);
   if (!state.mobile) grid.text(left + width - 10, stampRow, "MIT LICENCE", 7, 0, 11);
-  // Counters rather than a leader line: what the session has done, which is what a
-  // dock reports while it waits.
-  //
-  // The segment figure used to be `modes[state.mode].menu.length`, which is the
-  // character count of the menu label - "1 AGENT SURFACE" is fifteen characters, so
-  // the dock claimed fifteen segments. It now counts the operations filed under the
-  // active segment's category, which is a number the screen can be held to.
-  const operations = cases.filter((entry) => entry.category === modes[state.mode].category).length;
-  const pinned = String(state.saved.length).padStart(2, "0");
-  const counters = state.mobile
-    ? `${pinned} PINNED / ${String(operations).padStart(2, "0")} OPS`
-    // Was "... / TIER READONLY" too, which the top status bar four rows above also
-    // prints; one tier label per screen.
-    : `${pinned} PINNED / ${String(operations).padStart(2, "0")} OPS IN SEGMENT`;
-  // Was bay.y + 9, which is also the row the stamp rule paints on (stampRow - 1,
-  // stampRow = bay.y + bay.h - 2 = bay.y + 10 for h=12). Two paints landed on
-  // the same row and the rule started immediately after the counters with no
-  // gap - "02 OPS IN SEGMENT────────────" read as one broken underline.
-  grid.text(left, bay.y + 6, counters, 2, 0, width);
+  // Removed PINNED/OPS counters - the examples list and the ALL KEYS dialog
+  // surface the same information where a user who cares about it will look.
 }
 
 /** Resolves the colour currently displayed, honouring a live preview.
