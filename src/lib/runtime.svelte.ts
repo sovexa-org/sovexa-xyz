@@ -476,7 +476,16 @@ export class TerminalRuntime {
    * @returns void
    */
   setCategory = (category: CategoryId): void => {
-    this.state.category = category;
+    // The three category tabs and the three segments are the same three things, now
+    // that each segment names the category whose own description names it back.
+    // Picking a tab is therefore picking a segment, and routing through setMode keeps
+    // the strip and the dialog agreeing: setting only the category left the strip on
+    // one segment while the tab highlighted another and the session bay listed a
+    // third's operations. setMode returns early when the segment is already active,
+    // so the category is written directly in that case rather than being lost.
+    const mode = (Object.keys(modes) as ModeId[]).find((id) => modes[id].category === category);
+    if (mode && mode !== this.state.mode) this.setMode(mode);
+    else this.state.category = category;
     this.state.selection = 0;
     this.state.listPage = 0;
     this.state.detailStart = performance.now();

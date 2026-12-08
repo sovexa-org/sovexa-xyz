@@ -56,7 +56,9 @@ export class TerminalState {
   dialogClosing = 0;
   selection = $state(0);
   message = $state<Story | null>(null);
-  category = $state<CategoryId>("people");
+  // Matches the default mode above: cloud is the devs category. These two drifting
+  // apart meant a fresh session opened the EXAMPLES dialog with no tab selected.
+  category = $state<CategoryId>("devs");
   listPage = 0;
   detailPage = 0;
   detailPages = 1;

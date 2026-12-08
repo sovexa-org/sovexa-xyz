@@ -88,7 +88,12 @@ export const modes: Record<ModeId, TerminalMode> = {
     shortField: "IDA OVER MCP. NO GUI.",
     projection: "BINARY <-> IDALIB <-> AGENT",
     mobileProjection: "BINARY -> AGENT",
-    category: "people",
+    // Each segment names the category whose own description names it back. The three
+    // values were permuted, so the AGENT SURFACE segment listed the OUTPUTS category
+    // and the OUTPUT segment listed TOOLING - the EXAMPLES dialog showed tabs reading
+    // REVERSERS / TOOLING / OUTPUTS while the segments above them were AGENT SURFACE /
+    // LAB METHOD / OUTPUT, and picking one answered with the other's cases.
+    category: "devs",
     lines: [
       "ONE PY_EXEC CALL REACHES THE WHOLE IDA API.",
       "HEADLESS IDALIB. NO GUI WINDOW OPEN.",
@@ -110,7 +115,9 @@ export const modes: Record<ModeId, TerminalMode> = {
     shortField: "THE BINARY DECIDES.",
     projection: "READ -> PROVE -> WRITE",
     mobileProjection: "READ -> PROVE",
-    category: "teams",
+    // people, whose own description is "READ, PROVE, THEN WRITE IT DOWN" - the same
+    // sentence this segment projects.
+    category: "people",
     lines: [
       "READ THE BYTES. PROVE THE CLAIM. THEN WRITE IT DOWN.",
       "NO OFFSET GOES IN A NOTE WITHOUT A CHECK.",
@@ -132,7 +139,8 @@ export const modes: Record<ModeId, TerminalMode> = {
     shortField: "C, XREFS, SIGS, NOTES.",
     projection: "IDB -> C / XREFS / SIGS",
     mobileProjection: "IDB -> OUTPUT",
-    category: "devs",
+    // teams, labelled OUTPUTS, described as "WHAT THE ANALYSIS LEAVES BEHIND".
+    category: "teams",
     lines: [
       "DECOMPILED C, CROSS-REFERENCES AND BYTE SIGNATURES.",
       "PLUS A SAVED DATABASE THAT OUTLIVES THE CALL.",
@@ -216,9 +224,16 @@ export const phosphors: Phosphor[] = [
 ];
 
 export const categories: Category[] = [
-  { id: "people", label: "REVERSERS", description: "READ, PROVE, THEN WRITE IT DOWN" },
-  { id: "devs", label: "TOOLING", description: "THE AGENT SURFACE AND ITS TIERS" },
-  { id: "teams", label: "OUTPUTS", description: "WHAT THE ANALYSIS LEAVES BEHIND" },
+  // Ordered as the segment strip is ordered - AGENT SURFACE, LAB METHOD, OUTPUT - so
+  // switching segment moves the EXAMPLES selection to the tab in the same position.
+  // Labelled with the segment each one filters, because they are the same three
+  // things: the strip above the graph and the tabs inside EXAMPLES select from one
+  // list. They read REVERSERS / TOOLING / OUTPUTS before, a second vocabulary for a
+  // strip that already had one, so a reader had to work out that "REVERSERS" meant
+  // "LAB METHOD".
+  { id: "devs", label: "AGENT SURFACE", description: "THE AGENT SURFACE AND ITS TIERS" },
+  { id: "people", label: "LAB METHOD", description: "READ, PROVE, THEN WRITE IT DOWN" },
+  { id: "teams", label: "OUTPUT", description: "WHAT THE ANALYSIS LEAVES BEHIND" },
 ];
 
 export const cases: CaseStudy[] = [
@@ -360,10 +375,7 @@ export const team: Member[] = [
     role: "FOUNDER",
     note: "Started Sovexa.",
     bio: "Started Sovexa and builds the reversing tools, starting with idamcp: IDA Pro behind one MCP code tool, driven through headless idalib.",
-    links: [
-      { label: "GITHUB", href: "https://github.com/sovexa-org" },
-      { label: "SITE", href: "https://sovexa.xyz/" },
-    ],
+    links: [{ label: "GITHUB", href: "https://github.com/sovexa-org" }],
   },
   {
     name: "VIBHEK SONI",

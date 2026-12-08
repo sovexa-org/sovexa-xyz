@@ -116,7 +116,12 @@
     }
     if (event.key === "Escape") {
       event.preventDefault();
-      if (state.dialog) instance.close();
+      // Escape is advertised as CANCEL in the colour picker, and a preview writes
+      // both the preview id and the live palette. The generic close left the
+      // previewed colour on screen after the dialog was gone, so the picker's own
+      // restoring path is used when it is the one open.
+      if (state.dialog === "colors") instance.returnFromColors();
+      else if (state.dialog) instance.close();
       else {
         state.focus = state.mode;
         state.keyboard = true;
@@ -429,7 +434,7 @@
       <p>THE VISUAL LINK IS UNAVAILABLE.</p>
       <p>Enable WebGL, then reconnect to the Sovexa terminal.</p>
       <button onclick={() => location.reload()}>RECONNECT ↵</button>
-      <a href="https://sovexa.xyz/" target="_blank" rel="noopener noreferrer">VISIT SOVEXA ↗</a>
+      <a href="https://github.com/sovexa-org" target="_blank" rel="noopener noreferrer">SOVEXA ON GITHUB ↗</a>
     </div>
   {/if}
 </main>
