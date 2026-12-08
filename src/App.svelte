@@ -193,7 +193,11 @@
       canvas.setAttribute("role", "application");
       canvas.setAttribute(
         "aria-label",
-        "Ardor character terminal. Arrow keys select controls; Enter opens them.",
+        "Ardor character terminal. Arrow keys select controls; Enter opens them. " +
+          "Keys 1, 2 and 3 explore cloud work, private team collaboration and real " +
+          "serverless apps. C chooses a color. U opens the current story. K opens a " +
+          "secret ASCII signal. Shift with arrow keys rotates the 3D image. Press " +
+          "question mark for all shortcuts. Enter or Escape skips the introduction.",
       );
       instance.bindCanvas(canvas);
     }
@@ -219,8 +223,29 @@
   <title>Ardor Retro Computer — Explore Ardor on a Phosphor CRT</title>
   <meta
     name="description"
-    content="Explore Ardor on a 1980s phosphor terminal: animated ASCII worlds, eight CRT colors and a live command line."
+    content="Explore Ardor on a 1980s phosphor terminal: animated ASCII worlds, eight CRT colors and a live command line — an interactive retro page built in Ardor."
   />
+  <meta property="og:title" content="Ardor Retro Computer — Explore Ardor on a Phosphor CRT" />
+  <meta
+    property="og:description"
+    content="Explore Ardor on a 1980s phosphor terminal: animated ASCII worlds, eight CRT colors and a live command line — an interactive retro page built in Ardor."
+  />
+  <meta property="og:image" content="https://ardor.cloud/og.png" />
+  <meta property="og:image:type" content="image/png" />
+  <meta property="og:image:width" content="1200" />
+  <meta property="og:image:height" content="630" />
+  <meta property="og:image:alt" content="One agent. Every app. Any task. — Ardor" />
+  <meta name="twitter:card" content="summary_large_image" />
+  <meta name="twitter:title" content="Ardor Retro Computer — Explore Ardor on a Phosphor CRT" />
+  <meta
+    name="twitter:description"
+    content="Explore Ardor on a 1980s phosphor terminal: animated ASCII worlds, eight CRT colors and a live command line — an interactive retro page built in Ardor."
+  />
+  <meta name="twitter:image" content="https://ardor.cloud/og.png" />
+  <meta name="twitter:image:alt" content="One agent. Every app. Any task. — Ardor" />
+  <meta name="twitter:image:type" content="image/png" />
+  <meta name="twitter:image:width" content="1200" />
+  <meta name="twitter:image:height" content="630" />
 </svelte:head>
 
 <main class="screen-holder" aria-label="Ardor interactive product explorer">
