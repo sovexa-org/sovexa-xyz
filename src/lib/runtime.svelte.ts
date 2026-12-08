@@ -685,6 +685,24 @@ export class TerminalRuntime {
     this.view?.setRotation(this.state.rotation);
   }
 
+  /** Steps the world camera in or out, matching the reference's key binding.
+   * @param direction number negative to zoom in, positive to zoom out
+   * @returns void
+   */
+  zoomView(direction: number): void {
+    this.view?.zoom(direction);
+  }
+
+  /** Returns the world camera and orbit to their default framing.
+   * @returns void
+   */
+  resetView(): void {
+    this.state.rotation = 0;
+    this.view?.resetView();
+    this.setStatus("View reset. Shift + arrows rotates the image.");
+    this.audio.tick();
+  }
+
   /** Moves focus to the region nearest a pointer position.
    * @param point {x,y} grid coordinate
    * @returns void

@@ -141,16 +141,10 @@
       t: () => instance.toggleMosaic(),
       b: () => instance.replayIntro(),
       s: () => instance.startScan(),
-      r: () => {
-        instance.setRotation(0);
-        instance.state.lens = 0.11;
-      },
-      "+": () => {
-        instance.state.lens = Math.max(0.02, instance.state.lens - 0.02);
-      },
-      "-": () => {
-        instance.state.lens = Math.min(0.24, instance.state.lens + 0.02);
-      },
+      r: () => instance.resetView(),
+      "+": () => instance.zoomView(-1),
+      "=": () => instance.zoomView(-1),
+      "-": () => instance.zoomView(1),
       "/": () => commandInput?.focus(),
     };
     if (state.dialog && !["config", "rickroll", "colors"].includes(state.dialog)) return;

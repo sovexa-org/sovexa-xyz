@@ -125,10 +125,12 @@
     },
     zoom: (direction: number) => {
       zoomTarget = Math.max(8, Math.min(23, zoomTarget + direction * 0.65));
+      hasZoomed = true;
     },
     resetView: () => {
-      zoomTarget = CAMERA.distance;
+      zoomTarget = baseDistanceValue;
       rotationValue = 0;
+      hasZoomed = false;
     },
     reflow: (cols: number, rows: number, rect: { x: number; y: number; w: number; h: number }) => {
       // The terminal buffer spans the whole grid; the world buffer covers only
@@ -137,6 +139,11 @@
       terminal.setSize(cols * CELL_WIDTH, rows * CELL_HEIGHT);
       worldCamera.aspect = (rect.w * CELL_WIDTH) / (rect.h * CELL_HEIGHT);
       worldCamera.updateProjectionMatrix();
+      // Narrow viewports get a longer default distance so the scene still fits
+      // across, and an explicit zoom is left alone once the user has chosen one.
+      const baseDistance = rect.w * CELL_WIDTH < 500 ? 14.3 : 13.2;
+      baseDistanceValue = baseDistance;
+      if (!hasZoomed) zoomTarget = baseDistance;
     },
     setScan: (y: number) => {
       // Every world solid shares this uniform, so one write moves the lit band
@@ -147,7 +154,8 @@
 
   let rotationValue = $state(initial.rotation);
   let zoomTarget = $state(13.2);
-  const CAMERA = { yaw: 0.3, pitch: 0.22, distance: 13.2 };
+  let baseDistanceValue = $state(13.2);
+  let hasZoomed = $state(false);
 
   $effect(() => {
     onReady(view);
@@ -200,7 +208,7 @@
 </script>
 
 <T.Group bind:ref={worldGroup}>
-  <WorldCamera {worldCamera} {mode} {auto} {reduced} rotation={rotationValue + rotation} />
+  <WorldCamera {worldCamera} {mode} {auto} {reduced} rotation={rotationValue + rotation} distance={zoomTarget} />
   {#if mode === "cloud"}
     <CloudWorld {reduced} {auto} />
   {:else if mode === "team"}
