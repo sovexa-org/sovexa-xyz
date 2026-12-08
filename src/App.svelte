@@ -105,8 +105,13 @@
     }
     if (event.metaKey || event.ctrlKey || event.altKey) return;
     if (state.phase !== "ready" && ["Enter", " ", "Escape"].includes(event.key)) {
-      instance.skipIntro();
+      // The reference marks the interaction as keyboard-driven before skipping,
+      // which is what makes the focused control paint its `>` marker as soon as
+      // the terminal appears. Without it the ready screen opens with no visible
+      // focus even though the keyboard is what dismissed the introduction.
       event.preventDefault();
+      state.keyboard = true;
+      instance.skipIntro();
       return;
     }
     if (event.key === "Escape") {
@@ -188,11 +193,18 @@
       return;
     }
     if (event.key === "Enter" || event.key === " ") {
-      const region = instance.regions.find((entry) => entry.id === state.focus);
-      if (region) {
-        event.preventDefault();
-        region.callback();
-      }
+      // The reference marks the interaction as keyboard-driven here too, and
+      // falls back to the current world's own control when nothing is focused.
+      // Without both, dismissing the introduction with Enter leaves the ready
+      // screen with no visible focus marker even though a key opened it.
+      event.preventDefault();
+      state.keyboard = true;
+      if (event.repeat) return;
+      const region =
+        instance.regions.find((entry) => entry.id === state.focus) ??
+        instance.regions.find((entry) => entry.id === state.mode) ??
+        instance.regions[0];
+      region?.callback();
       return;
     }
     const key = event.key.toLowerCase();
