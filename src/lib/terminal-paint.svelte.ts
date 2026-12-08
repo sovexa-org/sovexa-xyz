@@ -747,7 +747,7 @@ function paintSession(deps: PaintDeps, out: Region[]): void {
   // beneath it. Reads as an orphan when the value row is one column off the
   // title's left edge. Collapsed into one row where the colour is the control's
   // own label after a colon, so the pair reads as one setting.
-  out.push(bar(deps, "color", left, row, width, `PHOSPHOR: ${activeColor(deps).toUpperCase()}`, false, deps.openColors));
+  out.push(plain(deps, "color", left, row, width, `PHOSPHOR: ${activeColor(deps).toUpperCase()}`, deps.openColors));
   row += 2;
   // The three nav rows share the dock's shortcut grammar: [KEY] LABEL. Putting the
   // key first lines every [ up under one column and matches the dock action row,
