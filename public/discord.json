@@ -16,9 +16,9 @@
           "accessory": {
             "type": 11,
             "media": {
-              "url": "https://sovexa.xyz/icon-512.png"
+              "url": "https://sovexa.xyz/embed-mark.png"
             },
-            "description": "Sovexa winged mark"
+            "description": "Sovexa terminal card: dot lattice ground, winged mark and SOVEXA wordmark"
           }
         },
         {
@@ -33,6 +33,22 @@
         {
           "type": 10,
           "content": "### MODIFIED WEIGHTS — Open-weight models, tuned for reversing.\n-# CHECKPOINTS FINE-TUNED ON DISASSEMBLY, LIFTED C AND BINARY PATCHES.\n-# SHIPPED AS GGUF AND SAFETENSORS WITH A HASH BOARD.\n-# EACH RELEASE CARRIES ITS OWN EVAL AND ITS OWN TRAINING NOTE.\n**Status:** ANNOUNCED · **Surface:** LLAMA / QWEN / GEMMA"
+        },
+        {
+          "type": 14,
+          "divider": true,
+          "spacing": 1
+        },
+        {
+          "type": 12,
+          "items": [
+            {
+              "media": {
+                "url": "https://sovexa.xyz/embed-board.png"
+              },
+              "description": "Two product cards: IDAMCP (shipped) and MODIFIED WEIGHTS (announced), on the lab's dot lattice ground"
+            }
+          ]
         },
         {
           "type": 14,

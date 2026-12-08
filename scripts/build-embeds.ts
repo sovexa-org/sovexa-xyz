@@ -69,8 +69,12 @@ const components: unknown[] = [
         ],
         accessory: {
           type: 11,
-          media: { url: `${ORIGIN}/icon-512.png` },
-          description: "Sovexa winged mark",
+          // The embed-mark asset is drawn like the running terminal rather than as a
+          // flat logo tile: the dot lattice ground, the winged mark and the wordmark
+          // the terminal paints, so a Discord message looks like a cut of the site
+          // instead of a sticker of its mark.
+          media: { url: `${ORIGIN}/embed-mark.png` },
+          description: "Sovexa terminal card: dot lattice ground, winged mark and SOVEXA wordmark",
         },
       },
       { type: 14, divider: true, spacing: 1 },
@@ -82,6 +86,21 @@ const components: unknown[] = [
             .join("\n")}\n**Status:** ${tool.status} · **Surface:** ${tool.surface}`,
         },
       ]),
+      { type: 14, divider: true, spacing: 1 },
+      // A media gallery with the terminal-styled board, so the embed carries the
+      // same two-card product strip the OVERVIEW segment opens on. Discord renders
+      // a single-item gallery as a rounded card below the text, which is the most
+      // the v2 schema will do inside a container.
+      {
+        type: 12,
+        items: [
+          {
+            media: { url: `${ORIGIN}/embed-board.png` },
+            description:
+              "Two product cards: IDAMCP (shipped) and MODIFIED WEIGHTS (announced), on the lab's dot lattice ground",
+          },
+        ],
+      },
       { type: 14, divider: true, spacing: 1 },
       {
         type: 1,
