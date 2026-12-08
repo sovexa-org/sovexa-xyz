@@ -110,7 +110,8 @@ export class IntroSequence {
    *
    * @param draw object exposing the grid it paints into
    * @param now number animation-frame timestamp
-   * @returns void
+   * @param markFrame string[] optional sampled mark frame to land at the wipe point
+   * @returns {{id: string, x: number, y: number, w: number, h: number, label: string}} the skip control's rectangle
    */
   draw(
     draw: {
@@ -121,7 +122,7 @@ export class IntroSequence {
     },
     now: number,
     markFrame?: string[],
-  ): void {
+  ): { id: string; x: number; y: number; w: number; h: number; label: string } {
     const elapsed = this.elapsed(now);
     const seconds = elapsed * 0.001;
     const progress = Math.min(1, elapsed / this.duration);
@@ -270,11 +271,17 @@ export class IntroSequence {
       });
     }
 
-    // As the field clears, the Ardor mark lands at the presentation point. The
-    // reference composites this from a glyph texture; drawing it into the grid
-    // at the same position and opacity gives the same result without a second
-    // render target.
-
+    // The hint is the control's visible face, so its rectangle is what a
+    // pointer can click. Returning it keeps the drawn hint and the registered
+    // region in one place instead of duplicating the geometry.
+    return {
+      id: "boot-skip",
+      x: Math.floor((cols - hint.length) / 2),
+      y: rows - 3,
+      w: hint.length,
+      h: 1,
+      label: "Skip the introduction. Enter or Escape.",
+    };
   }
 
   /** How visible the rest of the screen is during the hand-off.

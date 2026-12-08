@@ -854,8 +854,10 @@ export class TerminalRuntime {
     // than the terminal, and hands over when the sequence finishes.
     if (this.state.phase === "intro") {
       this.grid.clear();
-      this.intro.draw(this.grid, this.state.now, this.mark.frame(0));
-      this.regions = [];
+      const skip = this.intro.draw(this.grid, this.state.now, this.mark.frame(0));
+      // The intro owns its own skip control, so the region comes from the same
+      // call that painted the hint rather than being re-derived here.
+      this.regions = [{ ...skip, callback: () => this.skipIntro() }];
       this.grid.flush(1, false);
       this.syncAccessibility();
       return;
@@ -1039,7 +1041,6 @@ export class TerminalRuntime {
         else this.focusCommand();
       },
       focusCommand: this.focusCommand,
-      skipIntro: this.skipIntro,
       audio: this.audio,
     };
   }
