@@ -23,7 +23,13 @@ from pathlib import Path
 import cv2
 import numpy as np
 
-SRC = Path(".tmp/sovexa-avatar.png")
+# The avatar travels with the repo so the trace is reproducible from a checkout
+# instead of depending on a network fetch.
+CANDIDATES = [
+    Path(__file__).parent / "branding" / "sovexa-avatar.png",
+    Path(".tmp/sovexa-avatar.png"),
+]
+SRC = next((path for path in CANDIDATES if path.exists()), CANDIDATES[0])
 OUT = Path("glyphs/sovexa-emblem.json")
 BAND = (128, 275)
 INK_THRESHOLD = 58
@@ -209,6 +215,8 @@ subpaths = [
 payload = {
     "source": "https://github.com/sovexa-org avatar 362198140",
     "trace": {
+        "cols": MARK_COLS,
+        "rows": MARK_ROWS,
         "band": list(BAND),
         "threshold": INK_THRESHOLD,
         "raster": [width, height],

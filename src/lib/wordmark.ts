@@ -1,6 +1,6 @@
 /** The SOVEXA wordmark as terminal cells, sampled by `glyphs/trace_wordmark.py`.
  *
- * Source artwork: G:/sovaware/assets/branding/sovexa-wordmark.png
+ * Source artwork: G:/vovaport/glyphs/branding/sovexa-wordmark.png
  * (480x27), reduced to 36 columns
  * and 4 glyph rows of U+2580/U+2584/U+2588 cells. That size was
  * measured: below it the counters in O and A close, above it the mark outgrows

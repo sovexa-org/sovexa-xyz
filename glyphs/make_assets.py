@@ -27,8 +27,8 @@ REPO = ROOT.parent
 EMBLEM = json.loads((ROOT / "sovexa-emblem.json").read_text(encoding="utf-8"))
 VIEW_W, VIEW_H = EMBLEM["view"]
 PATH = EMBLEM["d"]
-MARK_COLS = 14
-MARK_ROWS = 6
+MARK_COLS = EMBLEM["trace"]["cols"]
+MARK_ROWS = EMBLEM["trace"]["rows"]
 
 INK = {
     "white": "#E7ECEE",
@@ -73,6 +73,17 @@ def emblem_ts():
         "",
         f"export const MARK_COLS = {MARK_COLS};",
         f"export const MARK_ROWS = {MARK_ROWS};",
+        "",
+        "/** The emblem reduced to half-block cells, gated against the source raster.",
+        " *",
+        " * This is the verified reduction, not a second derivation: the trace reports",
+        " * zero differing cells against the artwork at this size. The browser draws",
+        " * these cells directly instead of re-sampling the path, which is what let a",
+        " * second implementation drift from the first.",
+        " */",
+        "export const EMBLEM_CELLS: readonly string[] = [",
+        ",\n".join(f"  {json.dumps(line)}" for line in EMBLEM["trace"]["halfBlocks"]),
+        "];",
         "",
     ]
     return "\n".join(lines)

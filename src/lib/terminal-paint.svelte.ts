@@ -432,8 +432,14 @@ function paintHeader(deps: PaintDeps, out: Region[]): void {
     1,
   );
   if (!mobile) out.push(linkControl(deps, "source", cols - 18, 2, 14, "SOVEXA.COM \u2197", "home", true));
-  out.push(brandMark(deps, 3, 4));
-  const left = mobile ? 14 : 17;
+  // The header is a lockup, not two things sharing a row: the emblem sits on the
+  // left, centred against the wordmark, with a vertical rule between them so the
+  // two read as one mark rather than as adjacent fragments.
+  const markTop = 5;
+  out.push(brandMark(deps, 3, markTop));
+  const ruleX = 3 + MARK_COLS + 1;
+  for (let row = markTop; row < markTop + 3; row += 1) grid.put(ruleX, row, "│", 7, 4);
+  const left = ruleX + 2;
   const width = cols - left - 4;
   grid.fill(left, 4, width, 5, " ", 5, 4);
   // The header band is five rows. The artwork needs four of them to keep the

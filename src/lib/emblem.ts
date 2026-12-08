@@ -15,3 +15,16 @@ export const EMBLEM_PATH =
 
 export const MARK_COLS = 14;
 export const MARK_ROWS = 6;
+
+/** The emblem reduced to half-block cells, gated against the source raster.
+ *
+ * This is the verified reduction, not a second derivation: the trace reports
+ * zero differing cells against the artwork at this size. The browser draws
+ * these cells directly instead of re-sampling the path, which is what let a
+ * second implementation drift from the first.
+ */
+export const EMBLEM_CELLS: readonly string[] = [
+  "  \u2584\u2584      \u2584\u2584  ",
+  "  \u2588\u2580\u2580\u2584\u2584\u2584\u2584\u2580\u2580\u2588  ",
+  "   \u2580  \u2580\u2580  \u2580   "
+];

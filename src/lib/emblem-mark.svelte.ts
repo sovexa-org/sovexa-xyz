@@ -1,79 +1,50 @@
-import { EMBLEM_PATH, EMBLEM_VIEW, MARK_COLS, MARK_ROWS } from "./emblem";
-import { CELL_HEIGHT, CELL_WIDTH } from "./glyphs.svelte";
+import { EMBLEM_CELLS, MARK_COLS, MARK_ROWS } from "./emblem";
 
 const MARK_STEPS = 80;
-const OVERSAMPLE = 4;
-const THRESHOLD = 0.38;
 
-/** Samples the Sovexa emblem rotating on its Y axis into half-block glyph frames.
+/** Frames of the emblem, taken from the cells the trace verified.
  *
- * The mark is rasterised from the traced path at `MARK_COLS` by `MARK_ROWS`
- * sub-cell rows, then packed two rows at a time as U+2580/U+2584/U+2588 so it
- * survives in a character cell. `MARK_ROWS` is even, so the pack is exact.
+ * The pattern is not re-derived here. The trace already reduced the artwork to
+ * half-block cells and reported zero cells differing from the source at this
+ * size; sampling the path again in the browser is a second implementation of the
+ * same reduction and it drifted, which is how the header came to draw a
+ * two-blade fragment instead of the emblem. So the still frame is the gated
+ * pattern, verbatim.
  *
- * The source is fitted into the grid preserving its own aspect rather than
- * stretched to fill it. The emblem is 2.92:1 and the mark box 3.11:1, which is
- * the ratio the trace was fitted to; stretching would distort the blades by the
- * leftover 6 percent.
+ * The turned frames are that same pattern squeezed horizontally, which is what a
+ * flat mark looks like rotating about its vertical axis. They are derived from
+ * the cells rather than the path, so they cannot disagree with the still frame.
  *
  * @returns string[][] one glyph array per animation step
  */
 function sampleMarkFrames(): string[][] {
+  const still = [...EMBLEM_CELLS];
   const frames: string[][] = [];
-  const rasterWidth = CELL_WIDTH * OVERSAMPLE;
-  const rasterHeight = (CELL_HEIGHT / 2) * OVERSAMPLE;
-  const canvas = document.createElement("canvas");
-  canvas.width = MARK_COLS * rasterWidth;
-  canvas.height = MARK_ROWS * rasterHeight;
-  const context = canvas.getContext("2d", { willReadFrequently: true });
-  if (!context) throw new Error("2D canvas context unavailable for emblem sampling");
-  const path = new Path2D(EMBLEM_PATH);
-  const sourceAspect = EMBLEM_VIEW.width / EMBLEM_VIEW.height;
-  const gridAspect = canvas.width / canvas.height;
-  const fitWidth = sourceAspect >= gridAspect;
+  const cellRows = still.length;
+  const glyphsPerRow = still[0]?.length ?? MARK_COLS;
   for (let step = 0; step < MARK_STEPS; step += 1) {
     const position = step / MARK_STEPS;
-    // The turn begins after the mark has been read once and completes before
-    // the frame loop wraps, so the still silhouette is what most frames show
-    // and the rotation reads as an occasional event.
     const turn = Math.max(0, Math.min(1, (position - 0.44) / 0.4));
     const eased = turn * turn * turn * (turn * (turn * 6 - 15) + 10);
     const angle = eased * Math.PI * 2;
     const cosine = Math.cos(angle);
-    const squeeze = Math.sign(cosine) * Math.max(0.14, Math.abs(cosine));
-    context.clearRect(0, 0, canvas.width, canvas.height);
-    context.save();
-    context.translate(canvas.width / 2, canvas.height / 2);
-    const spanX = fitWidth ? canvas.width : canvas.height * sourceAspect;
-    const spanY = fitWidth ? canvas.width / sourceAspect : canvas.height;
-    context.scale((spanX / EMBLEM_VIEW.width) * squeeze, spanY / EMBLEM_VIEW.height);
-    context.rotate(Math.sin(position * Math.PI * 2) * 0.035);
-    context.translate(-EMBLEM_VIEW.width / 2, -EMBLEM_VIEW.height / 2);
-    context.fillStyle = "#fff";
-    context.fill(path);
-    context.restore();
-    const pixels = context.getImageData(0, 0, canvas.width, canvas.height).data;
-    const mask = new Uint8Array(MARK_COLS * MARK_ROWS);
-    for (let row = 0; row < MARK_ROWS; row += 1) {
-      for (let column = 0; column < MARK_COLS; column += 1) {
-        let alpha = 0;
-        for (let sy = 0; sy < rasterHeight; sy += 1) {
-          for (let sx = 0; sx < rasterWidth; sx += 1) {
-            const y = row * rasterHeight + sy;
-            const x = column * rasterWidth + sx;
-            alpha += pixels[(y * canvas.width + x) * 4 + 3];
-          }
-        }
-        const coverage = alpha / (rasterWidth * rasterHeight * 255);
-        mask[row * MARK_COLS + column] = coverage > THRESHOLD ? 1 : 0;
-      }
-    }
+    // Never fully edge-on: at zero width the mark would vanish for several
+    // frames, which reads as a flicker rather than a rotation.
+    const squeeze = Math.sign(cosine) * Math.max(0.2, Math.abs(cosine));
+    const span = Math.max(1, Math.round(glyphsPerRow * squeeze));
+    const offset = Math.floor((glyphsPerRow - span) / 2);
     const glyphs: string[] = [];
-    for (let row = 0; row < MARK_ROWS; row += 2) {
-      for (let column = 0; column < MARK_COLS; column += 1) {
-        const top = mask[row * MARK_COLS + column];
-        const bottom = mask[Math.min(row + 1, MARK_ROWS - 1) * MARK_COLS + column];
-        glyphs.push(top ? (bottom ? "\u2588" : "\u2580") : bottom ? "\u2584" : " ");
+    for (let row = 0; row < cellRows; row += 1) {
+      const source = still[row];
+      const sampled: string[] = [];
+      for (let column = 0; column < glyphsPerRow; column += 1) {
+        // Each output cell takes the ink of the cell it compressed from, so a
+        // half block stays a half block and the silhouette survives the squeeze.
+        const from = Math.min(glyphsPerRow - 1, Math.round((column / span) * glyphsPerRow));
+        sampled.push(source[from] ?? " ");
+      }
+      for (let column = 0; column < glyphsPerRow; column += 1) {
+        glyphs.push(column >= offset && column < offset + span ? sampled[column - offset] : " ");
       }
     }
     frames.push(glyphs);
