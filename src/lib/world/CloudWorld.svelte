@@ -9,6 +9,7 @@
   import WireLink from "./WireLink.svelte";
   import WireShape from "./WireShape.svelte";
   import { toneMaterial } from "./tone-shader.svelte";
+  import { strokeLine } from "./wire-geometry.svelte";
 
   interface Props {
     reduced: boolean;
@@ -17,7 +18,7 @@
 
   let { reduced, auto }: Props = $props();
 
-  /** Maps a 0-1 tone to a greyscale colour the ASCII shader reads as luminance.
+  /** Maps a 0-1 tone to a greyscale colour for the wire overlay.
    * @param value number 0-1 tone
    * @returns number packed RGB colour
    */
@@ -47,10 +48,39 @@
   const coreGeometry = new SphereGeometry(0.42, 20, 14);
   const coreEdges = new EdgesGeometry(coreGeometry, 28);
 
-  /** A rounded cable run between two points, plus the packet that travels it. */
+  // The reference draws the laptop key rows and the screen text rows as
+  // stroked lines that span the device, not as small solids. A line covers
+  // every cell it crosses, so these read as the device's surface grain.
+  const keyLines = [0, 1, 2].map((row) =>
+    strokeLine(
+      [
+        [-1.15, 0.085, -0.61 + row * 0.21],
+        [1.15, 0.085, -0.61 + row * 0.21],
+      ],
+      0.34,
+    ),
+  );
+  const screenLines = [0, 1, 2].map((row) =>
+    strokeLine(
+      [
+        [-0.91, 0.63 + row * 0.28, 0.107],
+        [0.63 - (row % 2) * 0.32, 0.63 + row * 0.28, 0.107],
+      ],
+      0.5,
+    ),
+  );
+  const groundLine = strokeLine(
+    [
+      [-4.8, -1.35, 1.9],
+      [4.35, -1.35, 1.9],
+    ],
+    0.12,
+  );
+
+  /** Cable runs between the devices, with the phase each packet starts at. */
   const links: Array<{ points: Array<[number, number, number]>; phase: number }> = [
     { points: [[-2.1, 0.1, 0.7], [-2.5, 1, 0.2], [-1.1, 1.9, -0.5]], phase: 0 },
-    { points: [[2.6, 0.4, 0.9], [2.2, 1.4, 0.4], [1, 2.1, -0.5]], phase: 0.4 },
+    { points: [[3.05, 1.3, 0.9], [2.85, 2.4, 0.1], [1.7, 2.7, -0.5]], phase: 0.4 },
   ];
 
   let elapsed = $state(0);
@@ -75,6 +105,12 @@
     cloudEdges.dispose();
     coreGeometry.dispose();
     coreEdges.dispose();
+    for (const line of [...keyLines, ...screenLines, groundLine]) {
+      line.geometry.dispose();
+      const mat = line.material;
+      if (Array.isArray(mat)) mat.forEach((m) => m.dispose());
+      else mat.dispose();
+    }
   });
 </script>
 
@@ -96,33 +132,21 @@
   <T.Group position={[-3, -1.05, 1.35]} rotation={[0, 0.1, 0]}>
     <WireShape kind="box" size={[3, 0.13, 1.85]} tone={0.18} edge={0.76} />
     <WireShape kind="box" size={[0.65, 0.015, 0.33]} position={[0, 0.083, 0.48]} tone={0.15} edge={0.43} />
-    {#each [0, 1, 2] as row}
-      <WireShape
-        kind="sphere"
-        size={[0.34, 8, 6]}
-        position={[0, 0.085, -0.61 + row * 0.21]}
-        tone={0.3}
-        edge={0.5}
-      />
+    {#each keyLines as line}
+      <T is={line} />
     {/each}
 
     <T.Group position={[0, 0.06, -0.85]} rotation={[lidX, 0, 0]}>
-      <WireShape kind="box" size={[3, 0.1, 0.13]} position={[0, 0.94, 0]} tone={0.12} edge={0.85} />
+      <WireShape kind="slab" size={[3, 1.85, 0.13]} radius={0.1} position={[0, 0.94, 0]} tone={0.12} edge={0.85} />
       <WireShape kind="box" size={[2.6, 1.45, 0.018]} position={[0, 1, 0.087]} tone={0.065} edge={0.26} />
-      {#each [0, 1, 2] as row}
-        <WireShape
-          kind="box"
-          size={[1, 0.028, 0.02]}
-          position={[-0.14, 0.63 + row * 0.28, 0.107]}
-          tone={0.3}
-          edge={0.5}
-        />
+      {#each screenLines as line}
+        <T is={line} />
       {/each}
     </T.Group>
   </T.Group>
 
   <T.Group position={[3.1, 0.08, 1.1]} rotation={[0, -0.12, -0.075]}>
-    <WireShape kind="box" size={[1.43, 2.65, 0.23]} tone={0.19} edge={0.9} />
+    <WireShape kind="slab" size={[1.43, 2.65, 0.2]} radius={0.23} tone={0.19} edge={0.9} />
     <WireShape kind="box" size={[1.15, 2.1, 0.022]} position={[0, 0.06, 0.13]} tone={0.075} edge={0.38} />
     <WireShape kind="box" size={[0.65, 0.15, 0.02]} position={[0, 0.83, 0.16]} tone={0.6} edge={0} />
     {#each [0, 1, 2] as row}
@@ -140,4 +164,6 @@
   {#each links as link}
     <WireLink points={link.points} phase={link.phase} {reduced} />
   {/each}
+
+  <T is={groundLine} />
 </T.Group>

@@ -9,17 +9,19 @@
     type Mesh,
   } from "three";
   import { toneMaterial } from "./tone-shader.svelte";
+  import { slabGeometry } from "./wire-geometry.svelte";
 
   interface Props {
-    kind: "box" | "sphere";
+    kind: "box" | "sphere" | "slab";
     size: [number, number, number];
     position?: [number, number, number];
     rotation?: [number, number, number];
     tone?: number;
     edge?: number;
+    radius?: number;
   }
 
-  let { kind, size, position, rotation, tone = 0.2, edge = 0.6 }: Props = $props();
+  let { kind, size, position, rotation, tone = 0.2, edge = 0.6, radius = 0.13 }: Props = $props();
 
   /** Maps a 0-1 tone to a greyscale colour for the wire overlay.
    * @param value number 0-1 tone
@@ -33,7 +35,9 @@
   let geometry = $derived<BufferGeometry>(
     kind === "box"
       ? new BoxGeometry(size[0], size[1], size[2])
-      : new SphereGeometry(size[0], size[1], size[2]),
+      : kind === "slab"
+        ? slabGeometry(size[0], size[1], radius, size[2])
+        : new SphereGeometry(size[0], size[1], size[2]),
   );
   let edges = $derived(edge ? new EdgesGeometry(geometry, 28) : null);
 
