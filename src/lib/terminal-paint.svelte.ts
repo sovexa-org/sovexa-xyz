@@ -580,8 +580,8 @@ function paintIdentity(deps: PaintDeps, out: Region[]): void {
       out.push(bar(deps, id, left, row, width, modes[id].menu, state.mode === id, () => deps.setMode(id)));
       row += 1;
     });
-    out.push(bar(deps, "free", left, row, width, "4 ACCESS", false, () => deps.open("free", freePlan)));
-    out.push(bar(deps, "config", left, row + 1, width, "5 DISPLAY", false, () => deps.open("config")));
+    out.push(bar(deps, "free", left, row, width, "[4] ACCESS", false, () => deps.open("free", freePlan)));
+    out.push(bar(deps, "config", left, row + 1, width, "[5] DISPLAY", false, () => deps.open("config")));
     return;
   }
 
@@ -603,10 +603,10 @@ function paintIdentity(deps: PaintDeps, out: Region[]): void {
     cursor += width + GAP;
   });
   cursor += SEGMENT_GAP - GAP;
-  const accessLabel = "04 ACCESS";
+  const accessLabel = "[4] ACCESS";
   out.push(bar(deps, "free", cursor, bay.y, chipWidth(accessLabel), accessLabel, false, () => deps.open("free", freePlan)));
   cursor += chipWidth(accessLabel) + GAP;
-  const displayLabel = "05 DISPLAY";
+  const displayLabel = "[5] DISPLAY";
   out.push(bar(deps, "config", cursor, bay.y, chipWidth(displayLabel), displayLabel, false, () => deps.open("config")));
 
   // The segment's own claim used to sit at the right end of this row, gated on

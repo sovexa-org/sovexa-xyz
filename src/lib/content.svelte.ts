@@ -82,10 +82,10 @@ export const LINKS = {
 
 export const modes: Record<ModeId, TerminalMode> = {
   cloud: {
-    number: "01",
+    number: "1",
     slug: "overview",
     name: "A SMALL LAB. REAL TOOLS.",
-    menu: "01 OVERVIEW",
+    menu: "[1] OVERVIEW",
     // Fifty columns is the viewport bay's text width on desktop; the previous
     // wording ran to fifty-three and clipped "REVERSING." to "REVERSI", visible on
     // the opening segment every load. Forty-four leaves slack for edits.
@@ -116,10 +116,10 @@ export const modes: Record<ModeId, TerminalMode> = {
     },
   },
   team: {
-    number: "02",
+    number: "2",
     slug: "library",
     name: "WHAT THE LAB SHIPS",
-    menu: "02 LIBRARY",
+    menu: "[2] LIBRARY",
     field: "TOOLS AND WEIGHTS. ONE RELEASE PER LINE.",
     shortField: "TOOLS. WEIGHTS. ONE PER LINE.",
     projection: "TOOLS <-> WEIGHTS <-> RELEASES",
@@ -142,10 +142,10 @@ export const modes: Record<ModeId, TerminalMode> = {
     },
   },
   apps: {
-    number: "03",
+    number: "3",
     slug: "method",
     name: "EVIDENCE FIRST",
-    menu: "03 METHOD",
+    menu: "[3] METHOD",
     field: "THE BINARY IS THE ONLY SOURCE OF TRUTH.",
     shortField: "THE BINARY DECIDES.",
     projection: "READ -> PROVE -> WRITE",
