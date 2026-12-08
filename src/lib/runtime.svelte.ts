@@ -2,11 +2,14 @@ import { ArdorMarkFrames } from "./ardor-mark.svelte";
 import { AmbientAudio } from "./audio.svelte";
 import {
   categories,
+  detailCopy,
   freePlan,
   LINKS,
   modes,
+  overview,
   phosphors,
   cases,
+  shortcuts,
   type CaseStudy,
   type CategoryId,
   type DialogId,
@@ -1029,10 +1032,32 @@ export class TerminalRuntime {
   }
 
   /** Mirrors the painted terminal into the hidden accessible DOM.
+   *
+   * The copy region is what a screen reader announces for the current screen, so
+   * it has to describe what is actually on it. The signature includes the dialog
+   * and the state its text depends on, because tracking only the control list
+   * meant the copy never refreshed when a dialog opened.
    * @returns void
    */
   private syncAccessibility(): void {
-    const signature = this.regions.map((region) => `${region.id}:${region.label}`).join("|");
+    const signature = [
+      this.regions.map((region) => `${region.id}:${region.label}`).join("|"),
+      this.state.ready ? "1" : "0",
+      this.state.dialog ?? "",
+      this.state.mode,
+      this.state.color,
+      this.state.colorPreview ?? "",
+      this.state.gain,
+      this.state.lens,
+      this.state.glow,
+      this.state.mosaic ? "1" : "0",
+      this.state.crt ? "1" : "0",
+      this.state.auto ? "1" : "0",
+      this.audio.active ? "1" : "0",
+      this.state.dialog === "rickroll" ? String(this.rick.playing) : "",
+      this.state.listPage,
+      this.state.detailPage,
+    ].join("\u0000");
     if (signature === this.lastMirror) return;
     this.lastMirror = signature;
     if (!this.controlsNode) return;
@@ -1060,17 +1085,73 @@ export class TerminalRuntime {
       if (element.textContent !== region.label) element.textContent = region.label;
       if (region.range) element.setAttribute("aria-valuenow", String(Math.round((region.value ?? 0) * 100)));
     }
-    if (this.copyNode) {
-      const mode = modes[this.state.mode];
-      this.copyNode.textContent = [
-        mode.name,
-        mode.field,
-        ...mode.lines,
-        this.state.dialog ? `Dialog open: ${this.state.dialog}` : "",
-      ]
-        .filter(Boolean)
-        .join("\n");
+    if (this.copyNode) this.copyNode.textContent = this.describeScreen();
+  }
+
+  /** Describes the current screen for assistive technology.
+   *
+   * Ordered like the reference: the open dialog's own content first, then the
+   * live colour preview, the secret signal's state, the example list, and
+   * otherwise the active world with its story and the available keys. A single
+   * generic paragraph would describe none of what a dialog actually shows.
+   * @returns string plain-text description of what is on screen
+   */
+  private describeScreen(): string {
+    const state = this.state;
+    if (!state.ready) {
+      return "Abstract ASCII signal-genesis introduction. Press Enter or Escape to skip.";
     }
+    const dialog = state.dialog;
+    if (dialog === "message" || dialog === "usp" || dialog === "free") {
+      const story = state.message ?? modes[state.mode].story;
+      return `${story.title}\n${detailCopy(story)}`;
+    }
+    if (dialog === "overview") return `${overview.title}\n${overview.body}`;
+    if (dialog === "help") {
+      return shortcuts.map(([keys, description]) => `${keys}: ${description}`).join("\n");
+    }
+    if (dialog === "config") {
+      return [
+        "Display configuration.",
+        `Phosphor gain ${Math.round(state.gain * 100)} percent.`,
+        `Lens curvature ${Math.round(state.lens * 1000)}.`,
+        `Glyph glow ${Math.round(state.glow * 100)} percent.`,
+        `Raster ${state.mosaic ? "character blocks" : "ASCII characters"}.`,
+        `Scanlines ${state.crt ? "on" : "off"}.`,
+        `Y rotation ${state.auto ? "on" : "off"}.`,
+        `Ambient audio ${this.audio.active ? "on" : "off"}.`,
+      ].join(" ");
+    }
+    if (dialog === "colors") {
+      return (
+        `Choose one phosphor color: ${phosphors.map((entry) => entry.label).join(", ")}. ` +
+        `Live preview: ${state.colorPreview ?? state.color}. ` +
+        "Hover, arrow keys or Tab recolor the interface immediately. " +
+        `Click or Enter keeps the color. Escape restores ${state.color}.`
+      );
+    }
+    if (dialog === "rickroll") {
+      return (
+        "You have been rickrolled. A silent ASCII loop of Rick Astley dancing at a microphone, " +
+        `from Never Gonna Give You Up. ${this.rick.playing ? "Playing." : "Paused."} ` +
+        "P toggles playback, 0 replays, and Escape closes the window. " +
+        "The clip starts paused when reduced motion is enabled."
+      );
+    }
+    if (dialog === "list" || dialog === "saved") {
+      return this.listFor(dialog === "saved")
+        .map((study) => `${study.title}\n${study.teaser}`)
+        .join("\n\n");
+    }
+    const mode = modes[state.mode];
+    return [
+      "Ardor. One agent. Every app. Any task.",
+      "Free plan: GPT-6 Astra and top GPT models, $0 to start. Generous token limits, with 10\u00D7 usage in the limited-time promo.",
+      mode.name,
+      mode.story.body,
+      "Arrow keys select controls. Enter opens them. Shift with arrow keys rotates the image.",
+      "This product explorer does not execute workspace tasks.",
+    ].join("\n");
   }
 
   /** Stops the loop and releases audio and GPU resources.
