@@ -14,14 +14,6 @@ const BACKDROP_MASK = 0x0f;
 const GLYPH_MASK = 0x03ff;
 const EMPTY_CELL = 0;
 
-export interface CellRun {
-  x: number;
-  y: number;
-  text: string;
-  tone: number;
-  backdrop: number;
-}
-
 /** Maintains the terminal's character grid and repaints only dirty cells.
  * A cell packs the glyph id, its phosphor tone, and its backdrop tone so the
  * compositor can shade every character independently.

@@ -1,6 +1,6 @@
 export const CELL_WIDTH = 12;
 export const CELL_HEIGHT = 18;
-export const ATLAS_GLYPH_COUNT = 16;
+const ATLAS_GLYPH_COUNT = 16;
 
 export const TONE_COLORS = [
   "#000000",
@@ -54,7 +54,7 @@ export function toneAtlasSet(fontFamily: string, colors: readonly string[]): HTM
  * @param fontFamily string font stack resolved by the browser
  * @returns HTMLCanvasElement strip of GLYPH_SET.length cells
  */
-export function buildGlyphAtlas(color: string, fontFamily: string): HTMLCanvasElement {
+function buildGlyphAtlas(color: string, fontFamily: string): HTMLCanvasElement {
   const canvas = document.createElement("canvas");
   canvas.width = GLYPH_SET.length * CELL_WIDTH;
   canvas.height = CELL_HEIGHT;

@@ -7,7 +7,7 @@ import type { TerminalState } from "./terminal-paint.svelte";
  * the browser where the type is erased anyway. Declared here so this module
  * never imports Three.js itself.
  */
-export interface SceneHook {
+interface SceneHook {
   renderer: { domElement: HTMLCanvasElement };
   scene: { children: unknown[] };
   worldTarget: { texture: { image: unknown } };
@@ -42,14 +42,6 @@ const hooks = $state<DebugHooks>({});
 export function installDebugHook<K extends keyof DebugHooks>(key: K, value: DebugHooks[K]): void {
   hooks[key] = value;
   globalThis.__ardor = hooks;
-}
-
-/** Reads a previously published debug handle.
- * @param key keyof DebugHooks slot to read
- * @returns DebugHooks[K] | undefined the handle when installed
- */
-export function readDebugHook<K extends keyof DebugHooks>(key: K): DebugHooks[K] | undefined {
-  return hooks[key];
 }
 
 /** Clears a published handle when its owner is torn down.

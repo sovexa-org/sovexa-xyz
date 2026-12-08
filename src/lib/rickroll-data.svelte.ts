@@ -4,7 +4,7 @@ export interface RickrollVariant {
   packed: string;
 }
 
-export interface RickrollData {
+interface RickrollData {
   source: string;
   sourceSha256: string;
   frameCount: number;

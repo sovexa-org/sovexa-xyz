@@ -30,7 +30,7 @@ export type DialogId =
   | "rickroll"
   | null;
 
-export interface TerminalMode {
+interface TerminalMode {
   number: string;
   slug: string;
   name: string;
@@ -63,7 +63,7 @@ export interface CaseStudy {
   prompt: string;
 }
 
-export interface Category {
+interface Category {
   id: CategoryId;
   label: string;
   description: string;

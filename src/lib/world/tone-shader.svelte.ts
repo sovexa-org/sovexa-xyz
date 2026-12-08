@@ -12,7 +12,7 @@ import { ShaderMaterial } from "three";
 /** Materials keyed by tone, mirroring the reference's per-tone cache. */
 const materialCache = new Map<number, ShaderMaterial>();
 
-export const TONE_VERTEX_SHADER = /* glsl */ `
+const TONE_VERTEX_SHADER = /* glsl */ `
 varying vec3 vNormal;
 varying vec3 vPosition;
 void main() {
@@ -22,7 +22,7 @@ void main() {
 }
 `;
 
-export const TONE_FRAGMENT_SHADER = /* glsl */ `
+const TONE_FRAGMENT_SHADER = /* glsl */ `
 precision highp float;
 uniform float uTone;
 uniform float uScan;

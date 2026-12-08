@@ -1,5 +1,5 @@
 /** The terminal grid shape for one viewport width. */
-export interface ScreenLayout {
+interface ScreenLayout {
   cols: number;
   rows: number;
   mobile: boolean;
@@ -40,11 +40,4 @@ export function viewLayout(): ScreenLayout {
  */
 export function setViewportWidth(width: number): void {
   viewportWidth = width;
-}
-
-/** Reads the width the layout is currently derived from.
- * @returns number viewport width in CSS pixels
- */
-export function getViewportWidth(): number {
-  return viewportWidth;
 }

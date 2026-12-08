@@ -18,7 +18,7 @@ const DURATION = 5200;
 
 /** Where the mark sits as the field clears, in grid cells from the projection
  * centre, used to decide whether a glyph survives the radial wipe. */
-export interface IntroPresentation {
+interface IntroPresentation {
   x: number;
   y: number;
   clearance: number;

@@ -176,7 +176,7 @@ export function wrapText(text: string, width: number): string[] {
  * @param reduced boolean whether motion is disabled
  * @returns string line with unrevealed characters replaced
  */
-export function shimmer(text: string, since: number, now: number, reduced: boolean): string {
+function shimmer(text: string, since: number, now: number, reduced: boolean): string {
   if (reduced) return text;
   const reveal = Math.floor(text.length * Math.max(0, Math.min(1, (now - since) / 430)));
   const noise = " .:\u259101";
@@ -399,7 +399,7 @@ export type { Region };
  * @param width number total field width in cells
  * @returns string label followed by rule dots
  */
-export function dotted(label: string, width: number): string {
+function dotted(label: string, width: number): string {
   return `${label}${".".repeat(Math.max(0, width - label.length))}`.slice(0, width);
 }
 
