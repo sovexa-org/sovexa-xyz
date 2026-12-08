@@ -53,7 +53,10 @@ const DESKTOP: StationGrid = {
   status: { x: 1, y: 3, w: 82, h: 5 },
   identity: { x: 2, y: 8, w: 80, h: 1 },
   viewport: { x: 2, y: 9, w: 54, h: 24 },
-  session: { x: 58, y: 9, w: 24, h: 24 },
+  // Was w: 24, text width 20. The session's byte dump needs 21 chars for its jz
+  // row ("140001018  0F 84 E2 …") and the ellipsis was being clipped. Widened by
+  // two so the row fits; grid is 84 columns wide, so cols 58..83 are all available.
+  session: { x: 58, y: 9, w: 26, h: 24 },
   dock: { x: 2, y: 35, w: 80, h: 10 },
 };
 

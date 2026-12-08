@@ -449,10 +449,13 @@ export type { Region };
  * the following mov; 14000100C holds test rax,rax (three bytes); 140001018 holds
  * jz short +0F plus the prefix of the next instruction. These addresses match the
  * CFG card labels above the dump exactly. */
-const HEX_ROWS: readonly { offset: number; bytes: readonly number[] }[] = [
+const HEX_ROWS: readonly { offset: number; bytes: readonly number[]; extra?: number }[] = [
   { offset: 0x000, bytes: [0x55, 0x48, 0x89] }, // push rbp ; mov rbp, rsp prefix
   { offset: 0x00c, bytes: [0x48, 0x85, 0xc0] }, // test rax, rax
-  { offset: 0x018, bytes: [0x0f, 0x84, 0xe2] }, // jz near fail  (0F 84 E2 10 00 00 -> +0x10E2 => 140002100)
+  // jz near fail: the full 6-byte encoding is 0F 84 E2 10 00 00; the dump column
+  // only holds three bytes per row, so the row carries a "+3" tail that names the
+  // bytes not shown. 14000101E + 0x10E2 = 140002100 (the fail block).
+  { offset: 0x018, bytes: [0x0f, 0x84, 0xe2], extra: 3 },
 ];
 
 /** One row of the session's byte readout.
@@ -463,7 +466,7 @@ const HEX_ROWS: readonly { offset: number; bytes: readonly number[] }[] = [
 function sessionBytes(row: number, _now: number): string {
   const entry = HEX_ROWS[row] ?? { offset: row * 0x10, bytes: [0, 0, 0] };
   const address = 0x140001000 + entry.offset;
-  const pairs = entry.bytes.map((value) => value.toString(16).toUpperCase().padStart(2, "0")).join(" ");
+  const pairs = entry.bytes.map((value) => value.toString(16).toUpperCase().padStart(2, "0")).join(" ") + (entry.extra ? ` +${entry.extra}` : "");
   // The function label above this reads sub_140001000 (9 hex nibbles); the dump
   // keeps all nine so the two addresses on one screen agree.
   return `${address.toString(16).toUpperCase().slice(-9)}  ${pairs}`;

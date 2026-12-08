@@ -71,19 +71,23 @@ const LAYOUTS: Record<GraphVariant, AsciiGraph> = {
   // second. This is the straight-run-with-a-call shape every reverser knows.
   entry: {
     blocks: [
-      { address: "140001000", instruction: "push rbp", col: 0, row: 0, width: 12 },
-      { address: "14000100C", instruction: "test rax", col: 14, row: 0, width: 12 },
-      { address: "140001018", instruction: "jz fail", col: 28, row: 0, width: 12 },
+      { address: "140001000", instruction: "push rbp", col: 0, row: 0, width: 11 },
+      // Interior 12 so the two-operand form fits ("test rax,rax" = 12 chars); the
+      // single-operand "test rax" that fit in width 12 was invalid Intel and a
+      // reverser would catch it against the 48 85 C0 shown in the dump.
+      { address: "14000100C", instruction: "test rax,rax", col: 13, row: 0, width: 14 },
+      { address: "140001018", instruction: "jz fail", col: 29, row: 0, width: 11 },
       // ret is the jz's fall-through: jz at 140001018 is 6 bytes (near jz), so the
       // next instruction starts at 14000101E. Earlier the block was labelled with
       // 14000102A, which was inconsistent with the 0F 84 E2 10 00 00 encoding.
       { address: "14000101E", instruction: "ret", col: 41, row: 0, width: 11 },
-      { address: "140002100", instruction: "int3", col: 28, row: 9, width: 12 },
+      { address: "140002100", instruction: "int3", col: 29, row: 9, width: 11 },
     ],
     edges: [
-      { from: [12, 2], to: [13, 2], kind: "horizontal" },
-      { from: [26, 2], to: [27, 2], kind: "horizontal" },
-      { from: [40, 2], to: [41, 2], kind: "horizontal" },
+      { from: [11, 2], to: [12, 2], kind: "horizontal" },
+      { from: [27, 2], to: [28, 2], kind: "horizontal" },
+      // Only one column of gap between jz and ret, so this edge is a single-cell arrow.
+      { from: [40, 2], to: [40, 2], kind: "horizontal" },
       { from: [34, 5], to: [34, 8], kind: "vertical" },
     ],
   },
