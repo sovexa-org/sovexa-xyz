@@ -79,15 +79,25 @@ def social_card():
     draw.text((left, top + mark_h + 34), "SOVEXA", font=wordmark, fill=INK)
 
     mono = ImageFont.truetype("C:/Windows/Fonts/consola.ttf", 27)
+    # The sub-head and the line below it are the two things the lab wants a stranger
+    # to see first: what it is, and what the first two product lines are. The second
+    # line used to describe idamcp alone, which stopped being true when the modified-
+    # weights line was announced.
     draw.text(
-        (left, height - 150),
-        "Tools for people who read binaries.",
+        (left, height - 190),
+        "An AI lab shipping reversing tools and modified weights.",
         font=mono,
         fill=(150, 158, 166),
     )
     draw.text(
+        (left, height - 150),
+        "idamcp  /  IDA Pro over MCP, shipped.",
+        font=mono,
+        fill=(104, 112, 120),
+    )
+    draw.text(
         (left, height - 110),
-        "idamcp  /  IDA Pro over MCP  /  headless idalib",
+        "modified weights  /  open models tuned for reversing, announced.",
         font=mono,
         fill=(104, 112, 120),
     )

@@ -1,0 +1,68 @@
+{
+  "flags": 32768,
+  "components": [
+    {
+      "type": 17,
+      "accent_color": 15198187,
+      "components": [
+        {
+          "type": 9,
+          "components": [
+            {
+              "type": 10,
+              "content": "## Sovexa\nAn AI lab shipping reversing tools and modified open-weight models.\n-# [sovexa.xyz](https://sovexa.xyz/) · [github.com/sovexa-org](https://github.com/sovexa-org)"
+            }
+          ],
+          "accessory": {
+            "type": 11,
+            "media": {
+              "url": "https://sovexa.xyz/icon-512.png"
+            },
+            "description": "Sovexa winged mark"
+          }
+        },
+        {
+          "type": 14,
+          "divider": true,
+          "spacing": 1
+        },
+        {
+          "type": 10,
+          "content": "### IDAMCP — IDA Pro, behind one MCP code tool.\n-# ONE PY_EXEC CALL REACHES THE WHOLE IDA API.\n-# HEADLESS IDALIB. NO GUI WINDOW OPEN.\n-# TOOLS/LIST STAYS SMALL. THE SURFACE STAYS COMPLETE.\n**Status:** SHIPPED · **Surface:** IDA PRO 9.5 / IDALIB"
+        },
+        {
+          "type": 10,
+          "content": "### MODIFIED WEIGHTS — Open-weight models, tuned for reversing.\n-# CHECKPOINTS FINE-TUNED ON DISASSEMBLY, LIFTED C AND BINARY PATCHES.\n-# SHIPPED AS GGUF AND SAFETENSORS WITH A HASH BOARD.\n-# EACH RELEASE CARRIES ITS OWN EVAL AND ITS OWN TRAINING NOTE.\n**Status:** ANNOUNCED · **Surface:** LLAMA / QWEN / GEMMA"
+        },
+        {
+          "type": 14,
+          "divider": true,
+          "spacing": 1
+        },
+        {
+          "type": 1,
+          "components": [
+            {
+              "type": 2,
+              "style": 5,
+              "label": "Open the lab",
+              "url": "https://sovexa.xyz/"
+            },
+            {
+              "type": 2,
+              "style": 5,
+              "label": "GitHub org",
+              "url": "https://github.com/sovexa-org"
+            },
+            {
+              "type": 2,
+              "style": 5,
+              "label": "IDAMCP",
+              "url": "https://github.com/sovexa-org/idamcp"
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}

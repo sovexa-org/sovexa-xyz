@@ -38,15 +38,22 @@ const REVEAL_DURATION = 1050;
  * old bookmark still lands on the right screen.
  */
 const SLUG_ALIASES: Record<string, ModeId> = {
+  // Current slugs - the fragments the strip and the site actually produce.
+  overview: "cloud",
+  library: "team",
+  method: "apps",
+  // Backwards compatible fragments from the first version of the terminal. A link
+  // shared with any of these still lands on the right segment.
+  agent: "cloud",
   ida: "cloud",
   idamcp: "cloud",
   mcp: "cloud",
-  binary: "team",
-  evidence: "team",
-  prove: "team",
-  sigs: "apps",
-  artifacts: "apps",
-  output: "apps",
+  tool: "team",
+  tools: "team",
+  weights: "team",
+  evidence: "apps",
+  prove: "apps",
+  binary: "apps",
 };
 
 /** Resolves a URL fragment to the world it names.
@@ -883,12 +890,14 @@ export class TerminalRuntime {
    */
   private dispatchCommand(trimmed: string): void {
     const [word = "", argument = ""] = trimmed.toUpperCase().split(/\s+/);
-    if (["AGENT", "IDA", "IDAMCP", "MCP", "1", "01"].includes(word)) this.setMode("cloud");
-    else if (["METHOD", "BINARY", "EVIDENCE", "PROVE", "2", "02"].includes(word)) this.setMode("team");
-    else if (["OUTPUT", "ARTIFACTS", "SIGS", "3", "03"].includes(word)) this.setMode("apps");
+    // The strip now reads OVERVIEW / LIBRARY / METHOD, and the prompt accepts those
+    // words plus the earlier vocabulary - so existing muscle memory still lands.
+    if (["OVERVIEW", "LAB", "AGENT", "IDA", "IDAMCP", "MCP", "1", "01"].includes(word)) this.setMode("cloud");
+    else if (["LIBRARY", "TOOLS", "WEIGHTS", "RELEASES", "2", "02"].includes(word)) this.setMode("team");
+    else if (["METHOD", "BINARY", "EVIDENCE", "PROVE", "OUTPUT", "ARTIFACTS", "SIGS", "DECOMPILE", "3", "03"].includes(word)) this.setMode("apps");
     else if (["CASES", "EXAMPLES", "TASKS", "READ"].includes(word)) this.open("list");
     else if (word === "PINNED" || word === "SAVED") this.open("saved");
-    else if (["ABOUT", "SOVEXA", "OVERVIEW"].includes(word)) this.open("overview");
+    else if (["ABOUT", "SOVEXA", "LAB-STORY", "STORY"].includes(word)) this.open("overview");
     else if (["TEAM", "WHO", "PEOPLE", "FOUNDERS"].includes(word)) this.open("team");
     else if (word === "HELP" || word === "?") this.open("help");
     else if (["ACCESS", "LICENCE", "LICENSE", "REQUIRES", "4", "04"].includes(word)) this.open("free", freePlan);

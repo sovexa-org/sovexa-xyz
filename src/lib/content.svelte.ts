@@ -1,3 +1,5 @@
+import { tools } from "./tools";
+
 export interface Story {
   id?: string;
   title: string;
@@ -81,13 +83,13 @@ export const LINKS = {
 export const modes: Record<ModeId, TerminalMode> = {
   cloud: {
     number: "01",
-    slug: "agent",
-    name: "HEADLESS BY DEFAULT",
-    menu: "1 AGENT SURFACE",
-    field: "IDA PRO BEHIND ONE MCP CODE TOOL.",
-    shortField: "IDA OVER MCP. NO GUI.",
-    projection: "BINARY <-> IDALIB <-> AGENT",
-    mobileProjection: "BINARY -> AGENT",
+    slug: "overview",
+    name: "A SMALL LAB. REAL TOOLS.",
+    menu: "1 OVERVIEW",
+    field: "A LAB FOR DEVELOPERS WHO WORK IN CYBER AND REVERSING.",
+    shortField: "A LAB FOR CYBER AND REVERSING.",
+    projection: "SITE <-> LAB <-> TOOL",
+    mobileProjection: "LAB -> TOOL",
     // Each segment names the category whose own description names it back. The three
     // values were permuted, so the AGENT SURFACE segment listed the OUTPUTS category
     // and the OUTPUT segment listed TOOLING - the EXAMPLES dialog showed tabs reading
@@ -95,62 +97,62 @@ export const modes: Record<ModeId, TerminalMode> = {
     // LAB METHOD / OUTPUT, and picking one answered with the other's cases.
     category: "devs",
     lines: [
-      "ONE PY_EXEC CALL REACHES THE WHOLE IDA API.",
-      "HEADLESS IDALIB. NO GUI WINDOW OPEN.",
+      "TWO LINES SHIPPED. MORE TO COME.",
+      "EACH TOOL IS ITS OWN RELEASE. NONE OF IT IS A SUITE.",
     ],
-    mobile: ["ONE CALL. THE WHOLE IDA API.", "HEADLESS. NO GUI WINDOW."],
+    mobile: ["TWO LINES SHIPPED.", "EACH TOOL ITS OWN RELEASE."],
     story: {
       id: "usp-cloud",
-      title: "ONE CALL. THE WHOLE DATABASE.",
-      tag: "01 / AGENT SURFACE",
-      body: "idamcp exposes IDA Pro to an agent over JSON-RPC. It drives IDA through idalib, the headless library, so no GUI is needed: the agent opens a binary and writes Python against the IDA API in a single call.\n\nThe catalog holds ninety-nine operations, but tools/list advertises only py_exec plus three session helpers. The agent asks what exists from inside its own code, which keeps the advertised surface small and the reachable surface complete.\n\nA capability tier decides what that code may do: readonly by default, with triage and unsafe opening file and network access.",
+      title: "A LAB. NOT A SUITE.",
+      tag: "01 / OVERVIEW",
+      body: "Sovexa is a small lab building tools for developers who work in cyber and reverse engineering. Each tool is a separate release with its own repository, its own version and its own eval; nothing in here is a suite that pretends the pieces grew together.\n\nTwo lines ship. The first is tooling - idamcp, which puts IDA Pro behind one MCP code tool over headless idalib. The second is modified weights - open-model checkpoints fine-tuned on disassembly, lifted C and binary patches, shipped with a hash board and an eval per release.\n\nPress 2 for the library or type a tool name to open it.",
     },
   },
   team: {
     number: "02",
+    slug: "library",
+    name: "WHAT THE LAB SHIPS",
+    menu: "2 LIBRARY",
+    field: "TOOLS AND WEIGHTS. ONE RELEASE PER LINE.",
+    shortField: "TOOLS. WEIGHTS. ONE PER LINE.",
+    projection: "TOOLS <-> WEIGHTS <-> RELEASES",
+    mobileProjection: "TOOLS / WEIGHTS",
+    // people, whose own description is "READ, PROVE, THEN WRITE IT DOWN" - the same
+    // sentence this segment projects.
+    category: "people",
+    lines: [
+      "IDAMCP: IDA PRO BEHIND ONE MCP CODE TOOL. SHIPPED.",
+      "MODIFIED WEIGHTS: OPEN MODELS, TUNED FOR REVERSING. ANNOUNCED.",
+    ],
+    mobile: ["IDAMCP SHIPPED.", "WEIGHTS ANNOUNCED."],
+    story: {
+      id: "usp-team",
+      title: "WHAT WE SHIP, AND WHAT IS COMING.",
+      tag: "02 / LIBRARY",
+      body: "Two product lines, rather than one site about one tool.\n\nIDAMCP - shipped. IDA Pro behind one MCP code tool, driven through headless idalib. One py_exec call reaches the whole IDA API; the catalog holds ninety-nine operations but tools/list advertises only py_exec and three session helpers, so the agent asks what exists from inside its own code. Tiered: readonly by default, triage and unsafe open file and network access.\n\nMODIFIED WEIGHTS - announced. Open-weight models fine-tuned on disassembly, lifted C and binary patches. Shipped as gguf and safetensors with a hash board, an eval and a training note per release.\n\nMore lines to follow. Every release is its own thing.",
+    },
+  },
+  apps: {
+    number: "03",
     slug: "method",
     name: "EVIDENCE FIRST",
-    menu: "2 LAB METHOD",
+    menu: "3 METHOD",
     field: "THE BINARY IS THE ONLY SOURCE OF TRUTH.",
     shortField: "THE BINARY DECIDES.",
     projection: "READ -> PROVE -> WRITE",
     mobileProjection: "READ -> PROVE",
-    // people, whose own description is "READ, PROVE, THEN WRITE IT DOWN" - the same
-    // sentence this segment projects.
-    category: "people",
+    // teams, labelled OUTPUTS, described as "WHAT THE ANALYSIS LEAVES BEHIND".
+    category: "teams",
     lines: [
       "READ THE BYTES. PROVE THE CLAIM. THEN WRITE IT DOWN.",
       "NO OFFSET GOES IN A NOTE WITHOUT A CHECK.",
     ],
     mobile: ["READ. PROVE. THEN WRITE.", "NO OFFSET WITHOUT A CHECK."],
     story: {
-      id: "usp-team",
-      title: "READ THE BYTES, NOT THE DOCS.",
-      tag: "02 / LAB METHOD",
-      body: "A reversing tool is only worth its disassembly if the answer can be checked. Every operation in idamcp answers from the database the binary produced: the function list, the cross-references, the decompiled C, the operand search.\n\nWhen a claim matters it is proven twice. A structure offset found by name is confirmed against the instruction that reads it. A signature is tested against its own function before it is handed on. A patch is diffed before and after, so the change is visible rather than assumed.\n\nThat is the whole method: the same bytes in, the same answer out, and a way to show the work.",
-    },
-  },
-  apps: {
-    number: "03",
-    slug: "output",
-    name: "ANALYSIS OUTPUT",
-    menu: "3 OUTPUT",
-    field: "DECOMPILED C. XREFS. SIGNATURES. NOTES.",
-    shortField: "C, XREFS, SIGS, NOTES.",
-    projection: "IDB -> C / XREFS / SIGS",
-    mobileProjection: "IDB -> OUTPUT",
-    // teams, labelled OUTPUTS, described as "WHAT THE ANALYSIS LEAVES BEHIND".
-    category: "teams",
-    lines: [
-      "DECOMPILED C, CROSS-REFERENCES AND BYTE SIGNATURES.",
-      "PLUS A SAVED DATABASE THAT OUTLIVES THE CALL.",
-    ],
-    mobile: ["C, XREFS AND SIGNATURES.", "A DATABASE THAT SURVIVES."],
-    story: {
       id: "usp-apps",
-      title: "WORK THAT OUTLIVES THE SESSION.",
-      tag: "03 / ANALYSIS OUTPUT",
-      body: "The point of an analysis is the thing you can hand to someone else. idamcp emits the artefacts a reverser actually keeps: lifted C for a function, the cross-references that reach a global or a field, a byte signature with its wildcards, the call graph between two routines.\n\nAt the triage and unsafe tiers the worker is discarded after every py_exec call, and each call saves the database first. That is what makes the output durable: the session can vanish and the analysis is still there.\n\nLarge results are spilled to disk and served back over HTTP, so a long listing does not have to fit through the tool call that produced it.",
+      title: "READ THE BYTES, NOT THE DOCS.",
+      tag: "03 / METHOD",
+      body: "A reversing tool is only worth its disassembly if the answer can be checked. Every operation in idamcp answers from the database the binary produced; every weight release ships with the eval it was measured against; every announcement carries the repo it is in.\n\nWhen a claim matters it is proven twice. A structure offset found by name is confirmed against the instruction that reads it. A signature is tested against its own function before it is handed on. A patch is diffed before and after, so the change is visible rather than assumed.\n\nThat is the whole method: the same bytes in, the same answer out, and a way to show the work.",
     },
   },
 };
@@ -224,19 +226,16 @@ export const phosphors: Phosphor[] = [
 ];
 
 export const categories: Category[] = [
-  // Ordered as the segment strip is ordered - AGENT SURFACE, LAB METHOD, OUTPUT - so
-  // switching segment moves the EXAMPLES selection to the tab in the same position.
-  // Labelled with the segment each one filters, because they are the same three
-  // things: the strip above the graph and the tabs inside EXAMPLES select from one
-  // list. They read REVERSERS / TOOLING / OUTPUTS before, a second vocabulary for a
-  // strip that already had one, so a reader had to work out that "REVERSERS" meant
-  // "LAB METHOD".
-  { id: "devs", label: "AGENT SURFACE", description: "THE AGENT SURFACE AND ITS TIERS" },
-  { id: "people", label: "LAB METHOD", description: "READ, PROVE, THEN WRITE IT DOWN" },
-  { id: "teams", label: "OUTPUT", description: "WHAT THE ANALYSIS LEAVES BEHIND" },
+  // Ordered as the segment strip is ordered - OVERVIEW, LIBRARY, METHOD - so switching
+  // segment moves the EXAMPLES selection to the tab in the same position. Labelled
+  // with the segment each one filters, because they are the same three things: the
+  // strip above the graph and the tabs inside EXAMPLES select from one list.
+  { id: "devs", label: "OVERVIEW", description: "THE LAB AND WHAT IT SHIPS" },
+  { id: "people", label: "LIBRARY", description: "TOOLS AND WEIGHTS, ONE PER LINE" },
+  { id: "teams", label: "METHOD", description: "HOW THE WORK IS DONE AND CHECKED" },
 ];
 
-export const cases: CaseStudy[] = [
+const coreCases: CaseStudy[] = [
   {
     id: "decompile",
     category: "people",
@@ -329,7 +328,7 @@ export const cases: CaseStudy[] = [
   },
   {
     id: "component",
-    category: "devs",
+    category: "people",
     title: "ANALYSE A COMPONENT",
     tag: "BATCH / FUNCTIONS",
     teaser: "Many functions, one call.",
@@ -338,7 +337,7 @@ export const cases: CaseStudy[] = [
   },
   {
     id: "imports",
-    category: "devs",
+    category: "people",
     title: "CUT THE IMPORTS",
     tag: "IMPORTS / QUERY",
     teaser: "Start from what it asks the OS for.",
@@ -346,6 +345,25 @@ export const cases: CaseStudy[] = [
     prompt: "list the imports and show which functions call the crypto routines.",
   },
 ];
+
+/** One case per shipped tool, derived from src/lib/tools.ts.
+ *
+ * The OVERVIEW tab used to list idamcp operations - which belonged under LIBRARY,
+ * where the rest of them live. The tab now shows the lab's own catalogue: one card
+ * per product line, with the tool's own tagline as teaser and its own repo as the
+ * prompt. A new entry in tools.ts appears here without a second edit.
+ */
+const toolCases: CaseStudy[] = tools.map((tool) => ({
+  id: tool.id,
+  category: "devs",
+  title: tool.name,
+  tag: `${tool.status} / ${tool.surface}`,
+  teaser: tool.tagline,
+  body: `${tool.lines.join("\n")}\n\nStatus: ${tool.status}.\nRepository: ${tool.href}.`,
+  prompt: tool.href,
+}));
+
+export const cases: CaseStudy[] = [...coreCases, ...toolCases];
 
 /** One member of the lab. */
 export interface Member {

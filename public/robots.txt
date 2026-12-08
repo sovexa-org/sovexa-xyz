@@ -1,0 +1,3 @@
+User-agent: *
+Allow: /
+Sitemap: https://sovexa.xyz/sitemap.xml
