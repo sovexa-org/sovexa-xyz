@@ -80,14 +80,18 @@ body {
 
 #terminal-input {
   position: absolute;
-  bottom: 0;
-  left: 0;
+  left: 18%;
+  bottom: 11%;
   width: 1px;
   height: 1px;
   padding: 0;
   border: 0;
   opacity: 0;
-  background: transparent;
+  background: none;
   color: transparent;
-  caret-color: transparent;
+  /* 16px is not cosmetic: a focused input smaller than this makes mobile
+     Safari zoom the whole page, and pointer-events:none keeps this invisible
+     field from swallowing clicks meant for the canvas beneath it. */
+  font-size: 16px;
+  pointer-events: none;
 }
