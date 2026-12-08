@@ -17,6 +17,7 @@ import {
   type Story,
 } from "./content.svelte";
 import { EmblemMarkFrames, MARK_COLS, MARK_ROWS } from "./emblem-mark.svelte";
+import { WORDMARK_ROWS_ART } from "./wordmark";
 import type { GlyphMatrix } from "./glyph-matrix.svelte";
 import type { Region } from "./regions.svelte";
 import { RickrollPlayer } from "./rickroll.svelte";
@@ -435,16 +436,31 @@ function paintHeader(deps: PaintDeps, out: Region[]): void {
   const left = mobile ? 14 : 17;
   const width = cols - left - 4;
   grid.fill(left, 4, width, 5, " ", 5, 4);
-  const promo = mobile
-    ? ["S O V E X A", "TOOLS FOR REVERSERS", "IDA PRO / MCP", "ONE CODE TOOL", "HEADLESS IDALIB"]
-    : [
-        "S O V E X A / LAB TERMINAL",
-        "TOOLS FOR PEOPLE WHO READ BINARIES.",
-        "IDAMCP: IDA PRO OVER MCP, DRIVEN BY HEADLESS IDALIB.",
-        "ONE PY_EXEC CALL REACHES THE WHOLE IDA API.",
-        "ARROWS TO EXPLORE. ENTER TO OPEN.",
-      ];
-  promo.forEach((line, index) => grid.text(left + 1, 4 + index, line, index === 0 ? 3 : 5, 4, width - 2));
+  // The header band is five rows. The artwork needs four of them to keep the
+  // counters in O and A open, so it takes rows 4 to 7 and the band carries one
+  // line beneath it. The lines that used to fill that space restated facts the
+  // catalog strip and the segment line already carry, so the brand line is the
+  // one that stays.
+  const wordmarkFits =
+    !mobile && WORDMARK_ROWS_ART.length <= 4 && width > WORDMARK_ROWS_ART[0].length;
+  if (wordmarkFits) {
+    WORDMARK_ROWS_ART.forEach((line, row) => {
+      grid.text(left + 1, 4 + row, line, 3, 4, line.length);
+    });
+    grid.text(left + 1, 8, "TOOLS FOR PEOPLE WHO READ BINARIES.", 5, 4, width - 2);
+  } else {
+    const promo = mobile
+      ? ["TOOLS FOR REVERSERS", "IDA PRO OVER MCP", "ONE CODE TOOL", "HEADLESS IDALIB"]
+      : [
+          "TOOLS FOR PEOPLE WHO READ BINARIES.",
+          "IDAMCP: IDA PRO OVER MCP, DRIVEN BY HEADLESS IDALIB.",
+          "ONE PY_EXEC CALL REACHES THE WHOLE IDA API.",
+          "ARROWS TO EXPLORE. ENTER TO OPEN.",
+        ];
+    promo.forEach((line, index) =>
+      grid.text(left + 1, 4 + index, line, index === 0 ? 3 : 5, 4, width - 2),
+    );
+  }
   if (!mobile)
     grid.text(
       cols - 5 - mode.name.length,
@@ -453,6 +469,64 @@ function paintHeader(deps: PaintDeps, out: Region[]): void {
       3,
       4,
       mode.name.length,
+    );
+
+  // A tool index in the band the header leaves empty. This is the one strip a
+  // generic product page cannot have: it names the operations the agent actually
+  // exposes, from the catalog itself, rather than describing a benefit.
+  const census = [
+    "DECOMPILE",
+    "DISASM",
+    "XREFS",
+    "CALLGRAPH",
+    "FIND_PATHS",
+    "SIGS",
+    "STRINGS",
+    "TYPES",
+    "PATCH",
+    "DATAFLOW",
+  ];
+  // The pointer walks the index on a slow clock, the way a cursor moves across a
+  // listing, and the strip is written as one run so it reads as a catalog line
+  // rather than ten separate buttons.
+  const censusRow = mobile ? 9 : 9;
+  const head =
+    mobile
+      ? "TOOLS "
+      : "CATALOG / ";
+  const room = cols - 7 - head.length;
+  // The separator is emitted by whatever follows it, so the strip can never end
+  // on a dangling slash when the last name does not fit.
+  const fitted: string[] = [];
+  let measured = 0;
+  for (const name of census) {
+    const cost = name.length + (fitted.length ? 3 : 0);
+    if (measured + cost > room) break;
+    fitted.push(name);
+    measured += cost;
+  }
+  grid.text(3, censusRow, head, 2, 0, head.length);
+  const rest = census.filter((name) => !fitted.includes(name)).length;
+  const pointer = reduced ? -1 : Math.floor(state.now / 700) % fitted.length;
+  let written = 0;
+  fitted.forEach((name, index) => {
+    if (index > 0) {
+      grid.text(3 + head.length + written, censusRow, " / ", 7, 0, 3);
+      written += 3;
+    }
+    grid.text(3 + head.length + written, censusRow, name, index === pointer ? 3 : 1, 0, name.length);
+    written += name.length;
+  });
+  if (rest > 0 && written + 6 <= room)
+    grid.text(3 + head.length + written, censusRow, ` +${rest}`, 2, 0, 6);
+  if (!mobile)
+    grid.text(
+      3,
+      10,
+      "TOOLS HIDDEN FROM TOOLS/LIST. ASK CAPABILITIES() INSIDE PY_EXEC FOR THE REST.",
+      7,
+      0,
+      cols - 7,
     );
   grid.text(3, 11, dotted(`USP: ${mode.name}`, cols - 7), 1);
   if (mobile) grid.text(3, 12, shimmer(mode.shortField, state.pageStart, state.now, reduced), 2, 0, 34);
@@ -558,7 +632,7 @@ function paintFooter(deps: PaintDeps, out: Region[]): void {
           : linkControl(deps, id, actionX, actionY + index, actionWidth, label, "start", true),
     );
   });
-  grid.text(3, commandY, mobile ? "> " : "YOU > ", 1);
+  grid.text(3, commandY, mobile ? "> " : "idb> ", 1);
   const typed = state.command.toUpperCase();
   const field = commandWidth;
   const visible = (typed.slice(Math.max(0, typed.length - field + 1)) + "\u00B7".repeat(field)).slice(0, field);
@@ -575,11 +649,11 @@ function paintFooter(deps: PaintDeps, out: Region[]): void {
     y: commandY,
     w: field,
     h: 1,
-    label: "Enter an explorer command. Type HELP for commands.",
+    label: "Enter a session command. Type HELP for the command list.",
     callback: () => deps.focusCommand(),
   });
   out.push(
-    bar(deps, "send", mobile ? 29 : cols - 17, commandY, mobile ? 8 : 13, "SEND \u21B5", true, () =>
+    bar(deps, "send", mobile ? 29 : cols - 17, commandY, mobile ? 8 : 13, "RUN \u21B5", true, () =>
       deps.submitCommand(),
     ),
   );

@@ -1,4 +1,5 @@
 import { EMBLEM_PATH, EMBLEM_VIEW, MARK_COLS, MARK_ROWS } from "./emblem";
+import { CELL_HEIGHT, CELL_WIDTH } from "./glyphs.svelte";
 
 const MARK_STEPS = 80;
 const OVERSAMPLE = 4;
@@ -19,14 +20,16 @@ const THRESHOLD = 0.38;
  */
 function sampleMarkFrames(): string[][] {
   const frames: string[][] = [];
+  const rasterWidth = CELL_WIDTH * OVERSAMPLE;
+  const rasterHeight = (CELL_HEIGHT / 2) * OVERSAMPLE;
   const canvas = document.createElement("canvas");
-  canvas.width = MARK_COLS * OVERSAMPLE;
-  canvas.height = MARK_ROWS * OVERSAMPLE;
+  canvas.width = MARK_COLS * rasterWidth;
+  canvas.height = MARK_ROWS * rasterHeight;
   const context = canvas.getContext("2d", { willReadFrequently: true });
   if (!context) throw new Error("2D canvas context unavailable for emblem sampling");
   const path = new Path2D(EMBLEM_PATH);
   const sourceAspect = EMBLEM_VIEW.width / EMBLEM_VIEW.height;
-  const gridAspect = (MARK_COLS * 2) / MARK_ROWS;
+  const gridAspect = canvas.width / canvas.height;
   const fitWidth = sourceAspect >= gridAspect;
   for (let step = 0; step < MARK_STEPS; step += 1) {
     const position = step / MARK_STEPS;
@@ -54,16 +57,15 @@ function sampleMarkFrames(): string[][] {
     for (let row = 0; row < MARK_ROWS; row += 1) {
       for (let column = 0; column < MARK_COLS; column += 1) {
         let alpha = 0;
-        for (let sy = 0; sy < OVERSAMPLE; sy += 1) {
-          for (let sx = 0; sx < OVERSAMPLE; sx += 1) {
-            alpha +=
-              pixels[
-                ((row * OVERSAMPLE + sy) * canvas.width + column * OVERSAMPLE + sx) * 4 + 3
-              ];
+        for (let sy = 0; sy < rasterHeight; sy += 1) {
+          for (let sx = 0; sx < rasterWidth; sx += 1) {
+            const y = row * rasterHeight + sy;
+            const x = column * rasterWidth + sx;
+            alpha += pixels[(y * canvas.width + x) * 4 + 3];
           }
         }
-        mask[row * MARK_COLS + column] =
-          alpha / (OVERSAMPLE * OVERSAMPLE * 255) > THRESHOLD ? 1 : 0;
+        const coverage = alpha / (rasterWidth * rasterHeight * 255);
+        mask[row * MARK_COLS + column] = coverage > THRESHOLD ? 1 : 0;
       }
     }
     const glyphs: string[] = [];

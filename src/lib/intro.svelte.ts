@@ -10,7 +10,7 @@
  * the reference's own values.
  */
 
-import { MARK_COLS } from "./emblem-mark.svelte";
+import { LOCKUP_EMBLEM_ART, WORDMARK_COLS, WORDMARK_ROWS_ART } from "./wordmark";
 import { DENSITY_RAMP } from "./glyphs.svelte";
 
 /** How long the sequence runs before handing over to the terminal. */
@@ -250,20 +250,38 @@ export class IntroSequence {
     const hint = "[ ENTER / ESC ] SKIP SEQUENCE";
     draw.text(Math.floor((cols - hint.length) / 2), rows - 3, hint, 2);
 
-    // As the field clears, the Sovexa emblem lands at the presentation point. The
-    // frame comes from the same SVG sampling the header mark uses, so there is
-    // one definition of what the mark looks like.
-    if (markFrame && this.presentation.opacity > 0.001) {
-      const tone = this.presentation.opacity > 0.94 ? 3 : this.presentation.opacity > 0.86 ? 1 : 2;
-      markFrame.forEach((glyph, index) => {
-        if (glyph === " ") return;
-        draw.put(
-          this.presentation.x + (index % MARK_COLS),
-          this.presentation.y + Math.floor(index / MARK_COLS),
-          glyph,
-          tone,
-        );
-      });
+    // As the field clears, the sequence lands the lab's actual lockup: the wings
+    // above, the artwork's own lettering below, both centred on one axis. Both
+    // halves come from the traced artwork rather than being typed, so what lands
+    // is the logo and not an approximation of it.
+    //
+    // The two halves are sampled at different widths on purpose. In the source
+    // artwork the mark is 0.725 of the wordmark's width; drawing it any wider
+    // thins every stroke below one cell and the blades dissolve into dots.
+    // The lockup below is drawn from the same traced path `markFrame` is sampled
+    // from, at the proportion the artwork uses, so it replaces the single-width
+    // mark rather than drawing a second emblem beside it.
+    void markFrame;
+    if (this.presentation.opacity > 0.34 && cols >= WORDMARK_COLS + 4) {
+      // One block, centred as a whole: the emblem and the lettering are stacked
+      // by their own heights so the gap between them stays constant whatever the
+      // viewport is.
+      const blockHeight = LOCKUP_EMBLEM_ART.length + WORDMARK_ROWS_ART.length;
+      const top = Math.max(6, Math.floor((rows - blockHeight) / 2));
+      const tone = this.presentation.opacity > 0.9 ? 3 : 2;
+      const stamp = (art: readonly string[], row: number): number => {
+        const left = Math.floor((cols - art[0].length) / 2);
+        art.forEach((line, offset) => {
+          for (let column = 0; column < line.length; column += 1) {
+            const glyph = line[column];
+            if (glyph === " ") continue;
+            draw.put(left + column, row + offset, glyph, tone);
+          }
+        });
+        return art.length;
+      };
+      const used = stamp(LOCKUP_EMBLEM_ART, top);
+      stamp(WORDMARK_ROWS_ART, top + used);
     }
 
     // The hint is the control's visible face, so its rectangle is what a

@@ -168,9 +168,50 @@ for index, row in enumerate(rows):
         )
 parts.append("</svg>")
 (ROOT / "specimen.svg").write_text("".join(parts), encoding="utf-8")
+WORDMARK = json.loads((ROOT / "sovexa-wordmark.json").read_text(encoding="utf-8"))
+LOCKUP = json.loads((ROOT / "sovexa-lockup.json").read_text(encoding="utf-8"))
+
+
+def wordmark_ts():
+    """Emit the TypeScript module carrying the sampled SOVEXA lettering.
+    @returns str module source
+    """
+    pattern = ",\n".join(f"  {json.dumps(line)}" for line in WORDMARK["pattern"])
+    lines = [
+        "/** The SOVEXA wordmark as terminal cells, sampled by `glyphs/trace_wordmark.py`.",
+        " *",
+        f" * Source artwork: {WORDMARK['source']}",
+        f" * ({WORDMARK['raster'][0]}x{WORDMARK['raster'][1]}), reduced to {WORDMARK['cols']} columns",
+        f" * and {WORDMARK['rows'] // 2} glyph rows of U+2580/U+2584/U+2588 cells. That size was",
+        " * measured: below it the counters in O and A close, above it the mark outgrows",
+        " * the header band.",
+        " */",
+        "",
+        f"export const WORDMARK_COLS = {WORDMARK['cols']};",
+        "",
+        "export const WORDMARK_ROWS_ART: readonly string[] = [",
+        pattern,
+        "];",
+        "",
+        "/** The emblem sampled at the width the lockup uses.",
+        " *",
+        " * The header mark is 14 cells because that is what the header band has room",
+        " * for. In the lab's own artwork the wings sit at 0.725 of the wordmark's",
+        " * width, and drawing the intro mark any wider than that thins every stroke",
+        " * below one cell. So the intro uses this sampling, not the header's.",
+        " */",
+        "",
+        "export const LOCKUP_EMBLEM_ART: readonly string[] = [",
+        ",\n".join(f"  {json.dumps(line)}" for line in LOCKUP["pattern"]),
+        "];",
+        "",
+    ]
+    return "\n".join(lines)
+
 (REPO / "src" / "lib" / "emblem.ts").write_text(emblem_ts(), encoding="utf-8")
+(REPO / "src" / "lib" / "wordmark.ts").write_text(wordmark_ts(), encoding="utf-8")
 
 print(f"emblem {VIEW_W}x{VIEW_H}, {len(PATH)} chars of path data")
 print(f"mark grid {MARK_COLS}x{MARK_ROWS} raster rows -> {MARK_ROWS // 2} glyph rows")
-print("wrote src/lib/emblem.ts, public/icon.svg, public/icon-light.svg, public/emblem.svg")
+print("wrote src/lib/emblem.ts, src/lib/wordmark.ts, public/icon.svg, public/icon-light.svg, public/emblem.svg")
 print(f"wrote {len(INK) * 5} emblem SVGs, {len(INK)} wordmarks, specimen.svg")

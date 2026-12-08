@@ -1,6 +1,7 @@
 node_modules/
 dist/
 *.png
+!glyphs/branding/*.png
 
 .reference/*
 !.reference/extract/
