@@ -1258,25 +1258,41 @@ function paintTeam(deps: PaintDeps, out: Region[], x: number, y: number, w: numb
       row += 1;
     }
 
+    // When the member carries an avatar, paint it to the left and shift the
+    // body copy into a right-hand column so the portrait and prose read as one
+    // card instead of two stacked blocks.
+    const avatar = member.avatar;
+    const avatarW = avatar ? (avatar[0]?.length ?? 0) : 0;
+    const avatarH = avatar?.length ?? 0;
+    const bodyGutter = avatar ? 2 : 0;
+    const bodyLeft = left + avatarW + bodyGutter;
+    const bodyWidth = width - avatarW - bodyGutter;
+    const cardTop = row;
+    if (avatar) {
+      avatar.forEach((line, lineIndex) => {
+        grid.text(left, cardTop + lineIndex, line, 2, 0, avatarW);
+      });
+    }
+
     // Name and role share the top line, the way the reference card does.
     const alias = member.alias ? ` (${member.alias})` : "";
-    grid.text(left, row, member.name, 3, 0, width);
-    if (alias) grid.text(left + member.name.length, row, alias, 2, 0, alias.length);
-    grid.text(left + width - member.role.length, row, member.role, 2, 0, member.role.length);
+    grid.text(bodyLeft, row, member.name, 3, 0, bodyWidth);
+    if (alias) grid.text(bodyLeft + member.name.length, row, alias, 2, 0, alias.length);
+    grid.text(bodyLeft + bodyWidth - member.role.length, row, member.role, 2, 0, member.role.length);
     row += 1;
 
     // The paragraph is the card's body: without it the person is just a label.
-    wrapText(member.bio, width).forEach((line, lineIndex) => {
-      grid.text(left, row + lineIndex, line, 2, 0, width);
+    wrapText(member.bio, bodyWidth).forEach((line, lineIndex) => {
+      grid.text(bodyLeft, row + lineIndex, line, 2, 0, bodyWidth);
     });
-    row += wrapText(member.bio, width).length + 1;
+    row += wrapText(member.bio, bodyWidth).length + 1;
 
     // Profiles run across the card and wrap to a second line only when they must.
-    let cursor = left;
+    let cursor = bodyLeft;
     member.links.forEach((entry) => {
       const label = `${entry.label} \u2197`;
-      if (cursor + label.length + 2 > left + width) {
-        cursor = left;
+      if (cursor + label.length + 2 > bodyLeft + bodyWidth) {
+        cursor = bodyLeft;
         row += 1;
       }
       const id = `team-${member.name.toLowerCase().replace(/\s+/g, "-")}-${entry.label.toLowerCase()}`;
@@ -1294,7 +1310,9 @@ function paintTeam(deps: PaintDeps, out: Region[], x: number, y: number, w: numb
       grid.text(cursor, row, label, hot ? 3 : 1, 0, label.length);
       cursor += label.length + 2;
     });
-    row += 2;
+    // Ensure the next card starts below the avatar, not just below the links,
+    // so a bio shorter than the portrait does not make rows overlap.
+    row = Math.max(row + 2, cardTop + avatarH + 1);
   });
 
   out.push(plain(deps, "team-return", left, y + h - 2, width, "[ESC] RETURN TO TERMINAL", deps.close));

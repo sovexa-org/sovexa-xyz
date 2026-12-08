@@ -387,6 +387,10 @@ export interface Member {
   note: string;
   /** A short paragraph for the card, so the person is more than a label. */
   bio: string;
+  /** ASCII portrait rendered from the person's own pfp. Each entry is one
+   * row of a 14-column, 10-row grid using the brightness ramp ` .:-=+*o%#@`;
+   * reading as a dithered thumbnail when painted in the terminal face. */
+  avatar?: string[];
   /** Profile links, keyed by the label shown beside them. */
   links: Array<{ label: string; href: string }>;
 }
@@ -402,14 +406,47 @@ export const team: Member[] = [
     alias: "ALEX",
     role: "FOUNDER",
     note: "Started Sovexa.",
-    bio: "Started Sovexa and builds the reversing tools, starting with idamcp: IDA Pro behind one MCP code tool, driven through headless idalib.",
-    links: [{ label: "GITHUB", href: "https://github.com/sovexa-org" }],
+    bio: "Started Sovexa and builds the reversing tools, starting with idamcp: IDA Pro behind one MCP code tool, driven through headless idalib. Also makes dither-ui, a React kit of ordered-dither components.",
+    // Rendered from github.com/drvova.png via glyphs/make_assets-style downsample
+    // (autocontrast cutoff=3, Floyd-Steinberg, 14x10). Rebuild by running
+    // .tmp/pfp/ against the same pipeline when the source pfp changes.
+    avatar: [
+      "%%%%%%%%%%%%%o",
+      "%%%%%#@#%%%%%%",
+      "#%#o-o%#@@##%%",
+      "###*- =:.+o=o%",
+      "@@#=---:.  :*#",
+      ":*o==+=== .+##",
+      "+*o=-=++++%@##",
+      "@@*======+%@##",
+      "*++++==++=+*++",
+      "*+====**===+++",
+    ],
+    links: [
+      { label: "X", href: "https://x.com/DrVova101" },
+      { label: "GITHUB", href: "https://github.com/sovexa-org" },
+      { label: "DITHER-UI", href: "https://dither-ui.com/" },
+    ],
   },
   {
     name: "VIBHEK SONI",
     role: "CO-FOUNDER",
     note: "Co-founded Sovexa.",
     bio: "Co-founded Sovexa. Works across the lab's product surface and the engineering behind it.",
+    // Rendered from github.com/vibheksoni.png via the same downsample as DRVOVA's
+    // avatar so the two portraits read as one grid.
+    avatar: [
+      "....          ",
+      "... :=-       ",
+      ".. +@@#o=:    ",
+      ". -@%o#*==+   ",
+      ". =%==%--=*:  ",
+      "..=@##@+***:  ",
+      "..:@@o=:+o+.  ",
+      "...*o*+-:=:   ",
+      "...:-*--..-.  ",
+      "......   --   ",
+    ],
     links: [
       { label: "SITE", href: "https://vibheksoni.com/" },
       { label: "GITHUB", href: "https://github.com/vibheksoni" },
