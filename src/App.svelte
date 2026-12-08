@@ -21,6 +21,8 @@
 
   const CELL_WIDTH = 12;
   const CELL_HEIGHT = 18;
+  /** Pending debounced resize, cancelled on teardown. */
+  let resizeTimer: ReturnType<typeof setTimeout> | undefined;
 
   /** Creates the single WebGL renderer that every pass shares.
    *
@@ -257,6 +259,27 @@
     };
   }
 
+  /** Debounced resize, matching the reference's 100ms settle.
+   *
+   * Two behaviours live here rather than in `resize` because they are about
+   * *when* a reflow may run, not how it is computed:
+   *
+   *   1. A drag-resize fires continuously; the reference waits for a 100ms gap
+   *      so the grid reflows once at the final size instead of on every frame.
+   *   2. A focused command line on a narrow screen means the on-screen keyboard
+   *      just opened. Reflowing there steals the grid out from under the user
+   *      mid-word, so the reference deliberately skips it.
+   *
+   * @returns void
+   */
+  function scheduleResize(): void {
+    clearTimeout(resizeTimer);
+    resizeTimer = setTimeout(() => {
+      if (runtime?.state.commandFocused && innerWidth < 700) return;
+      resize();
+    }, 100);
+  }
+
   /** Applies the terminal semantics to a freshly created canvas and binds its
    * input handlers.
    * @param canvas HTMLCanvasElement the Threlte renderer draws into
@@ -288,15 +311,16 @@
     if (canvas) prepareCanvas(canvas);
     instance.start();
     resize();
-    const observer = new ResizeObserver(resize);
+    const observer = new ResizeObserver(scheduleResize);
     observer.observe(host);
-    window.addEventListener("resize", resize);
+    window.addEventListener("resize", scheduleResize);
     window.addEventListener("keydown", handleKeyDown);
     void document.fonts.load("24px Terminal");
     void document.fonts.ready.then(resize);
     return () => {
+      clearTimeout(resizeTimer);
       observer.disconnect();
-      window.removeEventListener("resize", resize);
+      window.removeEventListener("resize", scheduleResize);
       window.removeEventListener("keydown", handleKeyDown);
       instance.dispose();
     };
