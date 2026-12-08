@@ -759,7 +759,7 @@ function paintDock(deps: PaintDeps, out: Region[]): void {
   const compact = state.mobile;
   const actions: Array<[string, string, () => void]> = [
     ["examples", compact ? "[E] LIST" : "[E] EXAMPLES", () => deps.open("list")],
-    ["overview", compact ? "[A] ABOUT" : "[A] OVERVIEW", () => deps.open("overview")],
+    ["overview", compact ? "[A] ABOUT" : "[A] ABOUT THE LAB", () => deps.open("overview")],
   ];
   let cursor = left;
   actions.forEach(([id, label, action]) => {

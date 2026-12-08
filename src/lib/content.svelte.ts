@@ -97,10 +97,14 @@ export const modes: Record<ModeId, TerminalMode> = {
     // LAB METHOD / OUTPUT, and picking one answered with the other's cases.
     category: "devs",
     lines: [
-      "TWO LINES SHIPPED. MORE TO COME.",
-      "EACH TOOL IS ITS OWN RELEASE. NONE OF IT IS A SUITE.",
+      // The viewport bay paints these two lines at the foot of the graph; its text
+      // width on desktop is fifty columns, which the earlier wording overran by two,
+      // so "SUITE." got clipped to "SUIT". And "TWO LINES SHIPPED" contradicted the
+      // modified-weights card on the same screen, which reads ANNOUNCED.
+      "ONE TOOL SHIPPED. ONE ANNOUNCED. MORE TO COME.",
+      "EACH TOOL ITS OWN RELEASE. NONE A SUITE.",
     ],
-    mobile: ["TWO LINES SHIPPED.", "EACH TOOL ITS OWN RELEASE."],
+    mobile: ["ONE SHIPPED. ONE ANNOUNCED.", "EACH TOOL ITS OWN RELEASE."],
     story: {
       id: "usp-cloud",
       title: "A LAB. NOT A SUITE.",
@@ -433,8 +437,8 @@ export const freePlan: Story = {
 export const shortcuts: Array<[string, string]> = [
   ["ARROWS / TAB", "SELECT A CONTROL"],
   ["ENTER / SPACE", "OPEN / APPLY"],
-  ["1 - 5", "3 LAYERS / ACCESS / DISPLAY"],
-  ["U / E / A", "SEGMENT / EXAMPLES / OVERVIEW"],
+  ["1 - 5", "3 SEGMENTS / ACCESS / DISPLAY"],
+  ["U / E / A", "STORY / EXAMPLES / ABOUT THE LAB"],
   ["C / T / M", "COLOUR / RASTER / AUDIO"],
   ["W / G", "THE LAB / OPEN THE ORG"],
   ["SHIFT + ARROWS", "ROTATE THE 3D IMAGE"],
