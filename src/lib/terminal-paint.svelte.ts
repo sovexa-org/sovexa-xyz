@@ -690,10 +690,15 @@ function paintSession(deps: PaintDeps, out: Region[]): void {
   row += 1;
   out.push(bar(deps, "color", left, row, width, activeColor(deps).toUpperCase(), false, deps.openColors));
   row += 2;
-  out.push(plain(deps, "team", left, row, width, "THE LAB [W] \u21B5", () => deps.open("team")));
+  // The three nav rows share a column grid: labels pad to eight characters
+  // ("ALL KEYS" is the longest), so every "[" and every return arrow sit under the
+  // same column rather than drifting in with the label length. The earlier set had
+  // THE LAB, ALL KEYS and SIGNAL ending at columns seven, eight and six, which made
+  // the bracketed hotkeys zig-zag.
+  out.push(plain(deps, "team", left, row, width, "THE LAB  [W] \u21B5", () => deps.open("team")));
   row += 1;
   out.push(plain(deps, "help", left, row, width, "ALL KEYS [?] \u21B5", () => deps.open("help")));
-  out.push(plain(deps, "secret-signal", left, row + 1, width, "SIGNAL [K] \u21B5", () => deps.open("signal")));
+  out.push(plain(deps, "secret-signal", left, row + 1, width, "SIGNAL   [K] \u21B5", () => deps.open("signal")));
 }
 
 /** Paints the command dock: the log, the prompt and the action row.
