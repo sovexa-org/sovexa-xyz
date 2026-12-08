@@ -99,7 +99,7 @@ def social_card():
 
     # Top status row, like the terminal's own.
     draw.text((64, 40), "> SESSION ACTIVE", font=mono_hi, fill=INK_HI)
-    status = "TIER READONLY / IDA 9.5 / PYTHON 3.14"
+    status = "TIER READONLY / PY_EXEC +3 HELPERS"
     sw = draw.textlength(status, font=mono)
     draw.text((width - 64 - sw, 40), status, font=mono, fill=INK_MID)
 
@@ -116,22 +116,28 @@ def social_card():
 
     # Three-line standfirst, centred.
     lines = [
-        ("AN AI LAB SHIPPING REVERSING TOOLS AND MODIFIED WEIGHTS.", INK_MID, mono_hi),
-        ("IDAMCP     /  IDA PRO OVER MCP, SHIPPED.", INK_DIM, mono),
-        ("WEIGHTS    /  OPEN MODELS TUNED FOR REVERSING, ANNOUNCED.", INK_DIM, mono),
+        ("AN AI LAB SHIPPING REVERSING TOOLS AND MODIFIED WEIGHTS.", INK_HI, mono_hi),
+        ("IDAMCP     /  IDA PRO OVER MCP, SHIPPED.", INK_MID, mono),
+        ("WEIGHTS    /  OPEN MODELS TUNED FOR REVERSING, ANNOUNCED.", INK_MID, mono),
     ]
     y = word_top + len(ASCII_WORDMARK) * lockup_cell + 40
     for text, ink, font in lines:
         tw = draw.textlength(text, font=font)
         draw.text(((width - tw) / 2, y), text, font=font, fill=ink)
         y += 36
+    # Domain sits in the central safe zone so a square or 16:9 crop that drops
+    # the corner stamp still leaves the reader with somewhere to go.
+    domain = "sovexa.xyz"
+    dw = draw.textlength(domain, font=mono_hi)
+    draw.text(((width - dw) / 2, y + 8), domain, font=mono_hi, fill=INK_HI)
 
-    # Dock rule + stamp, the way the terminal signs off.
+    # Dock rule + stamp. The versions appear here only; the top status row
+    # stopped repeating them.
     rule_y = height - 68
     for x in range(64, width - 64, 10):
         draw.line((x, rule_y, x + 5, rule_y), fill=INK_FAINT, width=1)
     draw.text((64, rule_y + 14), "IDAMCP 2.0 / IDA 9.5 / PYTHON 3.14", font=small, fill=INK_HI)
-    footer = "MIT LICENCE  /  sovexa.xyz"
+    footer = "MIT LICENCE"
     fw = draw.textlength(footer, font=small)
     draw.text((width - 64 - fw, rule_y + 14), footer, font=small, fill=INK_MID)
 
@@ -363,7 +369,7 @@ def embed_board(width=1200, height=630):
 
     # Top status strip, mirroring the terminal's own, drawn in monospace.
     draw.text((56, 36), "> SESSION ACTIVE", font=mono_hi, fill=INK_HI)
-    status = "TIER READONLY / IDA 9.5 / PYTHON 3.14"
+    status = "TIER READONLY / PY_EXEC +3 HELPERS"
     sw = draw.textlength(status, font=mono)
     draw.text((width - 56 - sw, 36), status, font=mono, fill=INK_MID)
 
