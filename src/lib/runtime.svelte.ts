@@ -170,8 +170,14 @@ export class TerminalRuntime {
       this.targetPointerY = 0;
     };
     const onWheel = (event: WheelEvent): void => {
+      // The reference only claims the wheel when the cursor is over the 3D
+      // field, the screen is ready and no dialog is open. Everywhere else the
+      // event is left alone so the page scrolls normally; swallowing it
+      // unconditionally would trap the wheel over the surrounding page.
+      const point = this.locate(event.clientX, event.clientY);
+      if (!this.wheelTargets(point)) return;
       event.preventDefault();
-      this.view?.zoom(Math.sign(event.deltaY));
+      this.view?.zoom(event.deltaY > 0 ? 1 : -1);
     };
     canvas.addEventListener("pointermove", onPointerMove);
     canvas.addEventListener("pointerdown", onPointerDown);
@@ -710,6 +716,26 @@ export class TerminalRuntime {
     this.state.hover = id;
     this.state.hoverStart = performance.now();
   };
+
+  /** Whether a wheel event at this grid point should zoom the world.
+   *
+   * Mirrors the reference's `wl()` test: the screen must be ready, no dialog may
+   * be open, and the point must fall inside the embedded 3D viewport. Anything
+   * else leaves the wheel to the page.
+   *
+   * @param point {x,y} grid coordinate under the cursor
+   * @returns boolean whether the wheel belongs to the world
+   */
+  private wheelTargets(point: { x: number; y: number }): boolean {
+    if (this.state.phase !== "ready" || this.state.dialog) return false;
+    const rect = this.worldRect;
+    return (
+      point.x >= rect.x &&
+      point.x < rect.x + rect.w &&
+      point.y >= rect.y &&
+      point.y < rect.y + rect.h
+    );
+  }
 
   /** Converts a client pointer position into a barrel-distorted grid cell.
    * @param clientX number pointer x in client space

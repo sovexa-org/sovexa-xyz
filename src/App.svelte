@@ -23,6 +23,9 @@
   const CELL_HEIGHT = 18;
   /** Pending debounced resize, cancelled on teardown. */
   let resizeTimer: ReturnType<typeof setTimeout> | undefined;
+  /** The canvas Threlte is currently rendering into. Published by
+   * createRenderer, which is the only callback guaranteed to see it. */
+  let canvasElement = $state<HTMLCanvasElement | null>(null);
 
   /** Creates the single WebGL renderer that every pass shares.
    *
@@ -31,10 +34,17 @@
    * discarding it after compositing. Nothing here reads the canvas back, so the
    * copy would be pure overhead.
    *
+   * This is also the one callback guaranteed to receive the canvas element:
+   * Threlte calls it when the Canvas mounts, and again with a fresh element
+   * whenever a grid change remounts it. Publishing it here is what lets the
+   * binding effect below run at the right moment - querying the DOM in onMount
+   * finds nothing, because the canvas is created after the parent mounts.
+   *
    * @param canvas HTMLCanvasElement supplied by Threlte
    * @returns WebGLRenderer configured for multi-pass compositing
    */
   function createRenderer(canvas: HTMLCanvasElement): WebGLRenderer {
+    canvasElement = canvas;
     return new WebGLRenderer({
       canvas,
       antialias: false,
@@ -307,8 +317,6 @@
     runtime = instance;
     instance.attach({ status: statusNode, copy: copyNode, controls: controlsNode });
     instance.setCommandFocus(() => commandInput?.focus());
-    const canvas = host.querySelector("canvas");
-    if (canvas) prepareCanvas(canvas);
     instance.start();
     resize();
     const observer = new ResizeObserver(scheduleResize);
@@ -326,15 +334,14 @@
     };
   });
 
-  // A grid-size change remounts the Canvas component, which produces a brand new
-  // canvas element. Without re-binding, pointer, wheel and hover input stops
-  // working after the first breakpoint crossing. bindCanvas detaches any previous
-  // handlers, so running this on every generation is safe.
+  // Binding follows the canvas element itself rather than the grid generation.
+  // Threlte publishes the element through createRenderer, so this runs the first
+  // time a canvas exists and again whenever a remount replaces it. bindCanvas
+  // detaches any previous handlers, so re-running is safe.
   $effect(() => {
-    const generation = runtime?.gridGeneration;
-    if (generation === undefined) return;
-    const canvas = host?.querySelector("canvas");
-    if (canvas) prepareCanvas(canvas);
+    const canvas = canvasElement;
+    if (!canvas || !runtime) return;
+    prepareCanvas(canvas);
   });
 
 </script>

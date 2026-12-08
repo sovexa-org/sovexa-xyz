@@ -480,10 +480,14 @@ function paintModePanel(deps: PaintDeps, out: Region[]): void {
   grid.text(60, 14, "WHY ARDOR / 3 USPs", 1);
   grid.rule(60, 15, 20, 2, ".");
   (["cloud", "team", "apps"] as ModeId[]).forEach((id, index) =>
-    out.push(bar(deps, id, 60, 17 + index * 2, 20, modes[id].menu, state.mode === id)),
+    out.push(
+      bar(deps, id, 60, 17 + index * 2, 20, modes[id].menu, state.mode === id, () =>
+        deps.setMode(id),
+      ),
+    ),
   );
-  out.push(bar(deps, "free", 60, 23, 20, "4 FREE ACCESS"));
-  out.push(bar(deps, "config", 60, 25, 20, "5 DISPLAY CONFIG."));
+  out.push(bar(deps, "free", 60, 23, 20, "4 FREE ACCESS", false, () => deps.open("free", freePlan)));
+  out.push(bar(deps, "config", 60, 25, 20, "5 DISPLAY CONFIG.", false, () => deps.open("config")));
   grid.text(60, 27, "KEYBOARD READY", 2);
   grid.text(60, 28, "\u2191\u2193\u2190\u2192 SELECT / \u21B5 OPEN", 2);
   out.push(plain(deps, "story", 60, 30, 20, "READ THIS USP [U] \u21B5", deps.openStory));
