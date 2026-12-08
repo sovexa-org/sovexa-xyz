@@ -16,7 +16,6 @@ export class RickrollPlayer {
   playing = $state(false);
   currentFrame = $state(0);
   readonly duration: number;
-  readonly frameCount = rickrollData.frameCount;
   private position = 0;
   private lastTime = 0;
   private readonly decoded = new Map<string, Uint8Array>();
@@ -120,7 +119,3 @@ export class RickrollPlayer {
     return DENSITY[value] ?? " ";
   }
 }
-
-export const rickroll = new RickrollPlayer(
-  typeof matchMedia === "function" && matchMedia("(prefers-reduced-motion: reduce)").matches,
-);
