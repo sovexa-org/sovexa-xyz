@@ -627,7 +627,11 @@ function paintGraph(deps: PaintDeps): void {
   if (claimX >= left + caption.length + 2) {
     grid.text(claimX, bay.y + 1, shimmer(claim, state.pageStart, state.now, deps.reduced), 2, 0, claim.length);
   }
-  grid.text(left, bay.y + 2, mode.field, 2, 0, width);
+  // The field is the segment's one-line claim under the CONTROL FLOW caption.
+  // Mobile's viewport is only 32 columns wide; the desktop field runs to 44 on the
+  // opening segment and clipped to "CYBER AN". Each mode ships a shortField for
+  // this case.
+  grid.text(left, bay.y + 2, state.mobile ? mode.shortField : mode.field, 2, 0, width);
   const footTop = world.y + world.h;
   if (footTop + 3 <= bay.y + bay.h) {
     // These counts are read from the same graph the view draws. They used to be

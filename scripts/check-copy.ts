@@ -27,6 +27,8 @@ function check(mode: string, field: string, copy: string, cap: number): void {
 
 for (const [id, mode] of Object.entries(modes)) {
   check(id, "field", mode.field, DESKTOP_W);
+  // paintGraph swaps to shortField on mobile so the viewport does not clip there.
+  check(id, "shortField", mode.shortField, MOBILE_W);
   mode.lines.forEach((line, index) => check(id, `lines[${index}]`, line, DESKTOP_W));
   mode.mobile.forEach((line, index) => check(id, `mobile[${index}]`, line, MOBILE_W));
 }
