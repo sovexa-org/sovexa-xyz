@@ -957,7 +957,6 @@ export class TerminalRuntime {
       const progress = this.scanStartedAt ? Math.min(1, (now - this.scanStartedAt) / 3000) : -1;
       if (progress < 0 || progress >= 1) {
         state.scanning = false;
-        state.scanCount += 1;
         // Park the band off-screen so the lit band stops sweeping world space.
         this.view?.setScan(-1);
         this.setStatus("Field sweep complete. One agent. Every app. Any task.");

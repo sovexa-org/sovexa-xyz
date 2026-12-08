@@ -55,6 +55,37 @@ function glyphFor(
   return DENSITY_RAMP[index] ?? " ";
 }
 
+/** The 10x7 Ardor mark, drawn once and stamped wherever the intro needs it. */
+const MARK_ROWS = [
+  "  ##  ",
+  " #### ",
+  "######",
+  "######",
+  "######",
+  " ##   ",
+  "  #   ",
+];
+
+/** Stamps the Ardor mark into the grid at the intro's presentation point.
+ * @param draw object exposing the grid it paints into
+ * @param presentation IntroPresentation current wipe geometry and opacity
+ * @returns void
+ */
+function drawMark(
+  draw: {
+    put: (x: number, y: number, glyph: string, tone?: number) => void;
+  },
+  presentation: IntroPresentation,
+): void {
+  const tone = presentation.opacity > 0.94 ? 3 : presentation.opacity > 0.86 ? 1 : 2;
+  MARK_ROWS.forEach((line, row) => {
+    for (let column = 0; column < line.length; column += 1) {
+      if (line[column] !== "#") continue;
+      draw.put(presentation.x + column, presentation.y + row, "\u2588", tone);
+    }
+  });
+}
+
 /** Drives the introduction: timing, the projected field and its captions. */
 export class IntroSequence {
   readonly duration = DURATION;
@@ -251,6 +282,14 @@ export class IntroSequence {
     );
     const hint = "[ ENTER / ESC ] SKIP SEQUENCE";
     draw.text(Math.floor((cols - hint.length) / 2), rows - 3, hint, 2);
+
+    // As the field clears, the Ardor mark lands at the presentation point. The
+    // reference composites this from a glyph texture; drawing it into the grid
+    // at the same position and opacity gives the same result without a second
+    // render target.
+    if (this.presentation.opacity > 0.001) {
+      drawMark(draw, this.presentation);
+    }
   }
 
   /** How visible the rest of the screen is during the hand-off.

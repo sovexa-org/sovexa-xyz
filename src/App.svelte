@@ -343,7 +343,6 @@
           worldVisibility={runtime.state.worldVisibility}
           mosaic={runtime.state.mosaic ? 1 : 0}
           scan={runtime.state.scanning ? runtime.state.scanProgress : -1}
-          intro={runtime.state.introMark}
           worldRect={runtime.worldRect}
           onReady={(handle) => runtime?.setSceneHandle(handle)}
           onError={() => (failed = true)}

@@ -6,7 +6,6 @@
     NearestFilter,
     Texture,
     Vector2,
-    Vector3,
     Vector4,
     type Texture as TextureType,
   } from "three";
@@ -17,23 +16,19 @@
   interface Props {
     grid: GlyphMatrix;
     worldTexture: TextureType;
-    introTexture: TextureType | null;
     worldRect: { x: number; y: number; w: number; h: number };
     visibility?: number;
     mosaic?: number;
     scan?: number;
-    intro?: { x: number; y: number; opacity: number } | null;
   }
 
   let {
     grid,
     worldTexture,
-    introTexture,
     worldRect,
     visibility = 1,
     mosaic = 0,
     scan = 0,
-    intro = null,
   }: Props = $props();
 
   /** Wraps a grid canvas in a sampling texture.
@@ -54,13 +49,11 @@
   density.generateMipmaps = false;
   density.needsUpdate = true;
 
-  const initial = untrack(() => ({ grid, worldTexture, introTexture }));
+  const initial = untrack(() => ({ grid, worldTexture }));
   const uniforms = $state({
     uUI: { value: makeGridTexture(initial.grid) },
     uWorld: { value: initial.worldTexture },
     uGlyphs: { value: density },
-    uIntroLogo: { value: initial.introTexture },
-    uIntro: { value: new Vector3() },
     uGrid: { value: new Vector2(1, 1) },
     uSourceSize: { value: new Vector2(1, 1) },
     uRect: { value: new Vector4() },
@@ -81,8 +74,6 @@
 
   $effect(() => {
     uniforms.uWorld.value = worldTexture;
-    uniforms.uIntroLogo.value = introTexture;
-    uniforms.uIntro.value.set(intro?.x ?? 0, intro?.y ?? 0, intro?.opacity ?? 0);
     uniforms.uVisibility.value = visibility;
     uniforms.uMosaic.value = mosaic;
     uniforms.uScan.value = scan;

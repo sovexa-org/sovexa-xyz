@@ -44,8 +44,7 @@ export class TerminalState {
   lens = $state(0.11);
   glow = $state(0.9);
   scanning = $state(false);
-  scanProgress = $state(0);
-  scanCount = $state(0);
+  scanProgress = $state(0);
   dialog = $state<DialogId>(null);
   dialogStart = 0;
   dialogClosing = 0;
@@ -78,8 +77,7 @@ export class TerminalState {
   boot = $state(0);
   worldVisibility = $state(0);
   gridVersion = 0;
-  delta = 0.016;
-  introMark = $state<{ x: number; y: number; opacity: number } | null>(null);
+  delta = 0.016;
   saved = $state<string[]>([]);
 
   /** Seeds the values that depend on boot-time environment.

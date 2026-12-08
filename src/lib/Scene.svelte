@@ -38,7 +38,6 @@
     worldVisibility: number;
     mosaic: number;
     scan: number;
-    intro: { x: number; y: number; opacity: number } | null;
     worldRect: { x: number; y: number; w: number; h: number };
     onReady: (handle: SceneView) => void;
     /** Reported when the WebGL context is lost, so the app can surface the
@@ -61,7 +60,6 @@
     worldVisibility,
     mosaic,
     scan,
-    intro,
     worldRect,
     onReady,
     onError,
@@ -273,12 +271,10 @@
     bind:this={composite}
     {grid}
     worldTexture={worldTarget.texture}
-    introTexture={null}
     {worldRect}
     visibility={easedVisibility}
     mosaic={easedMosaic}
     {scan}
-    {intro}
   />
 </T.Group>
 
