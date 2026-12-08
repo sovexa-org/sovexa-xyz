@@ -336,6 +336,8 @@ export const cases: CaseStudy[] = [
 export interface Member {
   /** Name as it appears on the page. */
   name: string;
+  /** How else they are known, shown beside the name. */
+  alias?: string;
   /** What they do here. */
   role: string;
   /** One line of context, in their own register. */
@@ -352,6 +354,7 @@ export interface Member {
 export const team: Member[] = [
   {
     name: "DRVOVA",
+    alias: "ALEX",
     role: "FOUNDER",
     note: "Started Sovexa.",
     links: [

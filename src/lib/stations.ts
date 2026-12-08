@@ -34,16 +34,25 @@ export interface WorldRect {
   h: number;
 }
 
-/** Desktop: 84x46 cells. Three bays on one row, one dock beneath. */
+/** Desktop: 84x46 cells.
+ *
+ * The previous arrangement gave three columns equal width, which is what made the
+ * screen read as a dashboard: three peer panels of dense text with no focal point.
+ * This is asymmetric on purpose. The graph takes two thirds of the width and most
+ * of the height as the one hero element; the segment picker is a horizontal strip
+ * above it rather than a left column, and the session readouts sit in a narrower
+ * rail beside it. The eye lands once, on the graph, then moves out.
+ */
 const DESKTOP: StationGrid = {
-  status: { x: 1, y: 0, w: 82, h: 6 },
-  identity: { x: 2, y: 7, w: 26, h: 22 },
-  viewport: { x: 31, y: 7, w: 26, h: 22 },
-  session: { x: 60, y: 7, w: 22, h: 22 },
-  dock: { x: 2, y: 30, w: 80, h: 15 },
+  status: { x: 1, y: 0, w: 82, h: 5 },
+  identity: { x: 2, y: 5, w: 80, h: 1 },
+  viewport: { x: 2, y: 6, w: 54, h: 24 },
+  session: { x: 58, y: 6, w: 24, h: 24 },
+  dock: { x: 2, y: 30, w: 80, h: 14 },
 };
 
-const DESKTOP_WORLD: WorldRect = { x: 32, y: 9, w: 24, h: 17 };
+/** The graph fills its bay's interior, less two rows of caption and readout. */
+const DESKTOP_WORLD: WorldRect = { x: 3, y: 7, w: 52, h: 18 };
 
 /** Narrow screens: 40x56 cells. The same bays, stacked, because three do not fit. */
 const MOBILE: StationGrid = {

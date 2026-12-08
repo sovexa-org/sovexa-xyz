@@ -432,7 +432,7 @@ function sessionBytes(row: number, now: number): string {
   const address = 0x140001000 + row * 0x10;
   const shift = Math.floor(now / 900) % HEX_POOL.length;
   const bytes: string[] = [];
-  for (let index = 0; index < 4; index += 1) {
+  for (let index = 0; index < 3; index += 1) {
     const value = HEX_POOL[(shift + row * 4 + index) % HEX_POOL.length];
     bytes.push(value.toString(16).toUpperCase().padStart(2, "0"));
   }
@@ -514,11 +514,12 @@ function paintStatus(deps: PaintDeps, out: Region[]): void {
   grid.text(3, 5, (reduced || Math.floor(state.now / 800) % 2 ? ">" : "#") + " SESSION ACTIVE", 2, 0, 18);
 }
 
-/** Paints the identity station: the segment list and the current segment's shape.
+/** Paints the segment strip: one horizontal row of choices above the graph.
  *
- * The right-hand numbered menu this replaces sat beside a hero and listed benefits.
- * This bay is the left-hand column of a workstation: it says which layer of the
- * tool is on screen, lets you switch, and shows the shape of what that layer does.
+ * This was a left-hand column, which gave it the same weight as the graph and made
+ * the screen three equal panels of text with nowhere for the eye to land. As a strip
+ * it becomes navigation - subordinate to what it navigates - and the graph gets the
+ * width and the height it needs to be the one thing on screen.
  *
  * @param deps PaintDeps paint context
  * @param out Region[] region accumulator
@@ -528,51 +529,43 @@ function paintIdentity(deps: PaintDeps, out: Region[]): void {
   const { state, grid, reduced } = deps;
   const bay = stationsFor(state.mobile).identity;
   const mode = modes[state.mode];
-  const left = bay.x + 2;
-  const width = Math.max(8, bay.w - 4);
-  const top = bay.y + 1;
 
-  grid.text(left, top, "SEGMENT", 3, 0, width);
-  let row = top + 1;
-  (["cloud", "team", "apps"] as ModeId[]).forEach((id) => {
-    out.push(bar(deps, id, left, row, width, modes[id].menu, state.mode === id, () => deps.setMode(id)));
-    row += 1;
-  });
-  row += 1;
-  out.push(bar(deps, "free", left, row, width, "4 ACCESS", false, () => deps.open("free", freePlan)));
-  out.push(bar(deps, "config", left, row + 1, width, "5 DISPLAY", false, () => deps.open("config")));
-
-  row += 3;
-  grid.text(left, row, "SHAPE", 3, 0, width);
-  row += 1;
-  const projection = `[ ${mode.number} / ${mode.projection} ]`;
-  const projectionLines = wrapText(projection, width);
-  projectionLines.forEach((line, index) => grid.text(left, row + index, line, 2, 0, width));
-  row += projectionLines.length + 1;
-
-  // The segment's own claim, wrapped to the bay rather than to the page: a bay is
-  // the unit of measure now, so long lines break to fit it.
-  wrapText(mode.field, width).forEach((line, index) => {
-    grid.text(left, row + index, shimmer(line, state.pageStart, state.now, reduced), index === 0 ? 1 : 2, 0, width);
-  });
-  row += wrapText(mode.field, width).length + 1;
-  out.push(plain(deps, "story", left, row, width, "SEGMENT NOTE [U] \u21B5", deps.openStory));
-  row += 2;
-
-  // The segment's own two lines close the column, so it ends on content rather
-  // than trailing into empty rows.
-  mode.lines.forEach((line, index) => {
-    wrapText(line, width).forEach((wrapped, wrappedIndex) => {
-      grid.text(
-        left,
-        row + index * 2 + wrappedIndex,
-        shimmer(wrapped, state.pageStart, state.now, reduced),
-        7,
-        0,
-        width,
-      );
+  if (state.mobile) {
+    // Narrow screens have no room for a row, so the strip stays a stacked list.
+    const left = bay.x + 2;
+    const width = Math.max(8, bay.w - 4);
+    let row = bay.y;
+    (["cloud", "team", "apps"] as ModeId[]).forEach((id) => {
+      out.push(bar(deps, id, left, row, width, modes[id].menu, state.mode === id, () => deps.setMode(id)));
+      row += 1;
     });
+    out.push(bar(deps, "free", left, row, width, "4 ACCESS", false, () => deps.open("free", freePlan)));
+    out.push(bar(deps, "config", left, row + 1, width, "5 DISPLAY", false, () => deps.open("config")));
+    return;
+  }
+
+  // Desktop: three segments, then the two views, laid across one row. Each is a
+  // fixed-width chip so the row reads as a control bar rather than as prose.
+  const left = bay.x + 1;
+  let cursor = left;
+  const chip = 18;
+  (["cloud", "team", "apps"] as ModeId[]).forEach((id) => {
+    out.push(bar(deps, id, cursor, bay.y, chip, modes[id].menu, state.mode === id, () => deps.setMode(id)));
+    cursor += chip + 1;
   });
+  cursor += 1;
+  out.push(bar(deps, "free", cursor, bay.y, 11, "4 ACCESS", false, () => deps.open("free", freePlan)));
+  cursor += 12;
+  out.push(bar(deps, "config", cursor, bay.y, 11, "5 DISPLAY", false, () => deps.open("config")));
+  cursor += 12;
+
+  // The segment's own claim sits at the right end of the same row, so the bar carries
+  // the shape of what is selected without needing a second line.
+  const claim = `[ ${mode.number} / ${mode.projection} ]`;
+  const claimX = bay.x + bay.w - claim.length;
+  if (claimX > cursor + 1) {
+    grid.text(claimX, bay.y, shimmer(claim, state.pageStart, state.now, reduced), 2, 0, claim.length);
+  }
 }
 
 /** Paints the graph station's text furniture.
@@ -595,12 +588,22 @@ function paintGraph(deps: PaintDeps): void {
   const width = Math.max(10, bay.w - 4);
 
   grid.text(left, bay.y + 1, "CONTROL FLOW", 3, 0, width);
+  // The selected segment's claim, restored: the strip that replaced the identity
+  // column had nowhere to put it, and losing it left the screen without a statement
+  // of what the graph is showing.
+  const mode = modes[state.mode];
+  grid.text(left, bay.y + 2, mode.field, 2, 0, width);
   const footTop = world.y + world.h;
   if (footTop + 3 <= bay.y + bay.h) {
     grid.text(left, footTop, "sub_140001000", 1, 0, width);
     grid.text(left, footTop + 1, "BLOCKS 11 / EDGES 14", 2, 0, width);
     grid.text(left, footTop + 2, "VIEW 100% / GRID 8x8", 2, 0, width);
   }
+  // The segment's two claims fill the last rows of the bay, so it ends on content.
+  mode.lines.forEach((line, index) => {
+    const row = bay.y + bay.h - 2 + index;
+    if (row > footTop + 3) grid.text(left, row, line, 2, 0, width);
+  });
 }
 
 /** Paints the session station: the operation catalog, a live byte readout and the
@@ -1122,7 +1125,11 @@ function paintTeam(deps: PaintDeps, out: Region[], x: number, y: number, w: numb
       grid.rule(left, row, width, 7, "\u2500");
       row += 1;
     }
+    const alias = member.alias ? ` (${member.alias})` : "";
     grid.text(left, row, member.name, 3, 0, width);
+    // The alias sits directly after the name in secondary ink, so "who is this"
+    // answers itself without a second line.
+    if (alias) grid.text(left + member.name.length, row, alias, 2, 0, alias.length);
     grid.text(left + width - member.role.length, row, member.role, 2, 0, member.role.length);
     row += 1;
     grid.text(left, row, member.note, 2, 0, width);
