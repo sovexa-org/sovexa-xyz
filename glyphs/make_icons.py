@@ -93,7 +93,7 @@ def social_card():
     )
     draw.text(
         (width - 300, height - 56),
-        "sovexa.com",
+        "sovexa.xyz",
         font=mono,
         fill=(104, 112, 120),
     )

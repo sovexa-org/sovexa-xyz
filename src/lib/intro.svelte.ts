@@ -1,13 +1,14 @@
-/** The abstract signal-genesis introduction.
+/** The opening sequence: bytes resolving into the mark.
  *
- * A rotating three-dimensional wireframe - a torus knot with three orbiting
- * rings - is projected by hand, written into a depth buffer, and then drawn as
- * density glyphs through the same ramp the ASCII compositor uses. The result is
- * a shape that reads as solid from any angle because nearer points win.
+ * The ported page opened on a rotating torus knot with three orbiting rings. That
+ * shape was its own idea and this lab needed a different one, so the opening here
+ * is the lab's: a field of hex pairs scattered across the grid, each travelling to
+ * its home in the emblem's silhouette and locking into a half block as it arrives.
  *
- * Ported from the reference, which builds this rather than fading in the normal
- * screen. The projection constants, field counts, phase boundaries and copy are
- * the reference's own values.
+ * A binary resolving into a shape is what these tools do, so the motion says
+ * something about the work rather than being decorative. Every offset comes from a
+ * hash of the cell's own coordinates, so the sequence replays identically; a random
+ * seed would make the same moment different on every visit.
  */
 
 import { LOCKUP_EMBLEM_ART, WORDMARK_COLS, WORDMARK_ROWS_ART } from "./wordmark";
@@ -16,13 +17,35 @@ import { DENSITY_RAMP } from "./glyphs.svelte";
 /** How long the sequence runs before handing over to the terminal. */
 const DURATION = 5200;
 
-/** Where the mark sits as the field clears, in grid cells from the projection
+/** The half-block glyphs a travelling byte is drawn from. */
+const HEX_BYTES = "0123456789ABCDEF".split("");
+
+/** Where the mark lands as the field clears, in grid cells from the projection
  * centre, used to decide whether a glyph survives the radial wipe. */
 interface IntroPresentation {
   x: number;
   y: number;
   clearance: number;
   opacity: number;
+}
+
+/** The emblem's silhouette as a grid of cells to assemble into.
+ *
+ * Uses the lockup sampling, which is the emblem at the width the intro draws it.
+ * A cell is ink when its glyph is not a space, and the glyph itself is what the
+ * cell becomes once it has settled.
+ */
+function emblemTargets(): { cols: number; rows: number; cells: string[] } {
+  const art = LOCKUP_EMBLEM_ART;
+  const cols = art[0]?.length ?? 0;
+  const cells: string[] = [];
+  for (const line of art) {
+    for (let column = 0; column < cols; column += 1) {
+      const glyph = line[column] ?? " ";
+      cells.push(glyph === " " ? "" : glyph);
+    }
+  }
+  return { cols, rows: art.length, cells };
 }
 
 /** Maps a normalised depth at a grid cell to a density glyph.
@@ -56,7 +79,7 @@ function glyphFor(
   return DENSITY_RAMP[index] ?? " ";
 }
 
-/** Drives the introduction: timing, the projected field and its captions. */
+/** Drives the introduction: timing, the assembling field and its captions. */
 export class IntroSequence {
   readonly duration = DURATION;
   private started: number | null = null;
@@ -99,13 +122,12 @@ export class IntroSequence {
 
   /** Draws one frame of the introduction into a grid.
    *
-   * The depth buffer is a flat array of the same shape as the grid; each
-   * projected point keeps the position only if it is nearer than whatever was
-   * already written there, which is what makes the wireframe occlude itself.
+   * The depth buffer is a flat array of the same shape as the grid. A settled cell
+   * claims its position with a higher depth than a byte still in flight through the
+   * same cell, which is what keeps the silhouette winning as it forms.
    *
    * @param draw object exposing the grid it paints into
    * @param now number animation-frame timestamp
-   * @param markFrame string[] optional sampled mark frame to land at the wipe point
    * @returns {{id: string, x: number, y: number, w: number, h: number, label: string}} the skip control's rectangle
    */
   draw(
@@ -116,16 +138,14 @@ export class IntroSequence {
       text: (x: number, y: number, text: string, tone?: number) => void;
     },
     now: number,
-    markFrame?: string[],
   ): { id: string; x: number; y: number; w: number; h: number; label: string } {
     const elapsed = this.elapsed(now);
-    const seconds = elapsed * 0.001;
     const progress = Math.min(1, elapsed / this.duration);
-    this.phase = progress < 0.28 ? 0 : progress < 0.65 ? 1 : progress < 0.84 ? 2 : 3;
+    this.phase = progress < 0.3 ? 0 : progress < 0.62 ? 1 : progress < 0.84 ? 2 : 3;
 
     const { cols, rows } = draw;
     const centreX = (cols - 1) / 2;
-    const centreY = rows * 0.47;
+    const centreY = rows * 0.46;
     const smooth = (from: number, to: number): number => {
       const t = Math.max(0, Math.min(1, (progress - from) / (to - from)));
       return t * t * (3 - 2 * t);
@@ -139,103 +159,118 @@ export class IntroSequence {
 
     const depth = new Float32Array(cols * rows).fill(-Infinity);
     const solid = new Float32Array(cols * rows);
-    const morph = (Math.sin(seconds * 0.92 - 1.2) + 1) * 0.5;
-    const yaw = seconds * 0.39;
-    const pitch = seconds * 0.31;
-    const cosYaw = Math.cos(yaw);
-    const sinYaw = Math.sin(yaw);
-    const cosPitch = Math.cos(pitch);
-    const sinPitch = Math.sin(pitch);
-    const shrink = progress > 0.74 ? 1 - Math.min(1, (progress - 0.74) / 0.22) : 1;
-    const scale =
-      Math.min(cols * 0.28, rows * 0.45) *
-      (0.48 + Math.min(1, seconds * 0.9) * 0.52) *
-      (0.35 + shrink * 0.65);
+    const glyphs: string[] = Array.from({ length: cols * rows }, () => " ");
 
-    /** Projects one point and keeps it when it is the nearest at that cell. */
-    const project = (
-      x: number,
-      y: number,
-      z: number,
+    /** Places one cell if nothing nearer already holds it.
+     * @param column number grid column
+     * @param row number grid row
+     * @param depthValue number 0-1 how settled the cell is
+     * @param intensity number 0-1 ink strength
+     * @param glyph string what the cell shows
+     */
+    const place = (
+      column: number,
+      row: number,
+      depthValue: number,
       intensity: number,
+      glyph: string,
     ): void => {
-      const afterYaw = y * cosYaw - z * sinYaw;
-      const afterYawZ = y * sinYaw + z * cosYaw;
-      const afterPitch = x * cosPitch + afterYawZ * sinPitch;
-      const depthValue = afterYawZ * cosPitch - x * sinPitch;
-      const perspective = 6.9 / (6.9 - depthValue);
-      const column = Math.round(centreX + afterPitch * scale * 0.65 * perspective);
-      const row = Math.round(centreY - afterYaw * scale * 0.4 * perspective);
-      if (column < 2 || column >= cols - 2 || row < 7 || row >= rows - 8) return;
+      if (column < 2 || column >= cols - 2 || row < 7 || row >= rows - 9) return;
       const cell = row * cols + column;
-      if (depthValue > depth[cell]) {
+      if (depthValue >= depth[cell]) {
         depth[cell] = depthValue;
-        solid[cell] = Math.min(1, intensity * (0.56 + perspective * 0.35));
+        solid[cell] = intensity;
+        glyphs[cell] = glyph;
       }
     };
 
-    // The torus knot, morphing between its two forms as `morph` advances.
-    const KNOT_POINTS = 210;
-    const TUBE_STEPS = 15;
-    for (let index = 0; index < KNOT_POINTS; index += 1) {
-      const angle = (index / KNOT_POINTS) * Math.PI * 2;
-      const cosAngle = Math.cos(angle);
-      const sinAngle = Math.sin(angle);
-      const radius = 1.5 + 0.52 * Math.cos(angle * 3 + seconds * 0.24);
-      const knotX = radius * Math.cos(angle * 2);
-      const knotY = radius * Math.sin(angle * 2);
-      const knotZ = 0.78 * Math.sin(angle * 3);
-      for (let step = 0; step < TUBE_STEPS; step += 1) {
-        const around = (step / TUBE_STEPS) * Math.PI * 2 + seconds * 0.23;
-        const tube = 0.26 + 0.15 * morph;
-        const baseX = (1.65 + tube * Math.cos(around)) * cosAngle;
-        const baseY = (1.65 + tube * Math.cos(around)) * sinAngle;
-        project(
-          baseX * (1 - morph) + (knotX + tube * Math.cos(around) * cosAngle) * morph,
-          baseY * (1 - morph) + (knotY + tube * Math.cos(around) * sinAngle) * morph,
-          tube * Math.sin(around) + knotZ * morph,
-          0.27 + (0.65 * (Math.cos(around - 0.65) + 1)) / 2,
-        );
+    const targets = emblemTargets();
+    const originX = centreX - targets.cols / 2;
+    const originY = centreY - targets.rows / 2;
+
+    // The field sweeps left to right as it settles, so the mark forms in the order
+    // it is read rather than all at once.
+    const sweep = progress * 1.35 - 0.18;
+    for (let row = 0; row < targets.rows; row += 1) {
+      for (let column = 0; column < targets.cols; column += 1) {
+        const target = targets.cells[row * targets.cols + column];
+        if (!target) continue;
+
+        // Deterministic scatter: a cheap hash of the cell's coordinates drives both
+        // its starting offset and its delay, so the same visit always looks the same.
+        const hash = Math.sin(column * 12.9898 + row * 78.233) * 43758.5453;
+        const noise = hash - Math.floor(hash);
+        const across = column / Math.max(1, targets.cols - 1);
+        const delay = Math.max(0, across * 0.42 + noise * 0.16);
+        const arrive = Math.max(0, Math.min(1, (progress - delay - 0.05) / 0.34));
+        const eased = arrive * arrive * (3 - 2 * arrive);
+
+        const homeX = originX + column;
+        const homeY = originY + row;
+        // Bytes start out on a wide scatter ring and fall into their homes.
+        const scatterX = (noise - 0.5) * cols * 0.9;
+        const scatterY = (Math.sin(hash * 0.7) * 0.5 + 0.5 - 0.5) * rows * 1.4;
+        const cellX = scatterX + (homeX - scatterX) * eased;
+        const cellY = scatterY + (homeY - scatterY) * eased;
+
+        const settled = arrive >= 1;
+        const behind = across <= sweep;
+        const glyph = settled && behind ? target : HEX_BYTES[Math.floor(noise * HEX_BYTES.length)];
+        const depthValue = settled ? 1 : 0.25 + eased * 0.7;
+        const intensity = settled && behind ? 0.95 : 0.34 + eased * 0.4;
+
+        // A travelling byte is dimmer than a settled cell, so the silhouette
+        // separates from the noise as it forms instead of arriving flat.
+        place(Math.round(cellX), Math.round(cellY), depthValue, intensity, glyph);
       }
     }
 
-    // Three orbiting rings around the knot.
-    const RING_STEPS = 160;
-    for (let ring = 0; ring < 3; ring += 1) {
-      for (let step = 0; step < RING_STEPS; step += 1) {
-        const angle =
-          (step / RING_STEPS) * Math.PI * 2 + seconds * (ring % 2 ? -0.3 : 0.3);
-        const radius = 2.35 + ring * 0.13;
-        project(
-          Math.cos(angle) * radius,
-          Math.sin(angle) * radius * Math.cos(ring * 0.86 + seconds * 0.12),
-          Math.sin(angle) * radius * Math.sin(ring * 0.86 + seconds * 0.12),
-          0.2 + ring * 0.06,
-        );
+    // Bytes still in flight elsewhere in the grid, thinning as the mark settles.
+    const drift = 1 - smooth(0.1, 0.7);
+    if (drift > 0.01) {
+      const count = Math.floor(cols * rows * 0.05 * drift);
+      for (let index = 0; index < count; index += 1) {
+        const hash = Math.sin(index * 91.17) * 43758.5453;
+        const noise = hash - Math.floor(hash);
+        const column = 3 + Math.floor(noise * (cols - 6));
+        const row = 8 + Math.floor(((hash * 0.31) % 1) * (rows - 18));
+        const glyph = HEX_BYTES[Math.floor(((hash * 0.77) % 1) * HEX_BYTES.length)];
+        place(column, row, 0.1, drift * 0.3, glyph);
       }
     }
 
-    // Blit the depth buffer as density glyphs, fading out as the field clears.
+    // Blit the field, carrying the glyph each cell settled on.
+    //
+    // The glyph matters: a byte in flight is a hex pair and a settled cell is a half
+    // block, and that difference is the whole point of the sequence. An earlier
+    // version of this loop recomputed a density-ramp character for every cell and
+    // threw the stored glyph away, so the mark assembled out of ramp noise and the
+    // bytes never appeared.
     for (let cell = 0; cell < solid.length; cell += 1) {
       if (solid[cell] <= 0.015) continue;
       const fade = progress > 0.85 ? Math.max(0, (1 - progress) / 0.15) : 1;
       const level = solid[cell] * fade;
       const column = cell % cols;
       const row = Math.floor(cell / cols);
-      const glyph = glyphFor(level, column, row, this.presentation);
-      if (glyph !== " ") draw.put(column, row, glyph, level > 0.72 ? 3 : level > 0.38 ? 1 : 2);
+      // The clearance wipe still thins the field as the lockup lands, so this asks
+      // it whether the cell survives and then draws what the cell actually holds.
+      const survives = glyphFor(level, column, row, this.presentation) !== " ";
+      if (!survives) continue;
+      const glyph = glyphs[cell] || " ";
+      if (glyph === " ") continue;
+      draw.put(column, row, glyph, level > 0.72 ? 3 : level > 0.38 ? 1 : 2);
     }
 
     const captions = [
-      "MAPPING THE BYTE FIELD",
-      "RESOLVING THE LATTICE",
-      "LIFTING THE DISASSEMBLY",
+      "READING THE BYTE FIELD",
+      "RESOLVING THE MARK",
+      "SETTLING THE LATTICE",
       "OPENING THE DATABASE",
     ];
     const title = "S O V E X A / LAB TERMINAL";
     draw.text(Math.floor((cols - title.length) / 2), 3, title, 1);
     draw.text(3, 5, `PHASE 0${this.phase + 1} / ${cols}x${rows}`, 2);
-    if (cols > 50) draw.text(cols - 24, 5, "MONOCHROME / LIVE FIELD", 2);
+    if (cols > 50) draw.text(cols - 26, 5, "BYTES IN FLIGHT / LIVE", 2);
     const caption = captions[this.phase];
     draw.text(Math.floor((cols - caption.length) / 2), rows - 7, caption, 1);
 
@@ -252,20 +287,13 @@ export class IntroSequence {
 
     // As the field clears, the sequence lands the lab's actual lockup: the wings
     // above, the artwork's own lettering below, both centred on one axis. Both
-    // halves come from the traced artwork rather than being typed, so what lands
-    // is the logo and not an approximation of it.
+    // halves come from the traced artwork rather than being typed, so what lands is
+    // the logo and not an approximation of it.
     //
     // The two halves are sampled at different widths on purpose. In the source
-    // artwork the mark is 0.725 of the wordmark's width; drawing it any wider
-    // thins every stroke below one cell and the blades dissolve into dots.
-    // The lockup below is drawn from the same traced path `markFrame` is sampled
-    // from, at the proportion the artwork uses, so it replaces the single-width
-    // mark rather than drawing a second emblem beside it.
-    void markFrame;
+    // artwork the mark is 0.725 of the wordmark's width; drawing it any wider thins
+    // every stroke below one cell and the blades dissolve into dots.
     if (this.presentation.opacity > 0.34 && cols >= WORDMARK_COLS + 4) {
-      // One block, centred as a whole: the emblem and the lettering are stacked
-      // by their own heights so the gap between them stays constant whatever the
-      // viewport is.
       const blockHeight = LOCKUP_EMBLEM_ART.length + WORDMARK_ROWS_ART.length;
       const top = Math.max(6, Math.floor((rows - blockHeight) / 2));
       const tone = this.presentation.opacity > 0.9 ? 3 : 2;
@@ -284,9 +312,9 @@ export class IntroSequence {
       stamp(WORDMARK_ROWS_ART, top + used);
     }
 
-    // The hint is the control's visible face, so its rectangle is what a
-    // pointer can click. Returning it keeps the drawn hint and the registered
-    // region in one place instead of duplicating the geometry.
+    // The hint is the control's visible face, so its rectangle is what a pointer
+    // can click. Returning it keeps the drawn hint and the registered region in one
+    // place instead of duplicating the geometry.
     return {
       id: "boot-skip",
       x: Math.floor((cols - hint.length) / 2),
@@ -305,4 +333,3 @@ export class IntroSequence {
     return this.skipAt === null ? 1 : Math.max(0, 1 - (now - this.skipAt) / 280);
   }
 }
-

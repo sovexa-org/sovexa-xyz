@@ -29,6 +29,7 @@ export type DialogId =
   | "saved"
   | "message"
   | "signal"
+  | "team"
   | null;
 
 interface TerminalMode {
@@ -71,7 +72,7 @@ interface Category {
 }
 
 export const LINKS = {
-  home: "https://sovexa.com/",
+  home: "https://sovexa.xyz/",
   start: "https://github.com/sovexa-org",
   pricing: "https://github.com/sovexa-org/idamcp",
   download: "https://github.com/sovexa-org/idamcp",
@@ -331,6 +332,47 @@ export const cases: CaseStudy[] = [
   },
 ];
 
+/** One member of the lab. */
+export interface Member {
+  /** Name as it appears on the page. */
+  name: string;
+  /** What they do here. */
+  role: string;
+  /** One line of context, in their own register. */
+  note: string;
+  /** Profile links, keyed by the label shown beside them. */
+  links: Array<{ label: string; href: string }>;
+}
+
+/** The founders, in the order they appear on the team view.
+ *
+ * Links are stored rather than typed into the painter so the same person can be
+ * rendered in more than one place without the URLs drifting apart.
+ */
+export const team: Member[] = [
+  {
+    name: "DRVOVA",
+    role: "FOUNDER",
+    note: "Started Sovexa.",
+    links: [
+      { label: "GITHUB", href: "https://github.com/sovexa-org" },
+      { label: "SITE", href: "https://sovexa.xyz/" },
+    ],
+  },
+  {
+    name: "VIBHEK SONI",
+    role: "CO-FOUNDER",
+    note: "Co-founded Sovexa.",
+    links: [
+      { label: "SITE", href: "https://vibheksoni.com/" },
+      { label: "GITHUB", href: "https://github.com/vibheksoni" },
+      { label: "LINKEDIN", href: "https://www.linkedin.com/in/vibheksoni/" },
+      { label: "YOUTUBE", href: "https://www.youtube.com/@vibheksoni" },
+      { label: "INSTAGRAM", href: "https://www.instagram.com/nyc.vibhek/" },
+    ],
+  },
+];
+
 export const overview: Story = {
   id: "overview",
   title: "TOOLS FOR PEOPLE WHO READ BINARIES.",
@@ -351,7 +393,7 @@ export const shortcuts: Array<[string, string]> = [
   ["1 - 5", "3 LAYERS / ACCESS / DISPLAY"],
   ["U / E / A", "SEGMENT / TASKS / OVERVIEW"],
   ["C / T / M", "COLOUR / RASTER / AUDIO"],
-  ["G", "OPEN THE ORG (NEW TAB)"],
+  ["W / G", "THE LAB / OPEN THE ORG"],
   ["SHIFT + ARROWS", "ROTATE THE 3D IMAGE"],
   ["+ - / R", "ZOOM / RESET THE VIEW"],
   ["B / /", "REPLAY INTRO / COMMAND LINE"],

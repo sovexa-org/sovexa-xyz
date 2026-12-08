@@ -237,6 +237,7 @@
       a: () => instance.open("overview"),
       g: () => instance.link("start"),
       k: () => instance.open("signal"),
+      w: () => instance.open("team"),
       p: () => {
         if (state.dialog === "signal") instance.toggleSignal();
       },
@@ -253,7 +254,7 @@
       "-": () => instance.zoomView(1),
       "/": () => commandInput?.focus(),
     };
-    if (state.dialog && !["config", "signal", "colors"].includes(state.dialog)) return;
+    if (state.dialog && !["config", "signal", "colors", "team"].includes(state.dialog)) return;
     const action = hotkeys[key];
     if (!action) return;
     // The reference claims the key and marks the interaction as keyboard-driven
@@ -428,7 +429,7 @@
       <p>THE VISUAL LINK IS UNAVAILABLE.</p>
       <p>Enable WebGL, then reconnect to the Sovexa terminal.</p>
       <button onclick={() => location.reload()}>RECONNECT ↵</button>
-      <a href="https://sovexa.com/" target="_blank" rel="noopener noreferrer">VISIT SOVEXA ↗</a>
+      <a href="https://sovexa.xyz/" target="_blank" rel="noopener noreferrer">VISIT SOVEXA ↗</a>
     </div>
   {/if}
 </main>

@@ -10,6 +10,7 @@ import {
   phosphors,
   cases,
   shortcuts,
+  team,
   type CaseStudy,
   type CategoryId,
   type DialogId,
@@ -306,6 +307,8 @@ export class TerminalRuntime {
     this.state.pendingFocus =
       dialog === "signal"
         ? "signal-play"
+        : dialog === "team"
+          ? "team-return"
         : dialog === "config"
           ? "gain"
           : dialog === "help"
@@ -350,6 +353,20 @@ export class TerminalRuntime {
    * @param key keyof typeof LINKS destination shortcut
    * @returns void
    */
+  /** Opens any absolute URL in a new tab.
+   *
+   * `link` only knows the four keys in LINKS. Team members have their own profiles,
+   * so this takes the URL itself rather than growing the key map per person.
+   *
+   * @param href string absolute URL to open
+   * @param label string what to call it in the status line
+   * @returns void
+   */
+  openUrl = (href: string, label: string): void => {
+    window.open(href, "_blank", "noopener,noreferrer");
+    this.setStatus(`${label} opens in a new tab.`);
+  };
+
   link = (key: keyof typeof LINKS): void => {
     window.open(LINKS[key], "_blank", "noopener,noreferrer");
     this.setStatus(
@@ -863,6 +880,7 @@ export class TerminalRuntime {
     else if (["CASES", "EXAMPLES", "TASKS", "READ"].includes(word)) this.open("list");
     else if (word === "PINNED" || word === "SAVED") this.open("saved");
     else if (["ABOUT", "SOVEXA", "OVERVIEW"].includes(word)) this.open("overview");
+    else if (["TEAM", "WHO", "PEOPLE", "FOUNDERS"].includes(word)) this.open("team");
     else if (word === "HELP" || word === "?") this.open("help");
     else if (["ACCESS", "LICENCE", "LICENSE", "REQUIRES", "4", "04"].includes(word)) this.open("free", freePlan);
     else if (["CONFIG", "DISPLAY", "THEME", "5", "05"].includes(word)) this.open("config");
@@ -922,7 +940,7 @@ export class TerminalRuntime {
     // than the terminal, and hands over when the sequence finishes.
     if (this.state.phase === "intro") {
       this.grid.clear();
-      const skip = this.intro.draw(this.grid, this.state.now, this.mark.frame(0));
+      const skip = this.intro.draw(this.grid, this.state.now);
       // The intro owns its own skip control, so the region comes from the same
       // call that painted the hint rather than being re-derived here.
       this.regions = [{ ...skip, callback: () => this.skipIntro() }];
@@ -1113,6 +1131,7 @@ export class TerminalRuntime {
       open: this.open,
       close: () => this.close(),
       link: this.link,
+      openUrl: this.openUrl,
       setColor: this.setColor,
       previewColor: this.previewColor,
       toggleAuto: this.toggleAuto,
@@ -1252,6 +1271,15 @@ export class TerminalRuntime {
         `gutter resolves into a message. ${this.signal.playing ? "Scrolling." : "Held."} ` +
         "P toggles playback, 0 replays, and Escape closes the window."
       );
+    }
+    if (dialog === "team") {
+      return team
+        .map(
+          (member) =>
+            `${member.name}, ${member.role}. ${member.note} ` +
+            member.links.map((entry) => `${entry.label}: ${entry.href}`).join(". "),
+        )
+        .join("\n\n");
     }
     if (dialog === "list" || dialog === "saved") {
       return this.listFor(dialog === "saved")

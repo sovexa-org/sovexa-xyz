@@ -7,6 +7,7 @@ import {
   overview,
   phosphors,
   shortcuts,
+  team,
   LINKS,
   type CaseStudy,
   type CategoryId,
@@ -112,6 +113,8 @@ export interface PaintDeps {
   open: (dialog: DialogId, message?: Story | null) => void;
   close: () => void;
   link: (key: keyof typeof LINKS) => void;
+  /** Opens a profile URL that is not one of the LINKS shortcuts. */
+  openUrl: (href: string, label: string) => void;
   setColor: (id: PaletteId) => void;
   previewColor: (id: string | null) => void;
   toggleAuto: () => void;
@@ -642,6 +645,8 @@ function paintSession(deps: PaintDeps, out: Region[]): void {
   row += 1;
   out.push(bar(deps, "color", left, row, width, activeColor(deps).toUpperCase(), false, deps.openColors));
   row += 2;
+  out.push(plain(deps, "team", left, row, width, "THE LAB [W] \u21B5", () => deps.open("team")));
+  row += 1;
   out.push(plain(deps, "help", left, row, width, "ALL KEYS [?] \u21B5", () => deps.open("help")));
   out.push(plain(deps, "secret-signal", left, row + 1, width, "SIGNAL [K] \u21B5", () => deps.open("signal")));
 }
@@ -783,6 +788,7 @@ const DIALOG_TITLES: Record<string, string> = {
   free: "ACCESS / REQUIREMENTS",
   colors: "PHOSPHOR COLOUR",
   signal: "HIDDEN STRING / HEX DUMP",
+  team: "THE LAB / PEOPLE",
 };
 
 /** Paints the story/detail dialog body with paged copy and its action row.
@@ -1084,6 +1090,73 @@ function paintColors(deps: PaintDeps, out: Region[], x: number, y: number, w: nu
   }
 }
 
+/** Paints the team view: the founders and where to find them.
+ *
+ * The page this terminal replaced had no people on it at all. A lab of two is
+ * mostly two people, so the founders belong on the screen rather than only in a
+ * footer: each gets a name, what they do here, and the profiles they actually keep.
+ *
+ * Links are laid out in a row per person rather than a column, because a profile
+ * list read vertically pushes the second founder off the bottom of the dialog.
+ *
+ * @param deps PaintDeps paint context
+ * @param out Region[] region accumulator
+ * @param x number dialog left column
+ * @param y number dialog top row
+ * @param w number dialog width
+ * @param h number dialog height
+ * @returns void
+ */
+function paintTeam(deps: PaintDeps, out: Region[], x: number, y: number, w: number, h: number): void {
+  const { state, grid, reduced } = deps;
+  const left = x + 3;
+  const width = w - 6;
+  let row = y + 5;
+
+  grid.text(left, row, shimmer("TWO PEOPLE. ONE LAB.", state.dialogStart, state.now, reduced), 3, 0, width);
+  row += 2;
+
+  team.forEach((member, index) => {
+    // A rule between people, not around them: the dialog already frames the list.
+    if (index > 0) {
+      grid.rule(left, row, width, 7, "\u2500");
+      row += 1;
+    }
+    grid.text(left, row, member.name, 3, 0, width);
+    grid.text(left + width - member.role.length, row, member.role, 2, 0, member.role.length);
+    row += 1;
+    grid.text(left, row, member.note, 2, 0, width);
+    row += 1;
+
+    // Profiles wrap across the row, so a five-link founder still fits one block.
+    let cursor = left;
+    member.links.forEach((entry) => {
+      const label = `${entry.label} \u2197`;
+      if (cursor + label.length + 2 > left + width) {
+        cursor = left;
+        row += 1;
+      }
+      const id = `team-${member.name.toLowerCase().replace(/\s+/g, "-")}-${entry.label.toLowerCase()}`;
+      const hot = state.hover === id || state.focus === id;
+      out.push({
+        id,
+        x: cursor,
+        y: row,
+        w: label.length,
+        h: 1,
+        label: `${member.name} on ${entry.label}`,
+        href: entry.href,
+        callback: () => deps.openUrl(entry.href, `${member.name} on ${entry.label}`),
+      });
+      grid.text(cursor, row, label, hot ? 3 : 1, 0, label.length);
+      cursor += label.length + 2;
+    });
+    row += 2;
+  });
+
+  out.push(plain(deps, "team-return", left, y + h - 2, width, "RETURN TO TERMINAL [ESC]", deps.close));
+}
+
 /** Paints the hidden-string view: a hex dump resolving into its own message.
  *
  * This replaces a 40-frame ASCII loop of a music video that belonged to the layout
@@ -1160,8 +1233,21 @@ function dialogRect(
   // cannot drift away from the dialog that frames them.
   const signalWidth = signal.width + 6;
   const signalHeight = signal.height + 15;
+  const isTeam = state.dialog === "team";
   const width = mobile ? 36 : isColors ? 40 : isSignal ? signalWidth : 58;
-  const height = isSignal ? signalHeight : isColors ? 17 + phosphors.length * 2 : mobile ? 39 : 30;
+  // The team view is two people and their profiles; the default frame left twelve
+  // empty rows under them.
+  const height = isSignal
+    ? signalHeight
+    : isTeam
+      ? mobile
+        ? 28
+        : 20
+      : isColors
+        ? 17 + phosphors.length * 2
+        : mobile
+          ? 39
+          : 30;
   const x = Math.floor((grid.cols - width) / 2);
   const y = isSignal
     ? Math.max(6, Math.floor((grid.rows - height) / 2))
@@ -1203,6 +1289,7 @@ function paintDialog(deps: PaintDeps, out: Region[]): void {
   else if (state.dialog === "help") paintHelp(deps, out, x, y, width, height);
   else if (state.dialog === "colors") paintColors(deps, out, x, y, width, height);
   else if (state.dialog === "signal") paintSignal(deps, out, x, y, width, height);
+  else if (state.dialog === "team") paintTeam(deps, out, x, y, width, height);
   else if (state.dialog === "list" || state.dialog === "saved")
     paintList(deps, out, x, y, width, height, state.dialog === "saved");
   else {
