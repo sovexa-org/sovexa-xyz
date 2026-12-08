@@ -16,7 +16,7 @@
           "accessory": {
             "type": 11,
             "media": {
-              "url": "https://sovexa.xyz/embed-mark.png"
+              "url": "https://sovexa.xyz/embed-mark.png?v=fe48765f"
             },
             "description": "Sovexa terminal card: dot lattice ground, winged mark and SOVEXA wordmark"
           }
@@ -44,7 +44,7 @@
           "items": [
             {
               "media": {
-                "url": "https://sovexa.xyz/embed-board.png"
+                "url": "https://sovexa.xyz/embed-board.png?v=a55d471b"
               },
               "description": "Two product cards: IDAMCP (shipped) and MODIFIED WEIGHTS (announced), on the lab's dot lattice ground"
             }

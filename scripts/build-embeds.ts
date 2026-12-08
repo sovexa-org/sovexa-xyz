@@ -13,12 +13,46 @@
  */
 
 import { tools } from "../src/lib/tools";
-import { writeFileSync } from "node:fs";
+import { readFileSync, writeFileSync } from "node:fs";
+import { createHash } from "node:crypto";
 import { resolve, dirname } from "node:path";
 import { fileURLToPath } from "node:url";
 
 const here = dirname(fileURLToPath(import.meta.url));
 const publicDir = resolve(here, "..", "public");
+const repoRoot = resolve(here, "..");
+
+/** Content-hash version for a file, so the URL served to Discord/Slack/Twitter
+ * changes whenever the file's bytes change and the previous cache misses.
+ * Eight hex chars is enough entropy to make a collision unlikely and keeps the
+ * URL short for a meta tag.
+ * @param path string absolute path to the file being versioned
+ * @returns string first eight chars of the sha256 of the file's bytes
+ */
+function versionOf(path: string): string {
+  const bytes = readFileSync(path);
+  return createHash("sha256").update(bytes).digest("hex").slice(0, 8);
+}
+
+// Content-hash every file that embeds the lab's brand so a change to any one of
+// them busts the preview cache the next consumer hits.
+const assetVersions = {
+  "og.png": versionOf(resolve(publicDir, "og.png")),
+  "embed-mark.png": versionOf(resolve(publicDir, "embed-mark.png")),
+  "embed-board.png": versionOf(resolve(publicDir, "embed-board.png")),
+  "icon-512.png": versionOf(resolve(publicDir, "icon-512.png")),
+  "apple-icon.png": versionOf(resolve(publicDir, "apple-icon.png")),
+};
+
+/** Appends ?v=<hash> to a URL, replacing any previous ?v= first so the rewriter
+ * is idempotent across builds.
+ * @param url string absolute URL whose cache key should rotate
+ * @param version string eight-char content hash
+ * @returns string URL with the version query, no other params touched
+ */
+function versioned(url: string, version: string): string {
+  return url.replace(/\?v=[a-f0-9]+/, "") + (url.includes("?") ? "&" : "?") + "v=" + version;
+}
 
 const ORIGIN = "https://sovexa.xyz";
 const now = new Date().toISOString().slice(0, 10);
@@ -120,6 +154,43 @@ const components: unknown[] = [
 const discordPayload = { flags: IS_COMPONENTS_V2, components };
 writeFileSync(resolve(publicDir, "discord.json"), JSON.stringify(discordPayload, null, 2) + "\n");
 
+// Rewrite index.html so every embed asset URL carries a content-hash cache key.
+// Keeps the file idempotent: a previous ?v=<hash> is stripped before the new one
+// is applied, so repeated builds of unchanged bytes land the same bytes.
+const indexPath = resolve(repoRoot, "index.html");
+let indexHtml = readFileSync(indexPath, "utf8");
+for (const [asset, version] of Object.entries(assetVersions)) {
+  const pattern = new RegExp(
+    `(https://sovexa\\.xyz/${asset.replace(/\./g, "\\.")})(\\?v=[a-f0-9]+)?`,
+    "g",
+  );
+  indexHtml = indexHtml.replace(pattern, (_, url) => `${url}?v=${version}`);
+  // The icon-512 reference is also in the JSON-LD block as a bare host-less URL;
+  // handle the few absolute-path cases too (apple-icon, icon-512) so nothing
+  // relative to the host escapes versioning.
+  const relPattern = new RegExp(
+    `(["'])/${asset.replace(/\./g, "\\.")}(\\?v=[a-f0-9]+)?`,
+    "g",
+  );
+  indexHtml = indexHtml.replace(relPattern, (_, q) => `${q}/${asset}?v=${version}`);
+}
+writeFileSync(indexPath, indexHtml);
+
+// Also version the Discord payload image URLs.
+const discordPath = resolve(publicDir, "discord.json");
+let discordJson = readFileSync(discordPath, "utf8");
+for (const [asset, version] of Object.entries(assetVersions)) {
+  const pattern = new RegExp(
+    `(https://sovexa\\.xyz/${asset.replace(/\./g, "\\.")})(\\?v=[a-f0-9]+)?`,
+    "g",
+  );
+  discordJson = discordJson.replace(pattern, (_, url) => `${url}?v=${version}`);
+}
+writeFileSync(discordPath, discordJson);
+
+const versionsSummary = Object.entries(assetVersions)
+  .map(([name, version]) => `${name}@${version}`)
+  .join(", ");
 console.log(
-  `wrote sitemap.xml (${urls.length} URLs), robots.txt, discord.json (${tools.length} tool cards)`,
+  `wrote sitemap.xml (${urls.length} URLs), robots.txt, discord.json (${tools.length} tool cards), versioned index.html + discord.json: ${versionsSummary}`,
 );
