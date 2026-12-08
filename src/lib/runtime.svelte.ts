@@ -19,6 +19,7 @@ import {
 } from "./content.svelte";
 import { installDebugHook, clearDebugHook } from "./debug-hooks.svelte";
 import { GlyphMatrix } from "./glyph-matrix.svelte";
+import { IntroSequence } from "./intro.svelte";
 import { resolveLayout, setViewportWidth, viewLayout } from "./layout.svelte";
 import type { Region } from "./regions.svelte";
 import { RickrollPlayer } from "./rickroll.svelte";
@@ -26,7 +27,6 @@ import type { SceneView } from "./scene-view.svelte";
 import { paintTerminal, TerminalState, wrapText } from "./terminal-paint.svelte";
 
 const SAVED_KEY = "ardor-ideas-v1";
-const INTRO_DURATION = 5200;
 const REVEAL_DURATION = 1050;
 
 /** Owns terminal state, input routing and the paint loop for the CRT explorer.
@@ -43,6 +43,8 @@ export class TerminalRuntime {
   readonly mark = new ArdorMarkFrames();
   readonly rick: RickrollPlayer;
   readonly audio = new AmbientAudio();
+  /** The abstract signal-genesis introduction, drawn before the terminal. */
+  readonly intro = new IntroSequence();
   regions = $state<Region[]>([]);
   grid = $state<GlyphMatrix>(new GlyphMatrix(1, 1));
   gridGeneration = $state(0);
@@ -50,7 +52,6 @@ export class TerminalRuntime {
   private view: SceneView | null = null;
   private frame = 0;
   private lastTime = 0;
-  private introStarted = performance.now();
   private commandHistory: string[] = [];
   private historyIndex = 0;
   private statusNode: HTMLElement | null = null;
@@ -544,7 +545,7 @@ export class TerminalRuntime {
     this.state.revealAt = 0;
     this.state.focus = null;
     this.state.pendingFocus = null;
-    this.introStarted = performance.now();
+    this.intro.reset();
     this.state.worldVisibility = 0;
     this.setStatus(
       this.reduced
@@ -557,7 +558,7 @@ export class TerminalRuntime {
    * @returns void
    */
   skipIntro = (): void => {
-    if (this.state.phase === "intro") this.introStarted = performance.now() - INTRO_DURATION;
+    if (this.state.phase === "intro") this.intro.skip(performance.now());
     else if (this.state.phase === "reveal") this.state.revealAt = performance.now() - REVEAL_DURATION;
   };
 
@@ -849,6 +850,16 @@ export class TerminalRuntime {
    * @returns void
    */
   paint = (): void => {
+    // During the introduction the reference draws its own projected field rather
+    // than the terminal, and hands over when the sequence finishes.
+    if (this.state.phase === "intro") {
+      this.grid.clear();
+      this.intro.draw(this.grid, this.state.now);
+      this.regions = [];
+      this.grid.flush(1, false);
+      this.syncAccessibility();
+      return;
+    }
     const reveal = this.reveal();
     this.regions = paintTerminal(this.paintDeps());
     this.grid.flush(reveal, reveal < 1);
@@ -922,10 +933,11 @@ export class TerminalRuntime {
       then?.();
     }
     if (state.phase === "intro") {
-      const elapsed = now - this.introStarted;
-      state.boot = Math.min(1, (elapsed + 60) / 480);
+      // The sequence owns its own clock, including the short fade it plays
+      // after a skip, so nothing here duplicates its timing.
+      state.boot = Math.min(1, (this.intro.elapsed(now) + 60) / 480);
       state.worldVisibility = 0;
-      if (elapsed >= INTRO_DURATION) {
+      if (this.intro.remaining(now) <= 0) {
         state.phase = "reveal";
         this.state.revealAt = now;
         state.pageStart = now;
