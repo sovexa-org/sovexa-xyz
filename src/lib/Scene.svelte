@@ -181,12 +181,33 @@
     if (glassGroup) glassGroup.visible = active === "glass";
   }
 
+  // The reference completes one revolution every 28 seconds, (Math.PI * 2) / 28.
+  // Drifting from that rate changes how much of the orbit any observation window
+  // covers, which makes side-by-side comparisons disagree on composition.
+  const SPIN_RATE = (Math.PI * 2) / 28;
+
+  // The reference eases the world reveal and the raster crossfade rather than
+  // switching them, so a dialog opening or a raster toggle glides. The rates are
+  // its own: 1 - exp(-delta * 12) for visibility, 1 - exp(-delta * 7) for mosaic.
+  let easedVisibility = $state(0);
+  let easedMosaic = $state(0);
+
   useTask((delta) => {
     // The scene spins beneath a fixed camera, matching how the reference
     // animates this view, so the auto-orbit advances the group rather than
     // the camera angle.
-    if (auto && !reduced) groupSpin += delta * 0.16;
+    if (auto && !reduced) groupSpin += delta * SPIN_RATE;
     if (worldGroup) worldGroup.rotation.y = groupSpin;
+
+    // Reduced motion jumps straight to the target; the reference skips easing
+    // there for the same reason.
+    if (reduced) {
+      easedVisibility = worldVisibility;
+      easedMosaic = mosaic;
+    } else {
+      easedVisibility += (worldVisibility - easedVisibility) * (1 - Math.exp(-delta * 12));
+      easedMosaic += (mosaic - easedMosaic) * (1 - Math.exp(-delta * 7));
+    }
 
     only("world");
     renderer.setRenderTarget(worldTarget);
@@ -217,7 +238,7 @@
 <WorldCamera {worldCamera} {mode} rotation={rotationValue} distance={zoomTarget} />
 <T.Group bind:ref={worldGroup}>
   {#if mode === "cloud"}
-    <CloudWorld {reduced} {auto} />
+    <CloudWorld {reduced} />
   {:else if mode === "team"}
     <TeamWorld {reduced} />
   {:else}
@@ -232,8 +253,8 @@
     worldTexture={worldTarget.texture}
     introTexture={null}
     {worldRect}
-    visibility={worldVisibility}
-    {mosaic}
+    visibility={easedVisibility}
+    mosaic={easedMosaic}
     {scan}
     {intro}
   />

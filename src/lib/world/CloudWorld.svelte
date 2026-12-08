@@ -13,10 +13,9 @@
 
   interface Props {
     reduced: boolean;
-    auto: boolean;
   }
 
-  let { reduced, auto }: Props = $props();
+  let { reduced }: Props = $props();
 
   const cloudOutline = new Shape();
   cloudOutline.moveTo(-1.8, 0);
@@ -81,7 +80,10 @@
   let coreRotZ = $state(0);
 
   useTask((delta) => {
-    if (reduced || !auto) return;
+    // Only reduced motion halts this. The reference keeps the cloud breathing,
+    // the core turning and the lid cycling while auto-orbit is off; auto gates
+    // the group spin alone, not the scene's own animation.
+    if (reduced) return;
     elapsed += delta;
     bodyY = 2.5 + Math.sin(elapsed * 0.63) * 0.08;
     coreRotY = elapsed * 0.7;
