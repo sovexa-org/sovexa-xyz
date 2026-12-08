@@ -133,6 +133,8 @@ export interface PaintDeps {
   focusRegion: (id: string) => void;
   hoverRegion: (id: string | null) => void;
   submitCommand: () => void;
+  /** Moves focus into the command line without submitting it. */
+  focusCommand: () => void;
   /** Reactive audio handle; the painter reads `active` as the single source of
    * truth for whether the drone is audible. */
   audio: { readonly active: boolean };
@@ -551,6 +553,18 @@ function paintFooter(deps: PaintDeps, out: Region[]): void {
   if (reduced || Math.floor(state.now / 650) % 2 === 0) {
     grid.put(commandX + Math.min(typed.length, field - 1), commandY, "\u2588", state.commandFocused ? 3 : 2);
   }
+  // The command line is a focusable control in the reference, which is what
+  // lets Tab leave it and land on the other controls rather than tabbing into
+  // the hidden mirror.
+  out.push({
+    id: "command",
+    x: commandX,
+    y: commandY,
+    w: field,
+    h: 1,
+    label: "Enter an explorer command. Type HELP for commands.",
+    callback: () => deps.focusCommand(),
+  });
   out.push(
     bar(deps, "send", mobile ? 29 : cols - 17, commandY, mobile ? 8 : 13, "SEND \u21B5", true, () =>
       deps.submitCommand(),

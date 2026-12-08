@@ -1027,6 +1027,7 @@ export class TerminalRuntime {
         if (typed) this.runCommand(typed);
         else this.focusCommand();
       },
+      focusCommand: this.focusCommand,
       audio: this.audio,
     };
   }

@@ -71,6 +71,17 @@
         input.value = instance.recall(1);
         return;
       }
+      if (event.key === "Tab") {
+        // Tab leaves the command line and steps to the next control rather than
+        // tabbing into the hidden mirror, which is what the reference does.
+        event.preventDefault();
+        state.keyboard = true;
+        const next = regionStep(instance.regions, "command", event.shiftKey);
+        input.blur();
+        state.commandFocused = false;
+        if (next) instance.focusRegion(next);
+        return;
+      }
       if (event.key === "Escape") {
         input.blur();
         state.commandFocused = false;
