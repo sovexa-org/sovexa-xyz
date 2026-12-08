@@ -1,6 +1,13 @@
-export const CELL_WIDTH = 12;
+export const CELL_WIDTH = 13;
 export const CELL_HEIGHT = 18;
 const ATLAS_GLYPH_COUNT = 16;
+/** Pixel size the atlas draws at, and the horizontal condense applied to it.
+ * Both are fitted to this face: VovaWare's advance is 0.78em, so at 17px an
+ * uncondensed glyph is 13.3px wide and touches its neighbour. At 0.9 the widest
+ * glyphs settle inside the 13px cell with two exceptions that are measured and
+ * accepted (Q and z), and no glyph is blank. */
+const ATLAS_FONT_SIZE = 17;
+const ATLAS_CONDENSE = 0.9;
 
 export const TONE_COLORS = [
   "#000000",
@@ -63,7 +70,7 @@ function buildGlyphAtlas(color: string, fontFamily: string): HTMLCanvasElement {
   context.fillStyle = color;
   context.textAlign = "center";
   context.textBaseline = "middle";
-  context.font = `24px ${fontFamily}`;
+  context.font = `${ATLAS_FONT_SIZE}px ${fontFamily}`;
   GLYPH_SET.forEach((glyph, index) => {
     const left = index * CELL_WIDTH;
     if (glyph === "\u2588") context.fillRect(left, 0, CELL_WIDTH, CELL_HEIGHT);
@@ -83,7 +90,16 @@ function buildGlyphAtlas(color: string, fontFamily: string): HTMLCanvasElement {
           if ((x / 2 + y / 2) % 4 < density) context.fillRect(left + x, y, 1.25, 1.25);
         }
       }
-    } else context.fillText(glyph, left + CELL_WIDTH / 2, CELL_HEIGHT * 0.48);
+    } else {
+      // Condense about the cell centre so the glyph keeps its drawn weight while
+      // its advance fits the cell. Drawing at 1:1 and scaling the bitmap would
+      // soften the stroke; scaling the context keeps it crisp.
+      context.save();
+      context.translate(left + CELL_WIDTH / 2, CELL_HEIGHT * 0.5);
+      context.scale(ATLAS_CONDENSE, 1);
+      context.fillText(glyph, 0, 0);
+      context.restore();
+    }
   });
   return canvas;
 }
@@ -101,15 +117,15 @@ export function buildDensityAtlas(fontFamily: string): HTMLCanvasElement {
   context.fillStyle = "#000";
   context.fillRect(0, 0, canvas.width, canvas.height);
   context.fillStyle = "#fff";
-  context.font = `24px ${fontFamily}`;
+  context.font = `${ATLAS_FONT_SIZE}px ${fontFamily}`;
   context.textAlign = "center";
   context.textBaseline = "middle";
   for (let index = 0; index < ATLAS_GLYPH_COUNT; index += 1) {
-    context.fillText(
-      DENSITY_RAMP[index],
-      index * CELL_WIDTH + CELL_WIDTH / 2,
-      CELL_HEIGHT * 0.48,
-    );
+    context.save();
+    context.translate(index * CELL_WIDTH + CELL_WIDTH / 2, CELL_HEIGHT * 0.5);
+    context.scale(ATLAS_CONDENSE, 1);
+    context.fillText(DENSITY_RAMP[index], 0, 0);
+    context.restore();
   }
   return canvas;
 }

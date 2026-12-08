@@ -4,3 +4,7 @@ dist/
 
 .reference/*
 !.reference/extract/
+
+__pycache__/
+glyphs/.build/
+.tmp/

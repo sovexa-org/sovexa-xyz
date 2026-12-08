@@ -1,4 +1,4 @@
-import { ArdorMarkFrames } from "./ardor-mark.svelte";
+import { EmblemMarkFrames } from "./emblem-mark.svelte";
 import { AmbientAudio } from "./audio.svelte";
 import {
   categories,
@@ -26,7 +26,7 @@ import { RickrollPlayer } from "./rickroll.svelte";
 import type { SceneView } from "./scene-view.svelte";
 import { paintTerminal, TerminalState, wrapText } from "./terminal-paint.svelte";
 
-const SAVED_KEY = "ardor-ideas-v1";
+const SAVED_KEY = "sovexa-saved-v1";
 const REVEAL_DURATION = 1050;
 
 /** Extra URL fragments the reference accepts for each world.
@@ -67,7 +67,7 @@ function modeForFragment(fragment: string): ModeId | null {
 export class TerminalRuntime {
   readonly state: TerminalState;
   readonly reduced: boolean;
-  readonly mark = new ArdorMarkFrames();
+  readonly mark = new EmblemMarkFrames();
   readonly rick: RickrollPlayer;
   readonly audio = new AmbientAudio();
   /** The abstract signal-genesis introduction, drawn before the terminal. */
@@ -342,14 +342,14 @@ export class TerminalRuntime {
 
   private pendingClose: (() => void) | null = null;
 
-  /** Opens a supported Ardor destination in a new tab.
+  /** Opens a supported Sovexa destination in a new tab.
    * @param key keyof typeof LINKS destination shortcut
    * @returns void
    */
   link = (key: keyof typeof LINKS): void => {
     window.open(LINKS[key], "_blank", "noopener,noreferrer");
     this.setStatus(
-      `${key === "start" ? "The Ardor workspace" : key === "home" ? "Ardor.cloud" : key} opens in a new tab.`,
+      `${key === "start" ? "The Sovexa org" : key === "home" ? "Sovexa" : key} opens in a new tab.`,
     );
   };
 
@@ -858,7 +858,7 @@ export class TerminalRuntime {
     else if (["APPS", "BUILD", "RUN", "DEPLOY", "3", "03"].includes(word)) this.setMode("apps");
     else if (["CASES", "EXAMPLES", "READ"].includes(word)) this.open("list");
     else if (word === "SAVED") this.open("saved");
-    else if (["ABOUT", "ARDOR", "OVERVIEW"].includes(word)) this.open("overview");
+    else if (["ABOUT", "SOVEXA", "OVERVIEW"].includes(word)) this.open("overview");
     else if (word === "HELP" || word === "?") this.open("help");
     else if (["FREE", "ASTRA", "GPT", "MODELS", "4", "04"].includes(word)) this.open("free", freePlan);
     else if (["CONFIG", "DISPLAY", "5", "05"].includes(word)) this.open("config");
@@ -878,7 +878,7 @@ export class TerminalRuntime {
       this.state.rotation = 0;
       this.view?.resetView();
       this.setStatus("View returned to its original projection.");
-    } else if (word === "CLEAR") this.setStatus("Start with one task. Grow into a workspace.");
+    } else if (word === "CLEAR") this.setStatus("Open a binary. Ask the database.");
     else if (word === "ASCII") {
       this.state.mosaic = false;
       this.setStatus("ASCII character raster on.");
@@ -1257,12 +1257,11 @@ export class TerminalRuntime {
     }
     const mode = modes[state.mode];
     return [
-      "Ardor. One agent. Every app. Any task.",
-      "Free plan: GPT-6 Astra and top GPT models, $0 to start. Generous token limits, with 10\u00D7 usage in the limited-time promo.",
+      "Sovexa. Tools for people who read binaries.",
       mode.name,
       mode.story.body,
       "Arrow keys select controls. Enter opens them. Shift with arrow keys rotates the image.",
-      "This product explorer does not execute workspace tasks.",
+      "This lab explorer does not run the analysis tool.",
     ].join("\n");
   }
 

@@ -10,7 +10,7 @@
  * the reference's own values.
  */
 
-import { MARK_COLS } from "./ardor-mark.svelte";
+import { MARK_COLS } from "./emblem-mark.svelte";
 import { DENSITY_RAMP } from "./glyphs.svelte";
 
 /** How long the sequence runs before handing over to the terminal. */
@@ -232,7 +232,7 @@ export class IntroSequence {
       "RESOLVING A COHERENT SIGNAL",
       "OPENING THE INTERFACE",
     ];
-    const title = "A R D O R / SIGNAL GENESIS";
+    const title = "S O V E X A / SIGNAL GENESIS";
     draw.text(Math.floor((cols - title.length) / 2), 3, title, 1);
     draw.text(3, 5, `PHASE 0${this.phase + 1} / ${cols}x${rows}`, 2);
     if (cols > 50) draw.text(cols - 24, 5, "MONOCHROME / LIVE FIELD", 2);
@@ -250,7 +250,7 @@ export class IntroSequence {
     const hint = "[ ENTER / ESC ] SKIP SEQUENCE";
     draw.text(Math.floor((cols - hint.length) / 2), rows - 3, hint, 2);
 
-    // As the field clears, the Ardor mark lands at the presentation point. The
+    // As the field clears, the Sovexa emblem lands at the presentation point. The
     // frame comes from the same SVG sampling the header mark uses, so there is
     // one definition of what the mark looks like.
     if (markFrame && this.presentation.opacity > 0.001) {

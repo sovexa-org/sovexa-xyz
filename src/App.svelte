@@ -185,7 +185,7 @@
       // Page keys move through a paged dialog: the story dialogs page their
       // body, the example lists page their selection.
       const dialog = state.dialog;
-      if (dialog && ["message", "overview", "usp", "free"].includes(dialog)) {
+      if (dialog && ["message", "overview", "usp", "access"].includes(dialog)) {
         instance.pageDetail(step);
       } else if (dialog === "list" || dialog === "saved") {
         instance.pageList(step);
@@ -227,7 +227,7 @@
       "1": () => instance.selectWorld("cloud"),
       "2": () => instance.selectWorld("team"),
       "3": () => instance.selectWorld("apps"),
-      "4": () => instance.open("free"),
+      "4": () => instance.open("access"),
       "5": () => instance.open("config"),
       "?": () => instance.open("help"),
       f1: () => instance.open("help"),
@@ -318,11 +318,11 @@
     canvas.setAttribute("role", "application");
     canvas.setAttribute(
       "aria-label",
-      "Ardor character terminal. Arrow keys select controls; Enter opens them. " +
-        "Keys 1, 2 and 3 explore cloud work, private team collaboration and real " +
-        "serverless apps. C chooses a color. U opens the current story. K opens a " +
-        "secret ASCII signal. Shift with arrow keys rotates the 3D image. Press " +
-        "question mark for all shortcuts. Enter or Escape skips the introduction.",
+      "Sovexa character terminal. Arrow keys select controls; Enter opens them. " +
+        "Keys 1, 2 and 3 explore the agent surface, the lab method and the analysis " +
+        "output. C chooses a color. U opens the current story. K opens a secret ASCII " +
+        "signal. Shift with arrow keys rotates the 3D image. Press question mark for " +
+        "all shortcuts. Enter or Escape skips the introduction.",
     );
     instance.bindCanvas(canvas);
   }
@@ -366,7 +366,7 @@
      executing JavaScript. Svelte would inject these at runtime instead, which
      link previews never observe. -->
 
-<main class="screen-holder" aria-label="Ardor interactive product explorer">
+<main class="screen-holder" aria-label="Sovexa interactive lab explorer">
   <div
     bind:this={host}
     class="crt-host"
@@ -401,7 +401,7 @@
   <div bind:this={copyNode} class="accessible" role="document" aria-label="Current product content"></div>
   <div bind:this={controlsNode} class="accessible" aria-label="Terminal controls"></div>
   <div bind:this={statusNode} class="accessible" role="status" aria-live="polite"></div>
-  <label for="terminal-input" class="accessible">Ardor explorer command</label>
+  <label for="terminal-input" class="accessible">Sovexa explorer command</label>
   <input
     bind:this={commandInput}
     id="terminal-input"
@@ -426,9 +426,9 @@
   {#if failed}
     <div id="fallback">
       <p>THE VISUAL LINK IS UNAVAILABLE.</p>
-      <p>Enable WebGL, then reconnect to Ardor.</p>
+      <p>Enable WebGL, then reconnect to the Sovexa terminal.</p>
       <button onclick={() => location.reload()}>RECONNECT ↵</button>
-      <a href="https://ardor.cloud/" target="_blank" rel="noopener noreferrer">EXPLORE ARDOR ↗</a>
+      <a href="https://sovexa.com/" target="_blank" rel="noopener noreferrer">VISIT SOVEXA ↗</a>
     </div>
   {/if}
 </main>

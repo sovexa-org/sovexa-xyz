@@ -16,7 +16,7 @@ import {
   type Phosphor,
   type Story,
 } from "./content.svelte";
-import { ArdorMarkFrames, MARK_COLS } from "./ardor-mark.svelte";
+import { EmblemMarkFrames, MARK_COLS, MARK_ROWS } from "./emblem-mark.svelte";
 import type { GlyphMatrix } from "./glyph-matrix.svelte";
 import type { Region } from "./regions.svelte";
 import { RickrollPlayer } from "./rickroll.svelte";
@@ -71,7 +71,7 @@ export class TerminalState {
   pendingFocus = $state<string | null>(null);
   modalOrigin = "cloud";
   colorReturn = $state<DialogId>(null);
-  log = $state("START WITH ONE TASK. GROW INTO A WORKSPACE.");
+  log = $state("OPEN A BINARY. ASK THE DATABASE.");
   logAt = 0;
   command = $state("");
   rotation = $state(0);
@@ -104,7 +104,7 @@ export interface PaintDeps {
   state: TerminalState;
   grid: GlyphMatrix;
   reduced: boolean;
-  mark: ArdorMarkFrames;
+  mark: EmblemMarkFrames;
   rick: RickrollPlayer;
   open: (dialog: DialogId, message?: Story | null) => void;
   close: () => void;
@@ -364,7 +364,7 @@ function track(
   };
 }
 
-/** Paints the animated Ardor wordmark from sampled SVG frames.
+/** Paints the animated Sovexa emblem from sampled SVG frames.
  * @param deps PaintDeps paint context
  * @param x number zero-based column
  * @param y number zero-based row
@@ -380,23 +380,25 @@ function brandMark(deps: PaintDeps, x: number, y: number): Region {
   const step = reduced
     ? 0
     : Math.min(mark.length - 1, Math.floor(((seconds % 8) / 8) * mark.length));
-  const sweep = reduced ? -20 : ((seconds % 3.4) / 3.4) * 13 - 3;
+  // The lit band travels across the emblem's own footprint, so it starts off the
+  // left edge and leaves past the right one whatever the mark width is.
+  const sweep = reduced ? -20 : ((seconds % 3.4) / 3.4) * (MARK_COLS + 6) - 3;
   const glyphs = mark.frame(step);
   for (let index = 0; index < glyphs.length; index += 1) {
     const glyph = glyphs[index];
     if (glyph === " ") continue;
     const column = index % MARK_COLS;
     const row = Math.floor(index / MARK_COLS);
-    const lit = Math.abs(column * 0.36 + row - sweep) < 0.9;
+    const lit = Math.abs(column * 0.72 + row - sweep) < 0.9;
     grid.put(x + column, y + row, glyph, lit ? 3 : 1);
   }
   return {
     id: "brand",
     x,
     y,
-    w: 10,
-    h: 7,
-    label: "Animated Ardor pixel mark. Open product overview.",
+    w: MARK_COLS,
+    h: MARK_ROWS / 2,
+    label: "Animated Sovexa emblem. Open the lab overview.",
     callback: () => deps.open("overview"),
   };
 }
@@ -425,21 +427,21 @@ function paintHeader(deps: PaintDeps, out: Region[]): void {
   grid.text(
     3,
     2,
-    (reduced || Math.floor(state.now / 1000) % 2 ? "\u2197" : "\u2192") + "ARDOR / IN COMMUNICATION",
+    (reduced || Math.floor(state.now / 1000) % 2 ? "\u2197" : "\u2192") + "SOVEXA / IN COMMUNICATION",
     1,
   );
-  if (!mobile) out.push(linkControl(deps, "source", cols - 18, 2, 14, "ARDOR.CLOUD \u2197", "home", true));
+  if (!mobile) out.push(linkControl(deps, "source", cols - 18, 2, 14, "SOVEXA.COM \u2197", "home", true));
   out.push(brandMark(deps, 3, 4));
   const left = mobile ? 14 : 17;
   const width = cols - left - 4;
   grid.fill(left, 4, width, 5, " ", 5, 4);
   const promo = mobile
-    ? ["A R D O R", "ONE AGENT. ANY TASK.", "FREE: GPT-6 ASTRA", "+ TOP GPT MODELS", "GENEROUS TOKENS"]
+    ? ["S O V E X A", "TOOLS FOR REVERSERS", "IDA PRO / MCP", "ONE CODE TOOL", "HEADLESS IDALIB"]
     : [
-        "A R D O R / PRODUCT TERMINAL",
-        "ONE AGENT. EVERY APP. ANY TASK.",
-        "FREE PLAN: GPT-6 ASTRA AND TOP GPT MODELS. $0 TO START.",
-        "GENEROUS TOKEN LIMITS. 10\u00D7 USAGE IN THE LIMITED-TIME PROMO.",
+        "S O V E X A / LAB TERMINAL",
+        "TOOLS FOR PEOPLE WHO READ BINARIES.",
+        "IDAMCP: IDA PRO OVER MCP, DRIVEN BY HEADLESS IDALIB.",
+        "ONE PY_EXEC CALL REACHES THE WHOLE IDA API.",
         "ARROWS TO EXPLORE. ENTER TO OPEN.",
       ];
   promo.forEach((line, index) => grid.text(left + 1, 4 + index, line, index === 0 ? 3 : 5, 4, width - 2));
@@ -456,7 +458,7 @@ function paintHeader(deps: PaintDeps, out: Region[]): void {
   if (mobile) grid.text(3, 12, shimmer(mode.shortField, state.pageStart, state.now, reduced), 2, 0, 34);
   else {
     grid.text(3, 12, shimmer(mode.field, state.pageStart, state.now, reduced), 2, 0, 54);
-    grid.text(60, 12, "CLOUD / TEAM / APPS", 2);
+    grid.text(60, 12, "AGENT / METHOD / OUTPUT", 2);
   }
 }
 
@@ -476,7 +478,7 @@ function paintModePanel(deps: PaintDeps, out: Region[]): void {
     out.push(bar(deps, "cloud", 3, 34, 16, "1 ALWAYS ON", state.mode === "cloud", () => deps.setMode("cloud")));
     out.push(bar(deps, "team", 22, 34, 15, "2 TOGETHER", state.mode === "team", () => deps.setMode("team")));
     out.push(bar(deps, "apps", 3, 36, 16, "3 REAL APPS", state.mode === "apps", () => deps.setMode("apps")));
-    out.push(bar(deps, "free", 22, 36, 15, "4 FREE ACCESS", false, () => deps.open("free", freePlan)));
+    out.push(bar(deps, "free", 22, 36, 15, "4 ACCESS", false, () => deps.open("free", freePlan)));
     out.push(bar(deps, "config", 3, 38, 16, "5 DISPLAY", false, () => deps.open("config")));
     out.push(plain(deps, "story", 22, 38, 15, "STORY [U] \u21B5", deps.openStory));
     out.push(
@@ -486,7 +488,7 @@ function paintModePanel(deps: PaintDeps, out: Region[]): void {
     return;
   }
   grid.text(3, 13, `[ ${mode.number} / ${mode.projection} ]`, 2);
-  grid.text(60, 14, "WHY ARDOR / 3 USPs", 1);
+  grid.text(60, 14, "WHY SOVEXA / 3 USPs", 1);
   grid.rule(60, 15, 20, 2, ".");
   (["cloud", "team", "apps"] as ModeId[]).forEach((id, index) =>
     out.push(
@@ -495,7 +497,7 @@ function paintModePanel(deps: PaintDeps, out: Region[]): void {
       ),
     ),
   );
-  out.push(bar(deps, "free", 60, 23, 20, "4 FREE ACCESS", false, () => deps.open("free", freePlan)));
+  out.push(bar(deps, "free", 60, 23, 20, "4 ACCESS", false, () => deps.open("free", freePlan)));
   out.push(bar(deps, "config", 60, 25, 20, "5 DISPLAY CONFIG.", false, () => deps.open("config")));
   grid.text(60, 27, "KEYBOARD READY", 2);
   grid.text(60, 28, "\u2191\u2193\u2190\u2192 SELECT / \u21B5 OPEN", 2);
@@ -532,15 +534,15 @@ function paintFooter(deps: PaintDeps, out: Region[]): void {
   const commandX = mobile ? 5 : 11;
   const commandWidth = mobile ? 22 : cols - commandX - 19;
   const labels = mobile
-    ? ["make something", "meet your agent", "start for free"]
-    : ["what can you make with Ardor?", "one agent, from idea to a running app", "describe it once. give your idea a home"];
+    ? ["ask the binary", "meet the agent", "read the source"]
+    : ["what can this agent answer?", "one idalib session, every IDA call", "read the bytes. prove the claim."];
   const actionX = mobile ? 23 : cols - 18;
   const actionWidth = 15;
   grid.rule(3, ruleY, cols - 7, 2);
   const actions: Array<[string, string]> = [
     ["examples", "EXAMPLES [E]"],
     ["overview", "OVERVIEW [A]"],
-    ["start", "START FREE [G]"],
+    ["start", "THE ORG [G]"],
   ];
   actions.forEach(([id, label], index) => {
     const copy = labels[index].slice(0, actionX - 5);
@@ -595,7 +597,7 @@ function paintFooter(deps: PaintDeps, out: Region[]): void {
     );
     consumed += logLines[index].length;
   }
-  if (mobile) grid.text(3, 53, `ARDOR.CLOUD / ${deps.audio.active ? "AUDIO ON" : "? FOR HELP"}`, 2);
+  if (mobile) grid.text(3, 53, `SOVEXA.COM / ${deps.audio.active ? "AUDIO ON" : "? FOR HELP"}`, 2);
 }
 
 /** Paints the running visual field sweep indicator over the 3D viewport.
@@ -629,8 +631,8 @@ const DIALOG_TITLES: Record<string, string> = {
   saved: "YOUR SAVED IDEAS",
   overview: "MEET YOUR CLOUD AGENT",
   message: "IDEAS INTO REALITY",
-  usp: "WHY ARDOR / THE FULL STORY",
-  free: "FREE ACCESS / THE DETAILS",
+  usp: "WHY SOVEXA / THE FULL STORY",
+  free: "ACCESS / THE DETAILS",
   colors: "CHOOSE YOUR PHOSPHOR",
   rickroll: "SECRET SIGNAL / 1987",
 };
@@ -689,7 +691,7 @@ function paintDetail(
         bar(deps, "detail-next", x + w - 12, navRow, 9, "NEXT >", false, () => deps.pageDetail(1)),
       );
   }
-  out.push(linkControl(deps, "detail-source", left, y + h - 6, width, "SOURCE: ARDOR.CLOUD \u2197", "home", true));
+  out.push(linkControl(deps, "detail-source", left, y + h - 6, width, "SOURCE: SOVEXA.COM \u2197", "home", true));
   const half = Math.floor((width - 2) / 2);
   if (saved) out.push(linkControl(deps, "detail-pricing", left, y + h - 4, half, "PRICING \u2197", "pricing"));
   else
@@ -843,7 +845,7 @@ function paintHelp(deps: PaintDeps, out: Region[], x: number, y: number, w: numb
       row += 2;
     }
   }
-  wrapText("Product explorer only. Real work starts in Ardor.", width).forEach((line, index) =>
+  wrapText("Lab explorer only. The tool lives in the repository.", width).forEach((line, index) =>
     grid.text(left, y + h - 5 + index, line, 2),
   );
   out.push(marked(deps, "guide-return", left, y + h - 2, width, "RETURN TO TERMINAL \u21B5", deps.close));

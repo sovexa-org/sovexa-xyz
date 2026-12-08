@@ -41,7 +41,7 @@ const hooks = $state<DebugHooks>({});
  */
 export function installDebugHook<K extends keyof DebugHooks>(key: K, value: DebugHooks[K]): void {
   hooks[key] = value;
-  globalThis.__ardor = hooks;
+  globalThis.__sovexa = hooks;
 }
 
 /** Clears a published handle when its owner is torn down.
@@ -53,5 +53,5 @@ export function clearDebugHook<K extends keyof DebugHooks>(key: K): void {
 }
 
 declare global {
-  var __ardor: DebugHooks | undefined;
+  var __sovexa: DebugHooks | undefined;
 }
