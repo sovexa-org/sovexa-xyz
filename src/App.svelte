@@ -4,6 +4,7 @@
   import { WebGLRenderer } from "three";
   import Scene from "./lib/Scene.svelte";
   import { regionStep, regionToward } from "./lib/regions.svelte";
+  import { phosphors } from "./lib/content.svelte";
   import { TerminalRuntime } from "./lib/runtime.svelte";
 
   let host: HTMLDivElement;
@@ -156,6 +157,17 @@
       return;
     }
     const key = event.key.toLowerCase();
+    // Inside the colour picker a digit selects that palette directly. This has
+    // to run before the general hotkey map, which binds 1-5 to the worlds and
+    // dialogs, so the same keys mean something different while the picker is up.
+    if (state.dialog === "colors" && /^[1-9]$/.test(event.key)) {
+      const chosen = phosphors[Number(event.key) - 1];
+      if (chosen) {
+        event.preventDefault();
+        instance.setColor(chosen.id);
+        return;
+      }
+    }
     const hotkeys: Record<string, () => void> = {
       "1": () => instance.setMode("cloud"),
       "2": () => instance.setMode("team"),
