@@ -4,7 +4,7 @@
   import { WebGLRenderer } from "three";
   import Scene from "./lib/Scene.svelte";
   import { regionStep, regionToward } from "./lib/regions.svelte";
-  import { phosphors } from "./lib/content.svelte";
+  import { phosphors, freePlan } from "./lib/content.svelte";
   import { TerminalRuntime } from "./lib/runtime.svelte";
 
   let host: HTMLDivElement;
@@ -185,7 +185,7 @@
       // Page keys move through a paged dialog: the story dialogs page their
       // body, the example lists page their selection.
       const dialog = state.dialog;
-      if (dialog && ["message", "overview", "usp", "access"].includes(dialog)) {
+      if (dialog && ["message", "overview", "usp", "free"].includes(dialog)) {
         instance.pageDetail(step);
       } else if (dialog === "list" || dialog === "saved") {
         instance.pageList(step);
@@ -227,7 +227,7 @@
       "1": () => instance.selectWorld("cloud"),
       "2": () => instance.selectWorld("team"),
       "3": () => instance.selectWorld("apps"),
-      "4": () => instance.open("access"),
+      "4": () => instance.open("free", freePlan),
       "5": () => instance.open("config"),
       "?": () => instance.open("help"),
       f1: () => instance.open("help"),

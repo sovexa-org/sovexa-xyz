@@ -7,6 +7,7 @@
     "dev": "vite --host 0.0.0.0",
     "build": "vite build",
     "preview": "vite preview --host 0.0.0.0",
+    "check": "svelte-check --tsconfig ./tsconfig.json",
     "lint": "oxlint && stylelint \"src/**/*.css\"",
     "lint:fix": "oxlint --fix && stylelint --fix \"src/**/*.css\""
   },
@@ -22,6 +23,7 @@
     "pixelmatch": "^8.0.0",
     "pngjs": "^7.0.0",
     "stylelint": "^18.2.0",
+    "svelte-check": "^4.7.9",
     "systomic": "^0.3.0",
     "typescript": "^5.7.0",
     "vite": "^6.0.0"
