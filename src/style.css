@@ -7,7 +7,6 @@
 :root {
   color-scheme: dark;
   background: #000000;
-  font-family: ui-monospace, sfmono-regular, "SF Mono", menlo, monospace;
 }
 
 *,
@@ -18,7 +17,8 @@
 
 html,
 body {
-  height: 100%;
+  width: 100%;
+  min-height: 100%;
   margin: 0;
   background: #000000;
 }
@@ -26,17 +26,26 @@ body {
 body {
   display: grid;
   place-items: center;
-  overflow: hidden;
-  color: #dedede;
-  -webkit-font-smoothing: antialiased;
+  min-height: 100dvh;
+  overflow-x: hidden;
+  color: #ff8c33;
+  color-scheme: dark;
+  font-family: "Terminal", monospace;
 }
 
 .screen-holder {
   position: relative;
   display: grid;
   place-items: center;
-  width: 100vw;
-  height: 100dvh;
+  isolation: isolate;
+  margin: 10px auto;
+  background: #000000;
+}
+
+@media (max-width: 650px) {
+  .screen-holder {
+    margin: 4px auto;
+  }
 }
 
 .crt-host {
@@ -50,7 +59,6 @@ body {
 
 .crt-host canvas {
   display: block;
-  image-rendering: pixelated;
   cursor: default;
 }
 
@@ -78,10 +86,4 @@ body {
   background: transparent;
   color: transparent;
   caret-color: transparent;
-}
-
-@media (prefers-reduced-motion: reduce) {
-  .crt-canvas {
-    image-rendering: pixelated;
-  }
 }
