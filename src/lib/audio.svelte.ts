@@ -112,11 +112,25 @@ export class AmbientAudio {
     oscillator.stop(context.currentTime + 0.15);
   }
 
-  /** Releases the audio graph. */
+  /** Releases the audio graph. Safe to call more than once.
+   * @returns void
+   */
   dispose(): void {
     for (const node of this.nodes) {
-      if ("stop" in node) node.stop();
+      if ("stop" in node) {
+        try {
+          node.stop();
+        } catch {
+          // A node already stopped throws on a second stop call.
+        }
+      }
     }
-    void this.context?.close();
+    this.nodes.length = 0;
+    this.master = null;
+    this.noiseFilter = null;
+    this.active = false;
+    const context = this.context;
+    this.context = null;
+    if (context) void context.close();
   }
 }

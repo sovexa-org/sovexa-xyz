@@ -82,11 +82,12 @@
     initial.rect.w * CELL_WIDTH,
     initial.rect.h * CELL_HEIGHT,
     {
-    minFilter: LinearMipmapLinearFilter,
-    magFilter: LinearFilter,
-    generateMipmaps: true,
-    depthBuffer: true,
-  });
+      minFilter: LinearFilter,
+      magFilter: LinearFilter,
+      generateMipmaps: false,
+      depthBuffer: true,
+    },
+  );
 
   const terminal = new WebGLRenderTarget(
     initial.grid.cols * CELL_WIDTH,
@@ -99,7 +100,6 @@
     },
   );
 
-  const pointer = new Vector2();
   const resolution = new Vector2(1, 1);
 
   let worldGroup = $state<Group>();
@@ -117,7 +117,6 @@
   /** Public handle the runtime calls into. */
   const view: SceneView = {
     setPointer: (u: number, v: number) => {
-      pointer.set(u, v);
       glass?.setPointer(u, v);
     },
     setRotation: (value: number) => {

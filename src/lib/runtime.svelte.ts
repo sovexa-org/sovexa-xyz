@@ -58,6 +58,11 @@ export class TerminalRuntime {
   private dragging = false;
   private dragX = 0;
   private scanStartedAt = 0;
+  /** Raw cursor position in normalised device space, which the smoothed
+   * pointer eases toward. Kept separate from the smoothed value so a fast
+   * flick still lands exactly under the cursor once the easing catches up. */
+  private targetPointerX = 0;
+  private targetPointerY = 0;
   /** Whether the next dialog should present as keyboard-driven. */
   private openFromKeyboard = true;
   /** Creates the runtime with reduced-motion aware defaults.
@@ -93,11 +98,6 @@ export class TerminalRuntime {
   }
 
 
-  /** Attaches the renderer and the accessibility mirror nodes.
-   * @param screen CrtScreen renderer that owns the canvas
-   * @param nodes {status,copy,controls} hidden DOM mirrors
-   * @returns void
-   */
   /** Attaches the accessibility mirror nodes and the shared character grid.
    * @param nodes {status,copy,controls} hidden DOM mirrors
    * @returns void
@@ -124,6 +124,12 @@ export class TerminalRuntime {
     });
     canvas.addEventListener("pointercancel", () => {
       this.dragging = false;
+    });
+    canvas.addEventListener("pointerleave", () => {
+      // The reference recentres the lens when the cursor leaves the canvas, so
+      // the glass settles instead of holding its last offset.
+      this.targetPointerX = 0;
+      this.targetPointerY = 0;
     });
     canvas.addEventListener("wheel", (event) => {
       event.preventDefault();
@@ -153,7 +159,12 @@ export class TerminalRuntime {
    */
   private handlePointerMove(event: PointerEvent): void {
     const point = this.locate(event.clientX, event.clientY);
-    this.view?.setPointer(point.u, point.v);
+    // Record the raw position as the easing target. The frame loop moves the
+    // smoothed pointer toward it and feeds that one value to both the glass
+    // shader and hit-testing, which is how the reference keeps the lens, the
+    // hover target and the click target in agreement.
+    this.targetPointerX = point.u;
+    this.targetPointerY = point.v;
     if (this.dragging) {
       const delta = event.clientX - this.dragX;
       if (Math.abs(delta) > 2) this.setRotation(this.state.rotation - delta * 0.008);
@@ -491,9 +502,10 @@ export class TerminalRuntime {
     this.state.auto = !this.reduced;
     this.state.rotation = 0;
     this.view?.resetView();
+    // setColor already announces the palette and ticks; this overrides that
+    // message with the fuller one, so no extra tick is needed here.
     this.setColor("orange");
     this.setStatus("Orange phosphor and original display settings restored.");
-    this.audio.tick();
   };
 
   /** Restarts the intro/reveal sequence.
@@ -734,6 +746,8 @@ export class TerminalRuntime {
     if (!trimmed) return;
     this.state.command = "";
     this.commandHistory.push(trimmed);
+    // Keep the history bounded; a long session would otherwise grow it forever.
+    if (this.commandHistory.length > 100) this.commandHistory.shift();
     this.historyIndex = this.commandHistory.length;
     // A command typed into the prompt opens dialogs unmarked in the reference,
     // unlike the same dialog reached by a key. The flag makes every open()
@@ -813,9 +827,9 @@ export class TerminalRuntime {
    * @returns void
    */
   paint = (): void => {
+    const reveal = this.reveal();
     this.regions = paintTerminal(this.paintDeps());
-    this.grid.flush(this.reveal(), this.reveal() < 1);
-    this.state.frame += 1;
+    this.grid.flush(reveal, reveal < 1);
     this.syncAccessibility();
   };
 
@@ -842,11 +856,31 @@ export class TerminalRuntime {
       this.lastTime = now;
       this.state.now = now;
       this.state.delta = delta;
+      this.easePointer(delta);
       this.advance(now);
       this.paint();
     };
     this.lastTime = performance.now();
     this.frame = requestAnimationFrame(tick);
+  }
+
+  /** Eases the smoothed pointer toward the raw cursor position.
+   *
+   * The reference filters the pointer once at `1 - exp(-delta * 4)` and then
+   * uses that single value for both the glass distortion and hit-testing, so
+   * the lens, the hover highlight and the click target never disagree. This
+   * mirrors that: one smoothed value, published to the scene and read back by
+   * `locate()`.
+   *
+   * @param delta number seconds elapsed since the previous frame
+   * @returns void
+   */
+  private easePointer(delta: number): void {
+    const blend = 1 - Math.exp(-delta * 4);
+    const state = this.state;
+    state.pointerX += (this.targetPointerX - state.pointerX) * blend;
+    state.pointerY += (this.targetPointerY - state.pointerY) * blend;
+    this.view?.setPointer(state.pointerX, state.pointerY);
   }
 
   /** Advances timers, intro phases and the sweep for one frame.
@@ -904,14 +938,19 @@ export class TerminalRuntime {
     if (state.dialog === "rickroll") this.rick.tick(now);
     if (state.pendingFocus && this.regions.length) {
       // "@list" means the first case row, which is what the reference marks
-      // when the examples dialog opens. Resolve it to the control that exists
-      // on this frame rather than to a placeholder id.
+      // when the examples dialog opens. "@detail" means the detail dialog's
+      // paging control. Both are resolved to a control that exists on this
+      // frame rather than to a placeholder id.
       const id =
         state.pendingFocus === "@list"
           ? (this.regions.find((region) => region.id.startsWith("case-"))?.id ?? null)
-          : state.pendingFocus.startsWith("@")
-            ? null
-            : state.pendingFocus;
+          : state.pendingFocus === "@detail"
+            ? (this.regions.find((region) => region.id === "detail-next")?.id ??
+              this.regions.find((region) => region.id === "detail-return")?.id ??
+              null)
+            : state.pendingFocus.startsWith("@")
+              ? null
+              : state.pendingFocus;
       if (id && this.regions.some((region) => region.id === id)) {
         state.focus = id;
         state.pendingFocus = null;

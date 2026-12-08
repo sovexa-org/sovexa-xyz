@@ -79,7 +79,6 @@ export class TerminalState {
   worldVisibility = $state(0);
   gridVersion = 0;
   delta = 0.016;
-  frame = 0;
   introMark = $state<{ x: number; y: number; opacity: number } | null>(null);
   saved = $state<string[]>([]);
 
