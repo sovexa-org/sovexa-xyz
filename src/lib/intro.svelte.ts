@@ -287,3 +287,4 @@ export class IntroSequence {
     return this.skipAt === null ? 1 : Math.max(0, 1 - (now - this.skipAt) / 280);
   }
 }
+

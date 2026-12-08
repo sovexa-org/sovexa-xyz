@@ -21,7 +21,7 @@ import { installDebugHook, clearDebugHook } from "./debug-hooks.svelte";
 import { GlyphMatrix } from "./glyph-matrix.svelte";
 import { IntroSequence } from "./intro.svelte";
 import { resolveLayout, setViewportWidth, viewLayout } from "./layout.svelte";
-import type { Region } from "./regions.svelte";
+import { regionAt, type Region } from "./regions.svelte";
 import { RickrollPlayer } from "./rickroll.svelte";
 import type { SceneView } from "./scene-view.svelte";
 import { paintTerminal, TerminalState, wrapText } from "./terminal-paint.svelte";
@@ -194,13 +194,7 @@ export class TerminalRuntime {
       this.dragX = event.clientX;
       return;
     }
-    const region = this.regions.find(
-      (entry) =>
-        point.x >= entry.x &&
-        point.x < entry.x + entry.w &&
-        point.y >= entry.y - 0.2 &&
-        point.y < entry.y + entry.h + 0.2,
-    );
+    const region = regionAt(this.regions, point);
     this.hoverRegion(region?.id ?? null);
     if (this.state.dialog === "colors" && region?.id.startsWith("color-")) {
       this.previewColor(region.id.slice(6));
@@ -743,7 +737,7 @@ export class TerminalRuntime {
    * @returns void
    */
   focusAt(point: { x: number; y: number }): void {
-    const region = findRegion(this.regions, point);
+    const region = regionAt(this.regions, point);
     if (region) this.state.focus = region.id;
   }
 
@@ -752,7 +746,7 @@ export class TerminalRuntime {
    * @returns boolean whether a region handled the click
    */
   activateAt(point: { x: number; y: number }): boolean {
-    const region = findRegion(this.regions, point);
+    const region = regionAt(this.regions, point);
     if (!region) return false;
     this.state.focus = region.id;
     this.state.keyboard = false;
@@ -1181,25 +1175,6 @@ export class TerminalRuntime {
     this.audio.dispose();
     this.rick.close();
   }
-}
-
-/** Case-insensitive lookup of the topmost region at a grid point.
- * @param regions Region[] painted regions
- * @param point {x,y} grid coordinate
- * @returns Region | null topmost match
- */
-function findRegion(regions: Region[], point: { x: number; y: number }): Region | null {
-  for (let index = regions.length - 1; index >= 0; index -= 1) {
-    const region = regions[index];
-    if (
-      point.x >= region.x &&
-      point.x < region.x + region.w &&
-      point.y >= region.y - 0.2 &&
-      point.y < region.y + region.h + 0.2
-    )
-      return region;
-  }
-  return null;
 }
 
 export { wrapText, categories };
