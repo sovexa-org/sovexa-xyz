@@ -10,7 +10,7 @@ import {
   phosphors,
   cases,
   shortcuts,
-  tutorialSteps,
+  coachSteps,
   team,
   type CaseStudy,
   type CategoryId,
@@ -333,14 +333,12 @@ export class TerminalRuntime {
         ? "signal-play"
         : dialog === "team"
           ? "team-return"
-        : dialog === "config"
-          ? "gain"
-          : dialog === "help"
-            ? "guide-return"
-            : dialog === "colors"
-              ? `color-${this.state.color}`
-              : dialog === "tutorial"
-                ? "tutorial-advance"
+          : dialog === "config"
+            ? "gain"
+            : dialog === "help"
+              ? "guide-return"
+              : dialog === "colors"
+                ? `color-${this.state.color}`
                 : dialog === "list" || dialog === "saved"
                   ? "@list"
                   : "@detail";
@@ -351,6 +349,7 @@ export class TerminalRuntime {
       );
     }
     this.audio.tick();
+    if (dialog === "help") this.advanceCoach("help-open");
   };
 
   /** Closes the active dialog after its collapse animation.
@@ -358,9 +357,9 @@ export class TerminalRuntime {
    * @returns void
    */
   close = (then: (() => void) | null = null): void => {
-    if (!this.state.dialog) return;
-    if (this.state.dialog === "tutorial") this.markTourSeen();
-    if (this.state.dialog === "signal") this.signal.close();
+    const closing = this.state.dialog;
+    if (!closing) return;
+    if (closing === "signal") this.signal.close();
     if (this.reduced) {
       this.state.dialog = null;
       this.state.dialogClosing = 0;
@@ -372,6 +371,7 @@ export class TerminalRuntime {
       this.state.dialogClosing = performance.now();
     }
     this.audio.tick();
+    if (closing === "help") this.advanceCoach("help-close");
   };
 
   private pendingClose: (() => void) | null = null;
@@ -417,7 +417,7 @@ export class TerminalRuntime {
       /* file:// and sandboxed frames reject replaceState; the fragment is cosmetic. */
     }
     this.setStatus(`${modes[mode].name}. ${modes[mode].field}`);
-    this.audio.tick();
+    this.advanceCoach("mode-change");
   };
 
   /** Switches world and moves focus onto that world's own control.
@@ -655,37 +655,59 @@ export class TerminalRuntime {
     );
   };
 
-  /** Opens the five-step SOVA tour. Resets the step counter so the tour always
-   * starts at step 1; the auto-open on first visit and the H key both reach
-   * this.
+  /** Starts the four-step SOVA coach - a non-blocking banner at the top of
+   * the grid that advances when the user does each prompted action. Reached
+   * from the H hotkey, the TOUR/TUTORIAL/GUIDE/HOW commands, and the first-
+   * visit auto-open.
    * @returns void
    */
-  openTutorial = (): void => {
-    this.state.tutorialStep = 0;
-    this.open("tutorial");
+  startCoach = (): void => {
+    this.state.coachStep = 0;
+    this.state.coachActive = true;
+    // The first step asks the reader to switch segments; the baseline is the
+    // segment that was active the moment the tour began, so a switch in any
+    // direction advances the step.
+    this.state.coachBaselineMode = this.state.mode;
+    this.setStatus("Sova is on. Press the highlighted keys to walk through.");
   };
 
-  /** Advances the tour to its next step. Past the last step it closes the
-   * dialog and marks the tour as seen so the auto-open never fires again.
+  /** Ends the coach without walking further. Marks the tour seen so the
+   * first-visit auto-open never re-fires; the H key still restarts it on
+   * demand. Called by ESC when the banner is up and no dialog is open, by
+   * the final step's own ESC, and by startCoach only if the previous
+   * tour was never ended cleanly.
    * @returns void
    */
-  nextTutorialStep = (): void => {
-    const last = tutorialSteps.length - 1;
-    if (this.state.tutorialStep >= last) {
-      this.markTourSeen();
-      this.close();
+  endCoach = (): void => {
+    if (!this.state.coachActive) return;
+    this.state.coachActive = false;
+    this.markTourSeen();
+    this.setStatus("Sova dismissed. Press H anytime to replay.");
+  };
+
+  /** Advances the coach if the current step's trigger matches the just-fired
+   * event. The runtime calls this from setMode (mode-change), from open
+   * (help-open) and from close (help-close); no-ops if the coach is off or
+   * the triggers do not match.
+   *
+   * On the last step (trigger === "none") the coach stays until the user
+   * dismisses it; on any earlier step a matching trigger increments the
+   * step and resets the mode baseline for the next step.
+   *
+   * @param trigger CoachTrigger the event that just happened
+   * @returns void
+   */
+  advanceCoach = (trigger: "mode-change" | "help-open" | "help-close"): void => {
+    if (!this.state.coachActive) return;
+    const current = coachSteps[this.state.coachStep];
+    if (!current || current.trigger !== trigger) return;
+    const nextIndex = this.state.coachStep + 1;
+    if (nextIndex >= coachSteps.length) {
+      this.endCoach();
       return;
     }
-    this.state.tutorialStep += 1;
-  };
-
-  /** Walks one step back through the tour. Clamped at 0; on step 1 the key
-   * does nothing so a reader does not accidentally re-enter the dialog's
-   * opening state.
-   * @returns void
-   */
-  prevTutorialStep = (): void => {
-    this.state.tutorialStep = Math.max(0, this.state.tutorialStep - 1);
+    this.state.coachStep = nextIndex;
+    this.state.coachBaselineMode = this.state.mode;
   };
 
   /** Writes the 'tour seen' marker to localStorage so the auto-open never
@@ -712,15 +734,15 @@ export class TerminalRuntime {
 
   /** Guard so `scheduleFirstVisitTour` fires its setTimeout exactly once per
    * mount; the first `state.ready` transition sets it true, later transitions
-   * (an intro replay, a close) skip the scheduling path. */
+   * (an intro replay) skip the scheduling path. */
   private tourScheduled = false;
 
-  /** Opens the tour ~1.6 s after the ready signal fires on a first visit.
+  /** Starts the coach ~1.6 s after the ready signal fires on a first visit.
    * Returning visitors (localStorage flag set) never see it; the H key or the
    * TOUR command still reach it on demand. The delay lets the reveal animation
-   * settle so the opening frame reads as finished before the dialog covers it.
-   * Any dialog the visitor opens in that window cancels the auto-open; the
-   * timer itself is not cleared, the callback checks state at fire time. */
+   * settle so the opening frame reads as finished before the banner appears.
+   * A dialog the visitor opens in that window suppresses the start; the timer
+   * itself is not cleared, the callback checks state at fire time. */
   private scheduleFirstVisitTour(now: number): void {
     if (this.tourScheduled) return;
     if (this.tourSeen()) return;
@@ -729,7 +751,7 @@ export class TerminalRuntime {
     setTimeout(() => {
       if (this.state.dialog !== null) return;
       if (this.tourSeen()) return;
-      this.openTutorial();
+      this.startCoach();
     }, 1600);
   }
 
@@ -999,7 +1021,7 @@ export class TerminalRuntime {
     else if (["ABOUT", "SOVEXA", "LAB-STORY", "STORY"].includes(word)) this.open("overview");
     else if (["TEAM", "WHO", "PEOPLE", "FOUNDERS"].includes(word)) this.open("team");
     else if (word === "HELP" || word === "?") this.open("help");
-    else if (["TOUR", "TUTORIAL", "GUIDE", "HOW"].includes(word)) this.openTutorial();
+    else if (["TOUR", "TUTORIAL", "GUIDE", "HOW"].includes(word)) this.startCoach();
     else if (["ACCESS", "LICENCE", "LICENSE", "REQUIRES", "4", "04"].includes(word)) this.open("free", freePlan);
     else if (["CONFIG", "DISPLAY", "THEME", "5", "05"].includes(word)) this.open("config");
     else if (word === "SOUND" || word === "MUTE") void this.toggleSound();
@@ -1347,7 +1369,6 @@ export class TerminalRuntime {
         else this.focusCommand();
       },
       focusCommand: this.focusCommand,
-      nextTutorialStep: this.nextTutorialStep,
       audio: this.audio,
     };
   }
@@ -1378,7 +1399,7 @@ export class TerminalRuntime {
       this.state.dialog === "signal" ? String(this.signal.playing) : "",
       this.state.listPage,
       this.state.detailPage,
-      this.state.dialog === "tutorial" ? this.state.tutorialStep : "",
+      this.state.coachActive ? this.state.coachStep : "",
     ].join("\u0000");
     if (signature === this.lastMirror) return;
     this.lastMirror = signature;
@@ -1468,27 +1489,35 @@ export class TerminalRuntime {
         )
         .join("\n\n");
     }
-    if (dialog === "tutorial") {
-      const step = Math.max(0, Math.min(tutorialSteps.length - 1, state.tutorialStep));
-      return (
-        `Sova, the terminal's guide. Step ${step + 1} of ${tutorialSteps.length}. ` +
-        `${tutorialSteps[step]} ` +
-        "Space or Enter to advance. Left arrow to go back. Escape to close."
-      );
-    }
     if (dialog === "list" || dialog === "saved") {
       return this.listFor(dialog === "saved")
         .map((study) => `${study.title}\n${study.teaser}`)
         .join("\n\n");
     }
     const mode = modes[state.mode];
-    return [
+    const base = [
       "Sovexa. Tools for people who read binaries.",
       mode.name,
       mode.story.body,
       "Arrow keys select controls. Enter opens them. Shift with arrow keys rotates the image.",
       "This lab explorer does not run the analysis tool.",
     ].join("\n");
+    // When the coach is up and no dialog covers it, prepend the active hint so
+    // a screen reader announces the walk-through. On a dialog the dialog's own
+    // branch already produced its description, so this only fires on the base
+    // screen.
+    if (state.coachActive) {
+      const step = coachSteps[Math.max(0, Math.min(coachSteps.length - 1, state.coachStep))];
+      if (step) {
+        return (
+          `Sova, the terminal's guide. Step ${state.coachStep + 1} of ${coachSteps.length}. ` +
+          `${step.hint} ` +
+          "Escape dismisses. H replays.\n\n" +
+          base
+        );
+      }
+    }
+    return base;
   }
 
   /** Stops the loop and releases audio and GPU resources.

@@ -124,6 +124,7 @@
       // restoring path is used when it is the one open.
       if (state.dialog === "colors") instance.returnFromColors();
       else if (state.dialog) instance.close();
+      else if (state.coachActive) instance.endCoach();
       else {
         state.focus = state.mode;
         state.keyboard = true;
@@ -144,16 +145,6 @@
       if (event.key === "ArrowUp") instance.setRotation(current - 0.08);
       if (event.key === "ArrowDown") instance.setRotation(current + 0.08);
       event.preventDefault();
-      return;
-    }
-    if (event.key.startsWith("Arrow") && state.dialog === "tutorial") {
-      // In the SOVA tour, Left walks one step back and Right advances; the
-      // other arrow keys are swallowed so a tour reader cannot accidentally
-      // move focus behind the dialog to the covered terminal.
-      event.preventDefault();
-      state.keyboard = true;
-      if (event.key === "ArrowRight") instance.nextTutorialStep();
-      else if (event.key === "ArrowLeft") instance.prevTutorialStep();
       return;
     }
     if (event.key.startsWith("Arrow")) {
@@ -255,7 +246,7 @@
       g: () => instance.link("start"),
       k: () => instance.open("signal"),
       w: () => instance.open("team"),
-      h: () => instance.openTutorial(),
+      h: () => instance.startCoach(),
       p: () => {
         if (state.dialog === "signal") instance.toggleSignal();
       },

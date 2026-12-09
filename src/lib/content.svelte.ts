@@ -32,7 +32,6 @@ export type DialogId =
   | "message"
   | "signal"
   | "team"
-  | "tutorial"
   | null;
 
 interface TerminalMode {
@@ -542,21 +541,50 @@ export const MASCOT_ROWS: readonly string[] = [
   "\u2514\u2500\u2500\u2500\u2518",
 ];
 
-/** Five-step tour of the terminal, read aloud by the SOVA mascot. The tour
- * exists because the opening frame carries a lot of information at once and a
- * first-time visitor has no clear entry point. Each step orients the reader to
- * one surface rather than describing the whole screen.
+/** One step of the SOVA coach - a hint painted above the terminal while the
+ * tour runs, plus the state transition that satisfies it. The coach is
+ * non-blocking: the user runs the hinted action in the real terminal, and the
+ * runtime advances the step when the matching transition fires.
  *
- * Lines are capped at 44 characters so a mobile dialog (48 cols wide, 4 cols
- * of frame padding) renders them without wrapping mid-word. Where a line runs
- * longer, the painter uses `wrapText` and the natural break lands between
- * clauses. */
-export const tutorialSteps: readonly string[] = [
-  "HI. I'M SOVA. THE SOVEXA TERMINAL LOOKS BUSY. IT ISN'T. I'LL SHOW YOU.",
-  "THE STRIP OF LANES AT THE TOP IS THREE SEGMENTS. PRESS 1, 2 OR 3 TO SWITCH.",
-  "EACH SEGMENT HAS ITS OWN EXAMPLES. PRESS E FOR THE LIST.",
-  "TYPE INTO THE PROMPT TO OPEN ANYTHING BY NAME. TRY: IDAMCP, THEN ENTER.",
-  "PRESS ? FOR THE KEY MAP. ESC CLOSES ANY WINDOW. GO EXPLORE.",
+ * Triggers:
+ * - `mode-change` fires when the active segment switches away from the one
+ *   showing when the step opened. The step records its baseline mode in the
+ *   runtime, and the compare happens there.
+ * - `help-open` fires the moment the HELP dialog opens (?/F1/the H key does
+ *   not satisfy it; the user has to press ? as the hint asks).
+ * - `help-close` fires when the HELP dialog closes while the step is waiting.
+ * - `none` means the step never auto-advances; the user ends the tour with
+ *   ESC or the H key. Used for the final goodbye step.
+ */
+export interface CoachStep {
+  hint: string;
+  trigger: "mode-change" | "help-open" | "help-close" | "none";
+}
+
+/** Four-step SOVA coach that teaches the terminal by making the reader do each
+ * thing once. The opening frame carries a lot of information, and a passive
+ * modal slideshow does not solve that - what solves it is pressing a key and
+ * watching something happen. So the coach says "press this" and waits.
+ *
+ * Each hint is capped at 56 characters so the banner fits on mobile (52 cols
+ * grid, 4 cols of padding, 5 cols for the mascot and spacer) and desktop. */
+export const coachSteps: readonly CoachStep[] = [
+  {
+    hint: "HI. I'M SOVA. PRESS [2] OR [3] TO SWITCH SEGMENTS.",
+    trigger: "mode-change",
+  },
+  {
+    hint: "NICE. NOW PRESS [?] TO SEE EVERY KEY YOU CAN PRESS.",
+    trigger: "help-open",
+  },
+  {
+    hint: "THAT'S THE KEY MAP. PRESS [ESC] TO CLOSE IT.",
+    trigger: "help-close",
+  },
+  {
+    hint: "YOU'RE SET. [H] REPLAYS ME ANYTIME. [ESC] DISMISSES.",
+    trigger: "none",
+  },
 ];
 
 /** Appends the example's prompt block to its body copy.

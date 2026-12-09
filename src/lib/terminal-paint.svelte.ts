@@ -9,7 +9,7 @@ import {
   shortcuts,
   team,
   teamIntro,
-  tutorialSteps,
+  coachSteps,
   LINKS,
   MASCOT_ROWS,
   type CaseStudy,
@@ -109,10 +109,18 @@ export class TerminalState {
   gridVersion = 0;
   delta = 0.016;
   saved = $state<string[]>([]);
-  /** Which step of the five-step SOVA tour is showing. Reset to 0 every time
-   * the tutorial dialog opens; advanced by the SPACE / ENTER / arrow keys in
-   * App.svelte and clamped by the runtime. */
-  tutorialStep = $state(0);
+  /** Which step of the four-step SOVA coach is showing. The coach is a
+   * non-blocking banner painted above the terminal; the step counter advances
+   * when the user does the thing the current step asks for.
+   *
+   * `coachActive` controls whether the banner paints at all. The last step
+   * (farewell) stays until the user dismisses with ESC or H. */
+  coachStep = $state(0);
+  coachActive = $state(false);
+  /** Mode the coach step was waiting on, so a mode-change trigger can compare
+   * against the segment that was active when the step opened rather than
+   * against a hardcoded baseline. */
+  coachBaselineMode: ModeId = "cloud";
 
   /** Seeds the values that depend on boot-time environment.
    * @param options {reduced,mobile,saved} motion preference, viewport class and stored ideas
@@ -167,8 +175,6 @@ export interface PaintDeps {
   focusRegion: (id: string) => void;
   hoverRegion: (id: string | null) => void;
   submitCommand: () => void;
-  /** Advances the SOVA tour to its next step, or closes it after the last. */
-  nextTutorialStep: () => void;
   /** Moves focus into the command line without submitting it. */
   focusCommand: () => void;
   /** Reactive audio handle; the painter reads `active` as the single source of
@@ -944,7 +950,6 @@ const DIALOG_TITLES: Record<string, string> = {
   colors: "PHOSPHOR COLOR",
   signal: "HIDDEN STRING / HEX DUMP",
   team: "THE LAB / PEOPLE",
-  tutorial: "THE TOUR / SOVA",
 };
 
 /** Paints the story/detail dialog body with paged copy and its action row.
@@ -1360,74 +1365,6 @@ function paintTeam(deps: PaintDeps, out: Region[], x: number, y: number, w: numb
   out.push(plain(deps, "team-return", left, y + h - 2, width, "[ESC] RETURN TO TERMINAL", deps.close));
 }
 
-/** Paints the SOVA tour: a small ASCII mascot and one step of orienting copy,
- * with nav hints along the bottom. Five steps total; the last step calls close
- * and the runtime marks the tour seen in localStorage so it never auto-reopens.
- *
- * Two interactive surfaces: the whole body is a tap-to-advance region (so a
- * finger-driven mobile user does not need to hunt for a button), and ESC runs
- * the usual close path. Keyboard: SPACE / ENTER / RIGHT advance, LEFT steps
- * back, ESC exits.
- *
- * @param deps PaintDeps paint context
- * @param out Region[] region accumulator
- * @param x number dialog left column
- * @param y number dialog top row
- * @param w number dialog width
- * @param h number dialog height
- * @returns void
- */
-function paintTutorial(deps: PaintDeps, out: Region[], x: number, y: number, w: number, h: number): void {
-  const { state, grid } = deps;
-  const left = x + 3;
-  const width = w - 6;
-  const step = Math.max(0, Math.min(tutorialSteps.length - 1, state.tutorialStep));
-  const bodyTop = y + 5;
-
-  // Mascot column on the left, 5 cells wide. Three rows of box-drawing cells
-  // read as a tiny TV-head character even at the terminal's small type size.
-  for (let r = 0; r < MASCOT_ROWS.length; r += 1) {
-    grid.text(left, bodyTop + r, MASCOT_ROWS[r], 3);
-  }
-
-  // Step text wraps into the space right of the mascot. A 2-column gutter
-  // between mascot and copy keeps the two from reading as one dense block.
-  const textLeft = left + MASCOT_ROWS[0].length + 2;
-  const textWidth = Math.max(10, width - (textLeft - left));
-  wrapText(tutorialSteps[step], textWidth).forEach((line, index) => {
-    grid.text(textLeft, bodyTop + index, line, 2, 0, textWidth);
-  });
-
-  // Progress indicator in the top-right of the dialog's interior, dimmer than
-  // the copy so it reads as a page number rather than as a piece of the step.
-  const progress = `STEP ${step + 1} OF ${tutorialSteps.length}`;
-  grid.text(x + w - progress.length - 3, y + 1, progress, 2, 0, progress.length);
-
-  // Nav hints row, two rows above the ESC footer. SPACE/ENTER is the primary
-  // advance; LEFT walks back for a reader who missed a step; the right-hand
-  // label becomes DONE on the last step.
-  const last = step === tutorialSteps.length - 1;
-  const forward = last ? "DONE" : "NEXT";
-  const hint = step === 0
-    ? `[SPACE / ENTER] ${forward}`
-    : `[LEFT] BACK   [SPACE / ENTER] ${forward}`;
-  grid.text(left, y + h - 4, hint, 2, 0, width);
-
-  // Whole-body tap target so a finger on mobile advances the tour without
-  // hunting for a button. The region covers the mascot and text but not the
-  // ESC footer below, which keeps the close path a separate target.
-  out.push({
-    id: "tutorial-advance",
-    x: left,
-    y: bodyTop,
-    w: width,
-    h: h - 7,
-    label: last ? "DONE" : "NEXT",
-    callback: deps.nextTutorialStep,
-  });
-  out.push(plain(deps, "tutorial-return", left, y + h - 2, width, "[ESC] RETURN TO TERMINAL", deps.close));
-}
-
 /** Paints the hidden-string view: a hex dump resolving into its own message.
  *
  * This replaces a 40-frame ASCII loop of a music video that belonged to the layout
@@ -1505,44 +1442,26 @@ function dialogRect(
   const signalWidth = signal.width + 6;
   const signalHeight = signal.height + 15;
   const isTeam = state.dialog === "team";
-  const isTutorial = state.dialog === "tutorial";
   // Team cards carry a paragraph each, so they need the widest frame the dialog
-  // offers; every other view keeps its own width. The tutorial sits a 5-column
-  // mascot sprite beside wrapped step text, and widens on mobile so the copy
-  // does not wrap into tall multi-line columns next to the mascot.
-  const width = mobile
-    ? isTutorial
-      ? 48
-      : 36
-    : isColors
-      ? 40
-      : isSignal
-        ? signalWidth
-        : isTeam
-          ? 66
-          : isTutorial
-            ? 56
-            : 58;
+  // offers; every other view keeps its own width.
+  const width = mobile ? 36 : isColors ? 40 : isSignal ? signalWidth : isTeam ? 66 : 58;
   // The team view is two people and their profiles, each with a 14x10 ASCII
   // portrait on the left. The ESC footer is pinned to (y + h - 2), so the
   // dialog needs enough rows for the last card's portrait bottom to sit above
   // the footer. 36 rows on desktop and 44 on mobile gives both portraits room
   // with the footer under them; shorter frames made the footer collide with
-  // VIBHEK's portrait. The tutorial is a short banner: mascot + two wrapped
-  // text rows + progress + nav hints, fits in 14 rows on both breakpoints.
+  // VIBHEK's portrait.
   const height = isSignal
     ? signalHeight
     : isTeam
       ? mobile
         ? 44
         : 36
-      : isTutorial
-        ? 14
-        : isColors
-          ? 17 + phosphors.length * 2
-          : mobile
-            ? 39
-            : 30;
+      : isColors
+        ? 17 + phosphors.length * 2
+        : mobile
+          ? 39
+          : 30;
   const x = Math.floor((grid.cols - width) / 2);
   const y = isSignal
     ? Math.max(6, Math.floor((grid.rows - height) / 2))
@@ -1609,7 +1528,6 @@ function paintDialog(deps: PaintDeps, out: Region[]): void {
   else if (state.dialog === "colors") paintColors(deps, out, x, y, width, height);
   else if (state.dialog === "signal") paintSignal(deps, out, x, y, width, height);
   else if (state.dialog === "team") paintTeam(deps, out, x, y, width, height);
-  else if (state.dialog === "tutorial") paintTutorial(deps, out, x, y, width, height);
   else if (state.dialog === "list" || state.dialog === "saved")
     paintList(deps, out, x, y, width, height, state.dialog === "saved");
   else {
@@ -1634,6 +1552,46 @@ function paintCloseButton(deps: PaintDeps, out: Region[], x: number, y: number):
   out.push({ id: "close", x, y, w: 3, h: 1, label: "Close window. Escape.", callback: deps.close });
 }
 
+
+/** Paints the non-blocking SOVA coach banner across the top row of the grid,
+ * when `state.coachActive` is true. The coach runs ALONGSIDE the terminal so
+ * the user does the thing the current step asks for and watches the step
+ * advance - no modal, no slideshow.
+ *
+ * Shape: `[mascot] HINT TEXT ... [ESC] SKIP`, one row tall, painted after
+ * everything else so it lands on top of whatever row 0 held (which is empty
+ * in the default layout: the status bay starts at row 1 on mobile and row 3
+ * on desktop, leaving the top margin free).
+ *
+ * The mascot glyph is the middle row of MASCOT_ROWS - the one-cell face
+ * without its box - because a one-row banner has no room for three rows of
+ * frame. The face reads as "SOVA is talking" against the terminal's chrome.
+ *
+ * @param deps PaintDeps paint context
+ * @returns void
+ */
+function paintCoachBanner(deps: PaintDeps): void {
+  const { state, grid } = deps;
+  if (!state.coachActive) return;
+  const step = coachSteps[Math.max(0, Math.min(coachSteps.length - 1, state.coachStep))];
+  if (!step) return;
+  // Mascot is the middle "face" row from the three-row sprite; one row of
+  // banner has no room for the frame. Wrapped in brackets so it still reads
+  // as a mini portrait at a glance.
+  const face = `[${MASCOT_ROWS[1].slice(1, MASCOT_ROWS[1].length - 1)}]`;
+  const skip = "[ESC] SKIP";
+  const left = 1;
+  const row = 0;
+  // Clear the banner row first in case a prior frame wrote something there.
+  grid.fill(0, row, grid.cols, 1, " ", 0, 0);
+  grid.text(left, row, face, 3, 0, face.length);
+  // Hint sits two cells right of the mascot. The right edge reserves space
+  // for [ESC] SKIP with a gap, so the hint never clips into the skip label.
+  const hintLeft = left + face.length + 1;
+  const hintBudget = Math.max(10, grid.cols - hintLeft - skip.length - 2);
+  grid.text(hintLeft, row, step.hint, 2, 0, hintBudget);
+  grid.text(grid.cols - skip.length - 1, row, skip, 2, 0, skip.length);
+}
 /** Paints the whole terminal for one frame and returns its interactive regions.
  * @param deps PaintDeps paint context
  * @returns Region[] regions painted this frame, in paint order
@@ -1657,6 +1615,7 @@ export function paintTerminal(deps: PaintDeps): Region[] {
     grid.clearOutside(box);
   }
   paintDialog(deps, out);
+  paintCoachBanner(deps);
   return out;
 }
 
