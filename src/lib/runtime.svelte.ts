@@ -20,6 +20,11 @@ import {
   type Story,
 } from "./content.svelte";
 import { installDebugHook, clearDebugHook } from "./debug-hooks.svelte";
+import {
+  formatBackendLabel,
+  normalizeBackendId,
+  type GraphicsBackendId,
+} from "./gpu/capabilities";
 import { GlyphMatrix } from "./glyph-matrix.svelte";
 import { IntroSequence } from "./intro.svelte";
 import { resolveLayout } from "./layout.svelte";
@@ -89,6 +94,16 @@ function sameRegions(previous: readonly Region[], next: readonly Region[]): bool
   return true;
 }
 
+/** Formats supported graphics backends concisely to fit single-line dock logs.
+ * @param supported readonly GraphicsBackendId[] probed browser graphics tiers
+ * @returns string compact slash-separated backend summary
+ */
+function formatSupportedGraphicsList(supported: readonly GraphicsBackendId[]): string {
+  return supported
+    .map((backend) => (backend === "canvas2d" ? "2D" : formatBackendLabel(backend)))
+    .join("/");
+}
+
 /** Resolves a URL fragment to the world it names.
  * @param fragment string fragment without the leading '#'
  * @returns ModeId | null the world, or null when the fragment names none
@@ -121,7 +136,9 @@ export class TerminalRuntime {
   grid = $state<GlyphMatrix>(new GlyphMatrix(1, 1));
   gridGeneration = $state(0);
   worldRect = $state({ ...worldFor(false) });
-  statusText = $state("");
+  get statusText(): string {
+    return this.state.statusText;
+  }
   readonly screenDescription = $derived.by(() => this.describeScreen());
   private view: SceneView | null = null;
   private frame = 0;
@@ -147,6 +164,8 @@ export class TerminalRuntime {
   private targetPointerY = 0;
   /** Whether the next dialog should present as keyboard-driven. */
   private openFromKeyboard = true;
+  private graphicsSupported: GraphicsBackendId[] = [];
+  private graphicsSelector: ((target?: GraphicsBackendId) => void) | null = null;
   private readonly deps: PaintDeps;
 
   /** Creates the runtime with reduced-motion aware defaults.
@@ -178,6 +197,7 @@ export class TerminalRuntime {
       toggleAuto: this.toggleAuto,
       toggleMosaic: this.toggleMosaic,
       toggleCrt: this.toggleCrt,
+      cycleGraphics: () => this.graphicsSelector?.(),
       toggleSound: () => void this.toggleSound(),
       resetConfig: this.resetConfig,
       replayIntro: this.replayIntro,
@@ -320,6 +340,23 @@ export class TerminalRuntime {
     this.view = view;
   }
 
+  /** Syncs the active and supported browser graphics backends with the UI.
+   * @param active GraphicsBackendId active graphics tier
+   * @param supported readonly GraphicsBackendId[] tiers available in this browser
+   * @param onSelect (target?: GraphicsBackendId) => void switches or cycles backends
+   * @returns void
+   */
+  setGraphicsContext(
+    active: GraphicsBackendId,
+    supported: readonly GraphicsBackendId[],
+    onSelect: (target?: GraphicsBackendId) => void,
+  ): void {
+    this.state.graphicsLabel = formatBackendLabel(active);
+    this.graphicsSupported = [...supported];
+    this.graphicsSelector = onSelect;
+    this.dirty = true;
+  }
+
   /** Handles pointer movement over the canvas: hover, live preview and orbit.
    * @param event PointerEvent pointer movement
    * @returns void
@@ -381,7 +418,7 @@ export class TerminalRuntime {
   setStatus(message: string): void {
     this.state.log = message.toUpperCase();
     this.state.logAt = performance.now();
-    this.statusText = message;
+    this.state.statusText = message;
   }
 
   /** Opens a dialog, resetting its paging and choosing an initial focus.
@@ -549,7 +586,7 @@ export class TerminalRuntime {
     if (!phosphor || this.state.colorPreview === phosphor.id) return;
     this.state.colorPreview = phosphor.id;
     this.state.palette = phosphor;
-    this.statusText = `${phosphor.label} live preview. Enter keeps it; Escape restores ${this.state.color}.`;
+    this.state.statusText = `${phosphor.label} live preview. Enter keeps it; Escape restores ${this.state.color}.`;
   };
 
   /** Opens the colour picker, remembering where it was opened from.
@@ -1144,6 +1181,20 @@ export class TerminalRuntime {
     } else if (word === "MOSAIC") {
       this.state.mosaic = true;
       this.setStatus("Character block raster on.");
+    } else if (["GPU", "GRAPHICS", "RENDER", "BACKEND"].includes(word)) {
+      const requested = argument ? normalizeBackendId(argument) : null;
+      const available = formatSupportedGraphicsList(this.graphicsSupported);
+      if (argument && !requested) {
+        this.setStatus(`Try GPU: ${available}.`);
+      } else if (requested) {
+        if (!this.graphicsSupported.includes(requested)) {
+          this.setStatus(`${formatBackendLabel(requested)} unavailable. Try ${available}.`);
+        } else {
+          this.graphicsSelector?.(requested);
+        }
+      } else {
+        this.setStatus(`GPU: ${this.state.graphicsLabel} (${available}).`);
+      }
     } else {
       // Any operation the EXAMPLES panel lists is reachable by typing its name. The
       // panel shows twelve, and eleven of them used to answer "unknown command" - the
@@ -1489,6 +1540,7 @@ export class TerminalRuntime {
         `Glyph glow ${Math.round(state.glow * 100)} percent.`,
         `Raster ${state.mosaic ? "character blocks" : "ASCII characters"}.`,
         `Scanlines ${state.crt ? "on" : "off"}.`,
+        `Graphics backend ${state.graphicsLabel}.`,
         `Y rotation ${state.auto ? "on" : "off"}.`,
         `Ambient audio ${this.audio.active ? "on" : "off"}.`,
       ].join(" ");

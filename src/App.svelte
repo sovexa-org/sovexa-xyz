@@ -1,46 +1,139 @@
 <script lang="ts">
-  import { Canvas } from "@threlte/core";
-  import { onMount } from "svelte";
-  import { WebGLRenderer } from "three";
-  import Scene from "./lib/Scene.svelte";
+  import { onMount, type Component } from "svelte";
+  import { freePlan, phosphors } from "./lib/content.svelte";
+  import { installDebugHook } from "./lib/debug-hooks.svelte";
+  import {
+    cycleSupportedBackend,
+    detectGraphicsCapabilities,
+    formatBackendLabel,
+    nextFallbackBackend,
+    parseRequestedBackend,
+    type GraphicsBackendId,
+    type GraphicsCapabilities,
+  } from "./lib/gpu/capabilities";
   import { regionStep, regionToward } from "./lib/regions.svelte";
-  import { phosphors, freePlan } from "./lib/content.svelte";
-  import type { SceneView } from "./lib/scene-view.svelte";
   import { TerminalRuntime } from "./lib/runtime.svelte";
+  import type { SceneView } from "./lib/scene-view.svelte";
 
   let host: HTMLDivElement;
   let commandInput = $state<HTMLInputElement | null>(null);
   let runtime = $state<TerminalRuntime | null>(null);
   let hostSize = $state({ width: 300, height: 150 });
-  /** Set when the 3D scene reports an error or initialisation throws. The
-   * reference surfaces a reconnect panel in that case rather than leaving a
-   * blank screen, so a WebGL failure is visible and recoverable. */
+  /** Set only when every graphics backend including 2D canvas fails. */
   let failed = $state(false);
+
+  let capabilities = $state<GraphicsCapabilities | null>(null);
+  /** Controls which stage component and renderer mode are currently mounted. */
+  let mountedTier = $state<GraphicsBackendId | null>(null);
+  /** Reports the true active backend after internal WebGPU->WebGL 2 fallback settles. */
+  let activeBackend = $state<GraphicsBackendId | null>(null);
+  let loadedStage = $state<Component<Record<string, unknown>> | null>(null);
+  let loadToken = 0;
+  let suppressSlashUntil = 0;
 
   const CELL_WIDTH = 12;
   const CELL_HEIGHT = 18;
-  /** Pending debounced resize, cancelled on teardown. */
   let resizeTimer: ReturnType<typeof setTimeout> | undefined;
-  /** Where the plain 2D render is mounted when WebGL is unavailable. */
   let plainHost = $state<HTMLDivElement | null>(null);
 
-  /** Creates the single WebGL renderer that every pass shares.
-   *
-   * `preserveDrawingBuffer` is deliberately absent: the reference does not set
-   * it, and it forces the browser to keep a copy of every frame rather than
-   * discarding it after compositing. Nothing here reads the canvas back, so the
-   * copy would be pure overhead.
-   *
-   * @param canvas HTMLCanvasElement supplied by Threlte
-   * @returns WebGLRenderer configured for multi-pass compositing
+  /** Updates runtime UI, body data attribute and debug telemetry for the current graphics tier.
+   * @param backend GraphicsBackendId active graphics tier
+   * @returns void
    */
-  function createRenderer(canvas: HTMLCanvasElement): WebGLRenderer {
-    return new WebGLRenderer({
-      canvas,
-      antialias: false,
-      alpha: false,
-      powerPreference: "high-performance",
+  function publishBackend(backend: GraphicsBackendId): void {
+    activeBackend = backend;
+    document.body.dataset.gpuBackend = backend;
+    if (capabilities) {
+      capabilities = {
+        ...capabilities,
+        active: backend,
+        hardwareAccelerated: backend !== "canvas2d",
+      };
+      installDebugHook("gpu", capabilities);
+      runtime?.setGraphicsContext(backend, capabilities.supported, selectGraphicsBackend);
+    }
+  }
+
+  /** Lazily imports only the stage module matching the active browser tier.
+   * @param backend GraphicsBackendId backend tier to load
+   * @returns Promise<boolean> true when this load completed as the active tier
+   */
+  async function activateStage(backend: GraphicsBackendId): Promise<boolean> {
+    const token = ++loadToken;
+    mountedTier = null;
+    loadedStage = null;
+    publishBackend(backend);
+
+    const mod =
+      backend === "webgpu" || backend === "webgl2"
+        ? await import("./components/ThrelteStage.svelte")
+        : backend === "webgl1"
+          ? await import("./components/WebGL1Stage.svelte")
+          : await import("./components/Canvas2DStage.svelte");
+
+    if (token !== loadToken) return false;
+    mountedTier = backend;
+    loadedStage = mod.default as unknown as Component<Record<string, unknown>>;
+    return true;
+  }
+
+  /** Switches explicitly or cycles through the browser's supported graphics backends.
+   * @param target GraphicsBackendId | undefined optional backend id; omits to cycle
+   * @returns void
+   */
+  function selectGraphicsBackend(target?: GraphicsBackendId): void {
+    if (!capabilities || !activeBackend) return;
+    const next = target ?? cycleSupportedBackend(activeBackend, capabilities.supported);
+    if (!capabilities.supported.includes(next)) {
+      runtime?.setStatus(`${formatBackendLabel(next)} is unavailable in this browser.`);
+      return;
+    }
+    if (next === activeBackend && mountedTier === next) {
+      runtime?.setStatus(`GPU: ${formatBackendLabel(next)} already active.`);
+      return;
+    }
+    void activateStage(next).then((activated) => {
+      if (activated) runtime?.setStatus(`Graphics switched to ${formatBackendLabel(next)}.`);
     });
+  }
+
+  /** Handles unexpected initialization or device-loss failure by stepping down the backend ladder.
+   * @param reason string | undefined failure diagnostic from the active stage
+   * @returns void
+   */
+  function handleStageError(reason?: string): void {
+    if (!capabilities || !mountedTier) {
+      failed = true;
+      return;
+    }
+    const failingTier = mountedTier;
+    capabilities = {
+      ...capabilities,
+      reasons: {
+        ...capabilities.reasons,
+        [failingTier]: reason ?? "initialization failed",
+      },
+    };
+    const next = nextFallbackBackend(failingTier, capabilities.supported);
+    if (!next) {
+      failed = true;
+      return;
+    }
+    void activateStage(next).then((activated) => {
+      if (activated) runtime?.setStatus(`Graphics fallback: ${formatBackendLabel(next)} active.`);
+    });
+  }
+
+  /** Receives the resolved internal backend once WebGPURenderer finishes init().
+   * Updates telemetry in place without remounting the canvas when WebGPURenderer
+   * fell back to WebGLBackend internally.
+   * @param resolved GraphicsBackendId active internal backend ("webgpu" | "webgl2")
+   * @returns void
+   */
+  function handleBackendReady(resolved: GraphicsBackendId): void {
+    if (activeBackend !== resolved) {
+      publishBackend(resolved);
+    }
   }
 
   /** Routes keyboard input into terminal commands, dialog navigation and focus moves.
@@ -58,6 +151,16 @@
         event.preventDefault();
         instance.runCommand(input.value);
         if (input.value.trim()) instance.setCommand("");
+        input.blur();
+        state.commandFocused = false;
+        if (instance.state.dialog) state.focus = null;
+        else if (state.focus === "command") state.focus = state.mode;
+        host.querySelector("canvas")?.focus();
+        return;
+      }
+      if (event.key === "/" && input.value === "") {
+        event.preventDefault();
+        suppressSlashUntil = performance.now() + 250;
         return;
       }
       if (event.key === "ArrowUp") {
@@ -71,8 +174,6 @@
         return;
       }
       if (event.key === "Tab") {
-        // Tab leaves the command line and steps to the next control rather than
-        // tabbing into the hidden mirror, which is what the reference does.
         event.preventDefault();
         state.keyboard = true;
         const next = regionStep(instance.regions, "command", event.shiftKey);
@@ -92,10 +193,6 @@
     }
     if (event.metaKey || event.ctrlKey || event.altKey) return;
     if (state.phase !== "ready" && ["Enter", " ", "Escape"].includes(event.key)) {
-      // The reference marks the interaction as keyboard-driven before skipping,
-      // which is what makes the focused control paint its `>` marker as soon as
-      // the terminal appears. Without it the ready screen opens with no visible
-      // focus even though the keyboard is what dismissed the introduction.
       event.preventDefault();
       state.keyboard = true;
       instance.skipIntro();
@@ -103,10 +200,6 @@
     }
     if (event.key === "Escape") {
       event.preventDefault();
-      // Escape is advertised as CANCEL in the colour picker, and a preview writes
-      // both the preview id and the live palette. The generic close left the
-      // previewed colour on screen after the dialog was gone, so the picker's own
-      // restoring path is used when it is the one open.
       if (state.dialog === "colors") instance.returnFromColors();
       else if (state.dialog) instance.close();
       else if (state.coachActive) instance.endCoach();
@@ -135,9 +228,6 @@
     if (event.key.startsWith("Arrow")) {
       event.preventDefault();
       state.keyboard = true;
-      // A focused slider consumes Left/Right to change its own value; every
-      // other control uses the arrow to move focus spatially, as the reference
-      // does. Without this a range is focusable but cannot be adjusted.
       const slider = instance.regions.find((entry) => entry.id === state.focus);
       if (
         slider?.range &&
@@ -158,25 +248,21 @@
     if (event.key === "Home" || event.key === "End") {
       event.preventDefault();
       state.keyboard = true;
-      // A focused slider jumps to its own extreme; otherwise Home and End
-      // select the first and last control, as the reference does.
       const focused = instance.regions.find((entry) => entry.id === state.focus);
       if (focused?.range && focused.onChange) {
         focused.onChange(event.key === "Home" ? 0 : 1);
       } else {
-        const target =
+        const bound =
           event.key === "Home"
             ? instance.regions[0]
             : instance.regions[instance.regions.length - 1];
-        if (target) instance.focusRegion(target.id);
+        if (bound) instance.focusRegion(bound.id);
       }
       return;
     }
     if (event.key === "PageUp" || event.key === "PageDown") {
       event.preventDefault();
       const step = event.key === "PageDown" ? 1 : -1;
-      // Page keys move through a paged dialog: the story dialogs page their
-      // body, the example lists page their selection.
       const dialog = state.dialog;
       if (dialog && ["message", "overview", "usp", "free"].includes(dialog)) {
         instance.pageDetail(step);
@@ -186,10 +272,14 @@
       return;
     }
     if (event.key === "Enter" || event.key === " ") {
-      // The reference marks the interaction as keyboard-driven here too, and
-      // falls back to the current world's own control when nothing is focused.
-      // Without both, dismissing the introduction with Enter leaves the ready
-      // screen with no visible focus marker even though a key opened it.
+      if (
+        target instanceof HTMLElement &&
+        target.hasAttribute("data-action") &&
+        (target.tagName === "BUTTON" || (target.tagName === "A" && event.key === "Enter"))
+      ) {
+        state.keyboard = true;
+        return;
+      }
       event.preventDefault();
       state.keyboard = true;
       if (event.repeat) return;
@@ -201,9 +291,6 @@
       return;
     }
     const key = event.key.toLowerCase();
-    // Inside the colour picker a digit selects that palette directly. This has
-    // to run before the general hotkey map, which binds 1-5 to the worlds and
-    // dialogs, so the same keys mean something different while the picker is up.
     if (state.dialog === "colors" && /^[1-9]$/.test(event.key)) {
       const chosen = phosphors[Number(event.key) - 1];
       if (chosen) {
@@ -213,10 +300,6 @@
       }
     }
     const hotkeys: Record<string, () => void> = {
-      // A world key both switches the world and moves focus to that world's own
-      // control, which is what paints its `>` marker. Switching the mode alone
-      // leaves the marker on whichever control was focused before, so the bar
-      // you just selected is the one that does not look selected.
       "1": () => instance.selectWorld("cloud"),
       "2": () => instance.selectWorld("team"),
       "3": () => instance.selectWorld("apps"),
@@ -246,14 +329,14 @@
       "+": () => instance.zoomView(-1),
       "=": () => instance.zoomView(-1),
       "-": () => instance.zoomView(1),
-      "/": () => instance.focusCommand(),
+      "/": () => {
+        suppressSlashUntil = performance.now() + 250;
+        instance.focusCommand();
+      },
     };
     if (state.dialog && !["config", "signal", "colors", "team"].includes(state.dialog)) return;
     const action = hotkeys[key];
     if (!action) return;
-    // The reference claims the key and marks the interaction as keyboard-driven
-    // before running it, and ignores auto-repeat so holding a key does not fire
-    // the action dozens of times.
     event.preventDefault();
     state.keyboard = true;
     if (!event.repeat) action();
@@ -280,17 +363,7 @@
     };
   }
 
-  /** Debounced resize, matching the reference's 100ms settle.
-   *
-   * Two behaviours live here rather than in `resize` because they are about
-   * *when* a reflow may run, not how it is computed:
-   *
-   *   1. A drag-resize fires continuously; the reference waits for a 100ms gap
-   *      so the grid reflows once at the final size instead of on every frame.
-   *   2. A focused command line on a narrow screen means the on-screen keyboard
-   *      just opened. Reflowing there steals the grid out from under the user
-   *      mid-word, so the reference deliberately skips it.
-   *
+  /** Debounced resize settling at 100ms while preserving mobile IME focus.
    * @returns void
    */
   function scheduleResize(): void {
@@ -301,9 +374,8 @@
     }, 100);
   }
 
-  /** Applies the terminal semantics to a freshly created canvas and binds its
-   * input handlers.
-   * @param canvas HTMLCanvasElement the Threlte renderer draws into
+  /** Applies terminal accessibility attributes and binds pointer/wheel listeners onto the stage canvas.
+   * @param canvas HTMLCanvasElement active rendering surface
    * @returns void
    */
   function prepareCanvas(canvas: HTMLCanvasElement): void {
@@ -322,9 +394,9 @@
     instance.bindCanvas(canvas);
   }
 
-  /** Connects the newly mounted Threlte scene handle and canvas to the runtime.
-   * @param view SceneView handle exposed by Scene.svelte
-   * @param canvas HTMLCanvasElement the Threlte renderer draws into
+  /** Connects the newly mounted graphics stage handle and canvas to the runtime.
+   * @param view SceneView handle exposed by the active graphics stage
+   * @param canvas HTMLCanvasElement active rendering surface
    * @returns void
    */
   function handleSceneReady(view: SceneView, canvas: HTMLCanvasElement): void {
@@ -333,21 +405,26 @@
   }
 
   onMount(() => {
-    // Probe WebGL before Threlte ever mounts: where no context can be had, the
-    // plain 2D render below is the whole UI, and skipping the Canvas keeps
-    // Three from logging its own context error on the way down. The boundary
-    // around the Canvas still covers the cases a probe cannot predict
-    // (context limit reached later, GPU process gone).
-    const probe = document.createElement("canvas");
-    const gl = probe.getContext("webgl2") ?? probe.getContext("webgl");
-    gl?.getExtension("WEBGL_lose_context")?.loseContext();
-    if (!gl) failed = true;
+    let alive = true;
     const motionQuery = window.matchMedia("(prefers-reduced-motion: reduce)");
     const instance = new TerminalRuntime({ reduced: motionQuery.matches });
     runtime = instance;
     instance.setCommandFocus(() => commandInput?.focus());
     instance.start();
     resize();
+
+    void detectGraphicsCapabilities(parseRequestedBackend(window.location.search)).then(
+      (probed) => {
+        if (!alive) return;
+        capabilities = probed;
+        if (probed.supported.length === 0) {
+          failed = true;
+          return;
+        }
+        void activateStage(probed.active);
+      },
+    );
+
     const onMotionChange = (event: MediaQueryListEvent): void => {
       instance.setReduced(event.matches);
     };
@@ -357,6 +434,7 @@
     void document.fonts.load("24px Terminal");
     void document.fonts.ready.then(resize);
     return () => {
+      alive = false;
       clearTimeout(resizeTimer);
       motionQuery.removeEventListener("change", onMotionChange);
       observer.disconnect();
@@ -364,14 +442,10 @@
     };
   });
 
-  // WebGL unavailable: the terminal's own 2D glyph canvas is the whole UI, so
-  // showing it keeps every dialog, command and graph usable without the CRT
-  // shader or the 3D world. Re-runs when runtime.grid is replaced on resize.
   $effect(() => {
     if (!failed || !runtime || !plainHost) return;
     plainHost.replaceChildren(runtime.grid.canvas);
   });
-
 </script>
 
 <svelte:window onresize={scheduleResize} onkeydown={handleKeyDown} />
@@ -387,37 +461,35 @@
     style:width={`${hostSize.width}px`}
     style:height={`${hostSize.height}px`}
   >
-    {#if runtime && !failed}
-      <!-- A throw while mounting the Canvas (WebGL unavailable, context
-           limit, GPU process gone) used to take the whole app down:
-           createRenderer constructs the WebGLRenderer inside the mount, so
-           the error escaped before the fallback below could ever render.
-           The boundary contains it to this subtree and flips the same
-           failed flag the Scene's own onError uses. -->
-      <svelte:boundary onerror={() => (failed = true)}>
-          {#key runtime.gridGeneration}
-          <Canvas {createRenderer} autoRender={false} dpr={[0.7, 1.6]}>
-            <Scene
-              grid={runtime.grid}
-              mode={runtime.state.mode}
-              palette={runtime.state.palette}
-              auto={runtime.state.auto}
-              reduced={runtime.reduced}
-              rotation={runtime.state.rotation}
-              curvature={runtime.state.lens}
-              glow={runtime.state.glow}
-              gain={runtime.state.gain}
-              crt={runtime.state.crt}
-              boot={runtime.state.boot}
-              worldVisibility={runtime.state.worldVisibility}
-              mosaic={runtime.state.mosaic ? 1 : 0}
-              scan={runtime.state.scanning ? runtime.state.scanProgress : -1}
-              worldRect={runtime.worldRect}
-              onReady={handleSceneReady}
-              onError={() => (failed = true)}
-            />
-          </Canvas>
-          {/key}
+    {#if runtime && !failed && loadedStage && mountedTier}
+      {@const ActiveStage = loadedStage}
+      {@const stageProps =
+        mountedTier === "webgpu" || mountedTier === "webgl2"
+          ? { preferredBackend: mountedTier, onBackendReady: handleBackendReady }
+          : {}}
+      <svelte:boundary onerror={(err) => handleStageError(err instanceof Error ? err.message : String(err))}>
+        {#key `${mountedTier}:${runtime.gridGeneration}`}
+          <ActiveStage
+            {...stageProps}
+            grid={runtime.grid}
+            mode={runtime.state.mode}
+            palette={runtime.state.palette}
+            auto={runtime.state.auto}
+            reduced={runtime.reduced}
+            rotation={runtime.state.rotation}
+            curvature={runtime.state.lens}
+            glow={runtime.state.glow}
+            gain={runtime.state.gain}
+            crt={runtime.state.crt}
+            boot={runtime.state.boot}
+            worldVisibility={runtime.state.worldVisibility}
+            mosaic={runtime.state.mosaic ? 1 : 0}
+            scan={runtime.state.scanning ? runtime.state.scanProgress : -1}
+            worldRect={runtime.worldRect}
+            onReady={handleSceneReady}
+            onError={handleStageError}
+          />
+        {/key}
       </svelte:boundary>
     {/if}
   </div>
@@ -433,6 +505,7 @@
             href={region.href}
             onclick={(event) => {
               event.preventDefault();
+              if (event.detail === 0 && runtime) runtime.state.keyboard = true;
               region.callback();
             }}
             onfocus={() => runtime?.focusRegion(region.id)}
@@ -451,6 +524,7 @@
             aria-valuenow={region.range ? Math.round((region.value ?? 0) * 100) : undefined}
             onclick={(event) => {
               event.preventDefault();
+              if (event.detail === 0 && runtime) runtime.state.keyboard = true;
               region.callback();
             }}
             onfocus={() => runtime?.focusRegion(region.id)}
@@ -463,7 +537,7 @@
       {/each}
     {/if}
   </div>
-  <div class="accessible" role="status" aria-live="polite">{runtime?.statusText ?? ""}</div>
+  <div class="accessible" role="status" aria-live="polite">{runtime?.state.statusText ?? ""}</div>
   <label for="terminal-input" class="accessible">Sovexa explorer command</label>
   <input
     bind:this={commandInput}
@@ -475,7 +549,16 @@
     maxlength="64"
     aria-label="Terminal command. Press Enter to send."
     oninput={(event) => {
-      runtime?.setCommand((event.currentTarget as HTMLInputElement).value);
+      const target = event.currentTarget as HTMLInputElement;
+      if (performance.now() <= suppressSlashUntil) {
+        suppressSlashUntil = 0;
+        if (target.value.startsWith("/")) {
+          target.value = target.value.slice(1);
+        }
+      } else {
+        suppressSlashUntil = 0;
+      }
+      runtime?.setCommand(target.value);
     }}
     onfocus={() => {
       if (runtime) {

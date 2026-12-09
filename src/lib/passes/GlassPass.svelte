@@ -1,8 +1,8 @@
 <script lang="ts">
   import { T, useTask, useThrelte } from "@threlte/core";
   import { untrack } from "svelte";
-  import { Vector2, Vector3, type Texture } from "three";
-  import { GLASS_FRAGMENT_SHADER, GLASS_VERTEX_SHADER } from "../crt-shaders.svelte";
+  import type { Texture } from "three";
+  import { createGlassMaterial } from "../crt-shaders.svelte";
   import type { Phosphor } from "../content.svelte";
 
   interface Props {
@@ -29,46 +29,31 @@
 
   const { renderer } = useThrelte();
   const initial = untrack(() => ({ terminalTexture }));
-
-  const uniforms = {
-    uTerminal: { value: initial.terminalTexture },
-    uPhosphor: { value: new Vector3(1, 1, 1) },
-    uBleed: { value: new Vector3(1, 1, 1) },
-    uHaze: { value: new Vector3(1, 1, 1) },
-    uResolution: { value: new Vector2(1, 1) },
-    uPointer: { value: new Vector2() },
-    uTime: { value: 0 },
-    uCurvature: { value: 0.085 },
-    uGlow: { value: 0.9 },
-    uGain: { value: 1 },
-    uCRT: { value: 1 },
-    uBoot: { value: 0 },
-  };
+  const handle = createGlassMaterial(initial.terminalTexture);
 
   let elapsed = 0;
 
-  /** Owns the animation clock and drawing-buffer size, so no caller has to
-   * supply a per-frame value. Reduced motion freezes the clock, leaving the
-   * shader on a single scanline field exactly as the reference does.
+  /** Owns the animation clock and drawing-buffer size so the CRT grain and
+   * scanline phase stay self-contained; reduced motion freezes the clock.
    * @param delta number seconds since the previous frame
    * @returns void
    */
   useTask((delta) => {
     if (!reduced) elapsed += delta;
-    uniforms.uTime.value = elapsed;
-    renderer.getDrawingBufferSize(uniforms.uResolution.value);
+    handle.uTime.value = elapsed;
+    renderer.getDrawingBufferSize(handle.uResolution.value);
   });
 
   $effect(() => {
-    uniforms.uTerminal.value = terminalTexture;
-    uniforms.uPhosphor.value.set(...palette.rgb);
-    uniforms.uBleed.value.set(...palette.bleed);
-    uniforms.uHaze.value.set(...palette.haze);
-    uniforms.uCurvature.value = curvature;
-    uniforms.uGlow.value = glow;
-    uniforms.uGain.value = gain;
-    uniforms.uCRT.value = crt;
-    uniforms.uBoot.value = boot;
+    handle.uTerminal.value = terminalTexture;
+    handle.uPhosphor.value.set(...palette.rgb);
+    handle.uBleed.value.set(...palette.bleed);
+    handle.uHaze.value.set(...palette.haze);
+    handle.uCurvature.value = curvature;
+    handle.uGlow.value = glow;
+    handle.uGain.value = gain;
+    handle.uCRT.value = crt;
+    handle.uBoot.value = boot;
   });
 
   /** Updates the pointer-driven glass distortion.
@@ -77,17 +62,11 @@
    * @returns void
    */
   export function setPointer(u: number, v: number): void {
-    uniforms.uPointer.value.set(u, v);
+    handle.uPointer.value.set(u, v);
   }
 </script>
 
 <T.Mesh frustumCulled={false}>
   <T.PlaneGeometry args={[2, 2]} />
-  <T.ShaderMaterial
-    {uniforms}
-    vertexShader={GLASS_VERTEX_SHADER}
-    fragmentShader={GLASS_FRAGMENT_SHADER}
-    depthTest={false}
-    depthWrite={false}
-  />
+  <T is={handle.material} attach="material" />
 </T.Mesh>

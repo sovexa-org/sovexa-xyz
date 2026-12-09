@@ -6,41 +6,30 @@
     LinearMipmapLinearFilter,
     OrthographicCamera,
     PerspectiveCamera,
-    WebGLRenderTarget,
+    RenderTarget,
     type Group,
   } from "three";
+  import type { WebGPURenderer } from "three/webgpu";
   import GlassPass from "./passes/GlassPass.svelte";
   import TerminalComposite from "./passes/TerminalComposite.svelte";
   import ControlFlow from "./world/ControlFlow.svelte";
   import WorldCamera from "./world/WorldCamera.svelte";
   import { WORLD_GRAPHS } from "./world/control-flow-graph";
   import { scanUniform, disposeToneMaterials } from "./world/tone-shader.svelte";
-  import type { GlyphMatrix } from "./glyph-matrix.svelte";
+  import {
+    baseDistanceForRect,
+    clampZoomDistance,
+    SPIN_RATE,
+    stepEase,
+    WORLD_CAMERA_SPEC,
+  } from "./world/stage-math";
   import { CELL_HEIGHT, CELL_WIDTH } from "./glyphs.svelte";
-  import type { ModeId, Phosphor } from "./content.svelte";
-  import type { SceneView } from "./scene-view.svelte";
+  import type { StageProps, SceneView } from "./scene-view.svelte";
+  import type { GraphicsBackendId } from "./gpu/capabilities";
   import { clearDebugHook, installDebugHook } from "./debug-hooks.svelte";
 
-  interface Props {
-    grid: GlyphMatrix;
-    mode: ModeId;
-    palette: Phosphor;
-    auto: boolean;
-    reduced: boolean;
-    rotation: number;
-    curvature: number;
-    glow: number;
-    gain: number;
-    crt: boolean;
-    boot: number;
-    worldVisibility: number;
-    mosaic: number;
-    scan: number;
-    worldRect: { x: number; y: number; w: number; h: number };
-    onReady: (handle: SceneView, canvas: HTMLCanvasElement) => void;
-    /** Reported when the WebGL context is lost, so the app can surface the
-     * reference's reconnect panel instead of leaving a blank screen. */
-    onError?: () => void;
+  interface Props extends StageProps {
+    onBackendReady?: (backend: GraphicsBackendId) => void;
   }
 
   let {
@@ -61,11 +50,18 @@
     worldRect,
     onReady,
     onError,
+    onBackendReady,
   }: Props = $props();
 
-  const { renderer, scene } = useThrelte();
+  const { renderer: rawRenderer, scene } = useThrelte();
+  const renderer = rawRenderer as unknown as WebGPURenderer;
 
-  const worldCamera = new PerspectiveCamera(32, 2, 0.1, 80);
+  const worldCamera = new PerspectiveCamera(
+    WORLD_CAMERA_SPEC.fov,
+    2,
+    WORLD_CAMERA_SPEC.near,
+    WORLD_CAMERA_SPEC.far,
+  );
   const quadCamera = new OrthographicCamera(-1, 1, 1, -1, 0, 1);
 
   const initial = untrack(() => ({
@@ -73,11 +69,7 @@
     rect: { ...worldRect },
   }));
 
-  // The world buffer covers the embedded viewport only, so it is sized to the
-  // world rect. The camera aspect is derived from that same rect, so buffer and
-  // camera describe one shape; sizing the buffer to the full grid instead left
-  // the two disagreeing and spread the wireframe thin across the cells.
-  const worldTarget = new WebGLRenderTarget(
+  const worldTarget = new RenderTarget(
     initial.rect.w * CELL_WIDTH,
     initial.rect.h * CELL_HEIGHT,
     {
@@ -88,7 +80,7 @@
     },
   );
 
-  const terminal = new WebGLRenderTarget(
+  const terminal = new RenderTarget(
     initial.grid.cols * CELL_WIDTH,
     initial.grid.rows * CELL_HEIGHT,
     {
@@ -111,13 +103,18 @@
     worldCamera.updateProjectionMatrix();
   });
 
+  let zoomTarget = $state(13.2);
+  let baseDistanceValue = $state(13.2);
+  let hasZoomed = $state(false);
+  let groupSpin = 0;
+
   /** Public handle the runtime calls into. */
   const view: SceneView = {
     setPointer: (u: number, v: number) => {
       glass?.setPointer(u, v);
     },
     zoom: (direction: number) => {
-      zoomTarget = Math.max(8, Math.min(23, zoomTarget + direction * 0.65));
+      zoomTarget = clampZoomDistance(zoomTarget + direction * WORLD_CAMERA_SPEC.zoomStep);
       hasZoomed = true;
     },
     zoomPercent: () => Math.round((baseDistanceValue / zoomTarget) * 100),
@@ -126,32 +123,65 @@
       hasZoomed = false;
     },
     reflow: (cols: number, rows: number, rect: { x: number; y: number; w: number; h: number }) => {
-      // The terminal buffer spans the whole grid; the world buffer covers only
-      // the embedded viewport, matching the camera aspect set just below.
       worldTarget.setSize(rect.w * CELL_WIDTH, rect.h * CELL_HEIGHT);
       terminal.setSize(cols * CELL_WIDTH, rows * CELL_HEIGHT);
       worldCamera.aspect = (rect.w * CELL_WIDTH) / (rect.h * CELL_HEIGHT);
       worldCamera.updateProjectionMatrix();
-      // Narrow viewports get a longer default distance so the scene still fits
-      // across, and an explicit zoom is left alone once the user has chosen one.
-      const baseDistance = rect.w * CELL_WIDTH < 500 ? 14.3 : 13.2;
+      const baseDistance = baseDistanceForRect(rect.w);
       baseDistanceValue = baseDistance;
       if (!hasZoomed) zoomTarget = baseDistance;
     },
     setScan: (y: number) => {
-      // Every world solid shares this uniform, so one write moves the lit band
-      // across all of them at once.
       scanUniform.value = y;
     },
   };
 
-  let zoomTarget = $state(13.2);
-  let baseDistanceValue = $state(13.2);
-  let hasZoomed = $state(false);
-  let groupSpin = 0;
-
   $effect(() => {
-    onReady(view, renderer.domElement);
+    let active = true;
+    const canvas = renderer.domElement;
+
+    renderer.setClearColor(0x000000, 1);
+    onReady(view, canvas);
+
+    renderer.onDeviceLost = (info) => {
+      if (!active) return;
+      onError?.(`${info.api} device lost: ${info.message}`);
+    };
+    renderer.onError = (err: unknown) => {
+      if (!active) return;
+      if (typeof err === "string") {
+        onError?.(err);
+      } else {
+        const info = err as { api?: string; type?: string; message?: string };
+        onError?.(`${info.api ?? "GPU"} ${info.type ?? "Error"}: ${info.message ?? "Unknown error"}`);
+      }
+    };
+
+    const lost = (event: Event): void => {
+      event.preventDefault();
+      if (!active) return;
+      onError?.("WebGL2 context lost");
+    };
+    const restored = (): void => location.reload();
+    canvas.addEventListener("webglcontextlost", lost);
+    canvas.addEventListener("webglcontextrestored", restored);
+
+    void renderer
+      .init()
+      .then(() => {
+        if (!active) return;
+        const resolvedBackend: GraphicsBackendId = (
+          renderer.backend as { isWebGPUBackend?: boolean }
+        ).isWebGPUBackend
+          ? "webgpu"
+          : "webgl2";
+        onBackendReady?.(resolvedBackend);
+      })
+      .catch((error: unknown) => {
+        if (!active) return;
+        onError?.(error instanceof Error ? error.message : String(error));
+      });
+
     installDebugHook("scene", {
       renderer,
       scene,
@@ -162,21 +192,9 @@
       composite: () => composite,
       glass: () => glass,
     });
-  });
 
-  // A lost WebGL context would otherwise leave a silent black screen. The
-  // reference reports it so the app can show its reconnect panel; restore
-  // reloads, which is also what the reference does.
-  $effect(() => {
-    const canvas = renderer.domElement;
-    const lost = (event: Event): void => {
-      event.preventDefault();
-      onError?.();
-    };
-    const restored = (): void => location.reload();
-    canvas.addEventListener("webglcontextlost", lost);
-    canvas.addEventListener("webglcontextrestored", restored);
     return () => {
+      active = false;
       canvas.removeEventListener("webglcontextlost", lost);
       canvas.removeEventListener("webglcontextrestored", restored);
     };
@@ -192,39 +210,17 @@
     if (glassGroup) glassGroup.visible = active === "glass";
   }
 
-  // The reference completes one revolution every 28 seconds, (Math.PI * 2) / 28.
-  // Drifting from that rate changes how much of the orbit any observation window
-  // covers, which makes side-by-side comparisons disagree on composition.
-  const SPIN_RATE = (Math.PI * 2) / 28;
-
-  // The reference eases the world reveal and the raster crossfade rather than
-  // switching them, so a dialog opening or a raster toggle glides. The rates are
-  // its own: 1 - exp(-delta * 12) for visibility, 1 - exp(-delta * 7) for mosaic.
   let easedVisibility = $state(0);
   let easedMosaic = $state(0);
 
   useTask((delta) => {
-    // The scene spins beneath a fixed camera, matching how the reference
-    // animates this view, so the auto-orbit advances the group rather than
-    // the camera angle.
+    if (!renderer.initialized) return;
+
     if (auto && !reduced) groupSpin += delta * SPIN_RATE;
     if (worldGroup) worldGroup.rotation.y = groupSpin;
 
-    // Reduced motion jumps straight to the target; the reference skips easing
-    // there for the same reason.
-    if (reduced) {
-      easedVisibility = worldVisibility;
-      easedMosaic = mosaic;
-    } else {
-      easedVisibility =
-        Math.abs(worldVisibility - easedVisibility) < 1e-4
-          ? worldVisibility
-          : easedVisibility + (worldVisibility - easedVisibility) * (1 - Math.exp(-delta * 12));
-      easedMosaic =
-        Math.abs(mosaic - easedMosaic) < 1e-4
-          ? mosaic
-          : easedMosaic + (mosaic - easedMosaic) * (1 - Math.exp(-delta * 7));
-    }
+    easedVisibility = stepEase(easedVisibility, worldVisibility, 12, delta, reduced);
+    easedMosaic = stepEase(easedMosaic, mosaic, 7, delta, reduced);
 
     if (easedVisibility > 0.001) {
       only("world");
@@ -247,8 +243,6 @@
     clearDebugHook("scene");
     worldTarget.dispose();
     terminal.dispose();
-    // Scene owns the whole world graph, so it is the right place to release the
-    // module-scoped tone materials that graph was drawn with.
     disposeToneMaterials();
   });
 </script>

@@ -5,13 +5,11 @@
     LinearFilter,
     NearestFilter,
     Texture,
-    Vector2,
-    Vector4,
     type Texture as TextureType,
   } from "three";
   import type { GlyphMatrix } from "../glyph-matrix.svelte";
   import { buildDensityAtlas, CELL_HEIGHT, CELL_WIDTH } from "../glyphs.svelte";
-  import { COMPOSITE_FRAGMENT_SHADER, GLASS_VERTEX_SHADER } from "../crt-shaders.svelte";
+  import { createCompositeMaterial } from "../crt-shaders.svelte";
 
   interface Props {
     grid: GlyphMatrix;
@@ -31,12 +29,13 @@
     scan = 0,
   }: Props = $props();
 
-  /** Wraps a grid canvas in a sampling texture.
+  /** Wraps a grid canvas in a top-down sampling texture matching TSL `screenUV`.
    * @param source GlyphMatrix grid whose canvas is uploaded
    * @returns Texture configured for nearest-neighbour glyph sampling
    */
   function makeGridTexture(source: GlyphMatrix): Texture {
     const texture = new Texture(source.canvas);
+    texture.flipY = false;
     texture.minFilter = LinearFilter;
     texture.magFilter = NearestFilter;
     texture.generateMipmaps = false;
@@ -44,39 +43,32 @@
   }
 
   const density = new Texture(buildDensityAtlas("Terminal, monospace"));
+  density.flipY = false;
   density.minFilter = LinearFilter;
   density.magFilter = LinearFilter;
   density.generateMipmaps = false;
   density.needsUpdate = true;
 
   const initial = untrack(() => ({ grid, worldTexture }));
-  const uniforms = {
-    uUI: { value: makeGridTexture(initial.grid) },
-    uWorld: { value: initial.worldTexture },
-    uGlyphs: { value: density },
-    uGrid: { value: new Vector2(1, 1) },
-    uSourceSize: { value: new Vector2(1, 1) },
-    uRect: { value: new Vector4() },
-    uVisibility: { value: 1 },
-    uMosaic: { value: 0 },
-    uScan: { value: 0 },
-  };
+  const initialGridTexture = makeGridTexture(initial.grid);
+  const handle = createCompositeMaterial(initialGridTexture, initial.worldTexture, density);
 
   $effect(() => {
-    if (uniforms.uUI.value.image !== grid.canvas) {
-      uniforms.uUI.value.dispose();
-      uniforms.uUI.value = makeGridTexture(grid);
+    const current = handle.uUI.value;
+    if (current.image !== grid.canvas) {
+      current.dispose();
+      handle.uUI.value = makeGridTexture(grid);
     }
   });
 
   $effect(() => {
-    uniforms.uWorld.value = worldTexture;
-    uniforms.uVisibility.value = visibility;
-    uniforms.uMosaic.value = mosaic;
-    uniforms.uScan.value = scan;
-    uniforms.uGrid.value.set(grid.cols, grid.rows);
-    uniforms.uSourceSize.value.set(worldRect.w * CELL_WIDTH, worldRect.h * CELL_HEIGHT);
-    uniforms.uRect.value.set(worldRect.x, worldRect.y, worldRect.w, worldRect.h);
+    handle.uWorld.value = worldTexture;
+    handle.uVisibility.value = visibility;
+    handle.uMosaic.value = mosaic;
+    handle.uScan.value = scan;
+    handle.uGrid.value.set(grid.cols, grid.rows);
+    handle.uSourceSize.value.set(worldRect.w * CELL_WIDTH, worldRect.h * CELL_HEIGHT);
+    handle.uRect.value.set(worldRect.x, worldRect.y, worldRect.w, worldRect.h);
   });
 
   /** Re-uploads the character grid whenever the matrix reports a repaint.
@@ -85,22 +77,16 @@
    */
   $effect(() => {
     void grid.paintCount;
-    uniforms.uUI.value.needsUpdate = true;
+    handle.uUI.value.needsUpdate = true;
   });
 
   onDestroy(() => {
-    uniforms.uUI.value.dispose();
+    handle.uUI.value.dispose();
     density.dispose();
   });
 </script>
 
 <T.Mesh frustumCulled={false}>
   <T.PlaneGeometry args={[2, 2]} />
-  <T.ShaderMaterial
-    {uniforms}
-    vertexShader={GLASS_VERTEX_SHADER}
-    fragmentShader={COMPOSITE_FRAGMENT_SHADER}
-    depthTest={false}
-    depthWrite={false}
-  />
+  <T is={handle.material} attach="material" />
 </T.Mesh>

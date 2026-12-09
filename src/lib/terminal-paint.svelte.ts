@@ -50,6 +50,7 @@ export class TerminalState {
   palette = $state<Phosphor>(phosphors[0]);
   auto = $state(true);
   mosaic = $state(false);
+  graphicsLabel = $state("AUTO");
   crt = $state(true);
   gain = $state(1);
   // Default was 0.11; the CRT shader's barrel warp and vignette interact enough at
@@ -100,6 +101,7 @@ export class TerminalState {
   // reads as an idamcp hint grounded in the loaded binary.
   log = $state("ASK PY_EXEC. THE DATABASE ANSWERS.");
   logAt = 0;
+  statusText = $state("");
   command = $state("");
   rotation = $state(0);
   pointerX = 0;
@@ -161,6 +163,7 @@ export interface PaintDeps {
   toggleAuto: () => void;
   toggleMosaic: () => void;
   toggleCrt: () => void;
+  cycleGraphics: () => void;
   toggleSound: () => void;
   resetConfig: () => void;
   replayIntro: () => void;
@@ -1224,6 +1227,9 @@ function paintConfig(deps: PaintDeps, out: Region[], x: number, y: number, w: nu
   out.push(
     marked(deps, "config-sound", left, y + 24, width, `AMBIENT AUDIO: ${deps.audio.active ? "ON" : "OFF"} \u21B5`, deps.toggleSound),
   );
+  out.push(
+    marked(deps, "config-gpu", left, y + 26, width, `GRAPHICS: ${state.graphicsLabel} \u21B5`, deps.cycleGraphics),
+  );
   out.push(marked(deps, "config-reset", left, y + h - 5, width, "RESTORE DISPLAY DEFAULTS \u21BA", deps.resetConfig));
   out.push(marked(deps, "config-return", left, y + h - 3, width, "RETURN TO TERMINAL \u21B5", deps.close));
 }
@@ -1500,8 +1506,8 @@ function dialogRect(
             : 32
           : isConfig
             ? mobile
-              ? 39
-              : 32
+              ? 41
+              : 34
             : mobile
               ? 39
               : 30;
