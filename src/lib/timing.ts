@@ -12,6 +12,8 @@ export const TIMING = {
   SHIMMER_REVEAL: 430,
   /** Blink period of a caret. One value for every caret on screen. */
   CARET_BLINK: 650,
+  /** Idle stepped animation cadence (emblem rotation step). */
+  EMBLEM_STEP: 100,
   /** Fake call counter tick in the session header. */
   CALL_TICK: 4000,
   /** One character of the command log's type-out. */
@@ -26,4 +28,10 @@ export const TIMING = {
   DIALOG_OPEN: 230,
   /** Dialog frame closing. */
   DIALOG_CLOSE: 180,
+  /** Reduced-motion content hold inside an instant dialog frame. */
+  REDUCED_DIALOG_HOLD: 120,
+  /** Radial terminal reveal after the intro lockup finishes. */
+  REVEAL_DURATION: 1050,
+  /** Visual field sweep duration. */
+  SCAN_DURATION: 3000,
 } as const;

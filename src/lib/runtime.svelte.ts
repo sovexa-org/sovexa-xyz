@@ -36,7 +36,6 @@ import { worldFor } from "./stations";
 import { TIMING } from "./timing";
 
 const SAVED_KEY = "sovexa-saved-v1";
-const REVEAL_DURATION = 1050;
 
 /** Extra URL fragments the reference accepts for each world.
  *
@@ -112,7 +111,7 @@ function modeForFragment(fragment: string): ModeId | null {
  */
 export class TerminalRuntime {
   readonly state: TerminalState;
-  readonly reduced: boolean;
+  reduced = $state(false);
   readonly mark = new EmblemMarkFrames();
   readonly signal: SignalPlayer;
   readonly audio = new AmbientAudio();
@@ -283,6 +282,36 @@ export class TerminalRuntime {
     };
   }
 
+  /** Updates the reduced-motion preference live and settles any in-flight motion.
+   * @param reduced boolean whether reduced motion is preferred
+   * @returns void
+   */
+  setReduced(reduced: boolean): void {
+    if (this.reduced === reduced) return;
+    this.reduced = reduced;
+    this.deps.reduced = reduced;
+    this.signal.setReduced(reduced);
+    this.state.auto = !reduced;
+    this.dirty = true;
+    if (reduced) {
+      if (this.state.phase !== "ready") {
+        this.state.phase = "ready";
+        this.state.ready = true;
+        this.state.boot = 1;
+        this.state.worldVisibility = 0;
+        this.state.pendingFocus ??= this.state.mode;
+        document.body.dataset.ready = "true";
+      }
+      if (this.state.scanning) {
+        this.state.scanning = false;
+        this.view?.setScan(-1);
+      }
+      this.state.pointerX = 0;
+      this.state.pointerY = 0;
+      this.view?.setPointer(0, 0);
+    }
+  }
+
   /** Registers the Threlte scene so runtime actions can reach it.
    * @param view SceneView handle published by the scene
    * @returns void
@@ -367,12 +396,17 @@ export class TerminalRuntime {
   open = (dialog: DialogId, message: Story | null = null, fromKeyboard = this.openFromKeyboard): void => {
     if (!this.state.dialog) this.state.modalOrigin = this.state.focus ?? this.state.mode;
     if (this.state.dialog === "signal") this.signal.close();
+    const now = performance.now();
+    this.state.dialogFrom =
+      this.state.dialogClosing > 0 && !this.reduced ? Math.max(1, this.state.dialogShown) : 1;
     this.state.dialog = dialog;
     this.state.message = message;
-    this.state.dialogStart = performance.now();
-    this.state.dialogShown = 0;
-    this.state.detailStart = this.state.dialogStart;
+    this.state.dialogStart = now;
+    if (this.state.dialogFrom === 1) this.state.dialogShown = 0;
+    this.state.detailStart = now;
+    this.state.detailUntil = now + Math.max(TIMING.DIALOG_OPEN, TIMING.SHIMMER_REVEAL);
     this.state.dialogClosing = 0;
+    this.dirty = true;
     this.state.selection = 0;
     this.state.listPage = 0;
     this.state.detailPage = 0;
@@ -412,10 +446,12 @@ export class TerminalRuntime {
   close = (then: (() => void) | null = null): void => {
     const closing = this.state.dialog;
     if (!closing) return;
+    this.dirty = true;
     if (closing === "signal") this.signal.close();
     if (this.reduced) {
       this.state.dialog = null;
       this.state.dialogClosing = 0;
+      this.state.dialogFrom = 1;
       this.state.worldVisibility = 1;
       this.state.pendingFocus = this.state.modalOrigin;
       then?.();
@@ -567,8 +603,8 @@ export class TerminalRuntime {
     else this.state.category = category;
     this.state.selection = 0;
     this.state.listPage = 0;
-    this.state.detailStart = performance.now();
     this.state.pendingFocus = "@list";
+    this.dirty = true;
     this.audio.tick();
   };
 
@@ -691,15 +727,18 @@ export class TerminalRuntime {
     this.signal.close();
     this.state.dialog = null;
     this.state.dialogClosing = 0;
+    this.state.dialogFrom = 1;
     this.pendingClose = null;
     this.state.commandFocused = false;
     this.state.phase = this.reduced ? "ready" : "intro";
     this.state.ready = this.reduced;
+    this.state.boot = this.reduced ? 1 : 0;
     this.state.revealAt = 0;
     this.state.focus = null;
     this.state.pendingFocus = null;
     this.intro.reset();
     this.state.worldVisibility = 0;
+    this.dirty = true;
     this.setStatus(
       this.reduced
         ? "Introduction is skipped because reduced motion is enabled."
@@ -812,7 +851,8 @@ export class TerminalRuntime {
    */
   skipIntro = (): void => {
     if (this.state.phase === "intro") this.intro.skip(performance.now());
-    else if (this.state.phase === "reveal") this.state.revealAt = performance.now() - REVEAL_DURATION;
+    else if (this.state.phase === "reveal") this.state.revealAt = performance.now() - TIMING.REVEAL_DURATION;
+    this.dirty = true;
   };
 
   /** Sets phosphor gain.
@@ -847,12 +887,16 @@ export class TerminalRuntime {
    * @returns void
    */
   pageDetail = (delta: number): void => {
+    const now = performance.now();
     this.state.detailPage = Math.max(
       0,
       Math.min(this.state.detailPages - 1, this.state.detailPage + delta),
     );
-    this.state.detailStart = performance.now();
+    // Page turns start streaming immediately without re-running the initial open delay.
+    this.state.detailStart = now - TIMING.DETAIL_DELAY;
+    this.state.detailUntil = now + 2200;
     this.state.pendingFocus = "@detail";
+    this.dirty = true;
     this.audio.tick();
   };
 
@@ -867,7 +911,7 @@ export class TerminalRuntime {
     );
     this.state.listPage = Math.max(0, Math.min(pages - 1, this.state.listPage + delta));
     this.state.selection = this.state.listPage * 4;
-    this.state.detailStart = performance.now();
+    this.dirty = true;
     this.audio.tick();
   };
 
@@ -923,6 +967,7 @@ export class TerminalRuntime {
     this.state.keyboard = true;
     this.state.hover = null;
     this.state.hoverStart = performance.now();
+    this.dirty = true;
     if (id.startsWith("case-") && (this.state.dialog === "list" || this.state.dialog === "saved")) {
       this.state.selection = Math.max(
         0,
@@ -940,6 +985,7 @@ export class TerminalRuntime {
     if (this.state.hover === id) return;
     this.state.hover = id;
     this.state.hoverStart = performance.now();
+    this.dirty = true;
   };
 
   /** Whether a wheel event at this grid point should zoom the world.
@@ -1128,6 +1174,13 @@ export class TerminalRuntime {
    */
   startScan = (): void => {
     if (this.state.scanning) return;
+    if (this.reduced) {
+      this.view?.setScan(-1);
+      this.setStatus("Field sweep complete. Database read.");
+      this.audio.tick("scan");
+      this.dirty = true;
+      return;
+    }
     this.state.scanning = true;
     this.state.scanProgress = 0;
     this.scanStartedAt = performance.now();
@@ -1168,7 +1221,7 @@ export class TerminalRuntime {
    */
   private reveal(): number {
     return this.state.phase === "reveal"
-      ? Math.max(0, Math.min(1, (this.state.now - this.state.revealAt) / REVEAL_DURATION))
+      ? Math.max(0, Math.min(1, (this.state.now - this.state.revealAt) / TIMING.REVEAL_DURATION))
       : 1;
   }
 
@@ -1250,25 +1303,27 @@ export class TerminalRuntime {
    * @returns void
    */
   private easePointer(delta: number): void {
-    const blend = 1 - Math.exp(-delta * 4);
     const state = this.state;
+    if (this.reduced) {
+      state.pointerX = 0;
+      state.pointerY = 0;
+      this.view?.setPointer(0, 0);
+      return;
+    }
+    const blend = 1 - Math.exp(-delta * 4);
     state.pointerX += (this.targetPointerX - state.pointerX) * blend;
     state.pointerY += (this.targetPointerY - state.pointerY) * blend;
     this.view?.setPointer(state.pointerX, state.pointerY);
   }
 
-  /** Advances timers, intro phases and the sweep for one frame.
-   * @param now number animation-frame timestamp
-   * @returns void
-   */
   /** Whether this frame has anything new to show.
    *
    * Two classes of motion exist: windowed animations (intro, reveals, shimmer,
    * dialog open/close, the signal, a scan) which need every frame while they
    * run, and stepped ones (the emblem's 100ms rotation step, carets at 650ms,
    * the call counter at 4s) which only change on their own cadence. Input sets
-   * `dirty`. When none of these hold, the frame is identical to the last one
-   * and painting it is pure waste.
+   * `dirty`. Under reduced motion only `dirty`, the brief dialog hold, manual
+   * signal playback, and the 4s call counter trigger repaints.
    * @param now number current frame timestamp
    * @returns boolean true when the frame should be painted
    */
@@ -1278,12 +1333,26 @@ export class TerminalRuntime {
       return true;
     }
     const state = this.state;
+    if (this.reduced) {
+      if (
+        (state.dialog !== null && now - state.dialogStart < TIMING.REDUCED_DIALOG_HOLD + 30) ||
+        this.signal.playing
+      ) {
+        return true;
+      }
+      const step = Math.floor(now / TIMING.CALL_TICK);
+      if (step !== this.lastIdleStep) {
+        this.lastIdleStep = step;
+        return true;
+      }
+      return false;
+    }
     if (
       state.phase !== "ready" ||
       now - state.dialogStart < TIMING.DIALOG_OPEN ||
       (state.dialogClosing > 0 && now - state.dialogClosing < TIMING.DIALOG_CLOSE) ||
       now - state.logAt < state.log.length * TIMING.LOG_CHAR + 50 ||
-      now - state.detailStart < 2200 ||
+      now < state.detailUntil ||
       now - state.pageStart < TIMING.SHIMMER_REVEAL ||
       this.signal.playing ||
       state.scanning
@@ -1292,7 +1361,7 @@ export class TerminalRuntime {
     }
     // Idle: the emblem steps every 100ms and is the fastest stepped change.
     // Carets (650ms) and the call counter (4s) land on this cadence too.
-    const step = Math.floor(now / 100);
+    const step = Math.floor(now / TIMING.EMBLEM_STEP);
     if (step !== this.lastIdleStep) {
       this.lastIdleStep = step;
       return true;
@@ -1305,6 +1374,7 @@ export class TerminalRuntime {
     if (state.dialogClosing && now - state.dialogClosing > TIMING.DIALOG_CLOSE) {
       state.dialog = null;
       state.dialogClosing = 0;
+      state.dialogFrom = 1;
       this.dirty = true;
       state.focus = null;
       state.worldVisibility = 1;
@@ -1326,7 +1396,9 @@ export class TerminalRuntime {
       return;
     }
     const reveal =
-      state.phase === "reveal" ? Math.max(0, Math.min(1, (now - state.revealAt) / REVEAL_DURATION)) : 1;
+      state.phase === "reveal"
+        ? Math.max(0, Math.min(1, (now - state.revealAt) / TIMING.REVEAL_DURATION))
+        : 1;
     if (reveal === 1 && !state.ready) {
       state.ready = true;
       state.phase = "ready";
@@ -1337,7 +1409,9 @@ export class TerminalRuntime {
       this.scheduleFirstVisitTour(now);
     }
     if (state.scanning) {
-      const progress = this.scanStartedAt ? Math.min(1, (now - this.scanStartedAt) / 3000) : -1;
+      const progress = this.scanStartedAt
+        ? Math.min(1, (now - this.scanStartedAt) / TIMING.SCAN_DURATION)
+        : -1;
       if (progress < 0 || progress >= 1) {
         state.scanning = false;
         // Park the band off-screen so the lit band stops sweeping world space.

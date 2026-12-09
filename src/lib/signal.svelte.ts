@@ -74,13 +74,25 @@ export class SignalPlayer {
   private startedAt = 0;
   private readonly bytes = payload();
   /** When true the dump is presented already resolved and never autoplays. */
-  private readonly still: boolean;
+  private still: boolean;
 
   /** Seeds the motion preference.
    * @param options {reduced} the reader's reduced-motion setting
    */
   constructor(options: { reduced: boolean }) {
     this.still = options.reduced;
+  }
+
+  /** Updates the reduced-motion preference live without reconstructing the player.
+   * @param reduced boolean whether reduced motion is enabled
+   * @returns void
+   */
+  setReduced(reduced: boolean): void {
+    this.still = reduced;
+    if (reduced && this.playing) {
+      this.playing = false;
+      this.currentFrame = this.frames - 1;
+    }
   }
 
   /** Total frames in one pass: the reveal, then a hold on the finished dump. */

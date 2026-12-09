@@ -253,7 +253,7 @@
   });
 </script>
 
-<WorldCamera {worldCamera} {mode} {rotation} distance={zoomTarget} />
+<WorldCamera {worldCamera} {mode} {rotation} distance={zoomTarget} {reduced} />
 <T.Group bind:ref={worldGroup}>
   <ControlFlow variant={WORLD_GRAPHS[mode]} {reduced} />
 </T.Group>

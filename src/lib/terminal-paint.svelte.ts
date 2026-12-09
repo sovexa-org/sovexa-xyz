@@ -65,6 +65,9 @@ export class TerminalState {
   /** Height in rows the opening frame last painted, so a close that
    * interrupts the open shrinks from there instead of from full height. */
   dialogShown = 0;
+  /** Starting row height for the next open, enabling smooth retargeting if an
+   * open interrupts a closing frame. */
+  dialogFrom = 1;
   selection = $state(0);
   message = $state<Story | null>(null);
   // Matches the default mode above: cloud is the devs category. These two drifting
@@ -74,6 +77,8 @@ export class TerminalState {
   detailPage = 0;
   detailPages = 1;
   detailStart = 0;
+  /** Timestamp when the active detail/list text reveal finishes. */
+  detailUntil = 0;
   hover = $state<string | null>(null);
   focus = $state<string | null>(null);
   hoverStart = 0;
@@ -130,6 +135,7 @@ export class TerminalState {
     this.auto = !options.reduced;
     this.phase = options.reduced ? "ready" : "intro";
     this.ready = options.reduced;
+    this.boot = options.reduced ? 1 : 0;
     this.saved = options.saved;
     const started = performance.now();
     this.hoverStart = started;
@@ -993,6 +999,8 @@ function paintDetail(
   state.detailPages = Math.max(1, Math.ceil(body.length / perPage));
   state.detailPage = Math.min(state.detailPage, state.detailPages - 1);
   const visible = body.slice(state.detailPage * perPage, (state.detailPage + 1) * perPage);
+  const totalChars = visible.reduce((sum, line) => sum + line.length, 0);
+  state.detailUntil = state.detailStart + TIMING.DETAIL_DELAY + totalChars * TIMING.DETAIL_ROW;
   const reveal = reduced ? Infinity : Math.max(0, Math.floor((state.now - state.detailStart - TIMING.DETAIL_DELAY) / TIMING.DETAIL_ROW));
   let consumed = 0;
   for (const line of visible) {
@@ -1099,6 +1107,7 @@ function paintList(
       "Your next idea belongs here. Open an example and choose SAVE IDEA to keep it on this device.",
       width,
     ).forEach((line, index) => grid.text(left, y + 11 + index, line, 1));
+  state.detailUntil = state.dialogStart + TIMING.SHIMMER_REVEAL;
   listed.slice(state.listPage * 4, state.listPage * 4 + 4).forEach((study, index) => {
     const ordinal = state.listPage * 4 + index;
     const row = y + 10 + index * 4;
@@ -1110,11 +1119,11 @@ function paintList(
         left,
         row,
         width,
-        shimmer(study.title, state.detailStart, state.now, reduced),
+        shimmer(study.title, state.dialogStart, state.now, reduced),
         () => deps.selectCase(study),
       ),
     );
-    grid.text(left + 1, row + 1, shimmer(study.teaser, state.detailStart, state.now, reduced), 2, 0, width - 1);
+    grid.text(left + 1, row + 1, shimmer(study.teaser, state.dialogStart, state.now, reduced), 2, 0, width - 1);
   });
   if (pages > 1) {
     if (state.listPage > 0)
@@ -1531,43 +1540,42 @@ function paintDialog(deps: PaintDeps, out: Region[]): void {
   // into place rather than crawling.
   const rawProgress = reduced ? 1 : Math.min(1, (state.now - state.dialogStart) / TIMING.DIALOG_OPEN);
   const progress = rawProgress === 1 ? 1 : easeOutCubic(rawProgress);
-  let shown = Math.max(1, Math.floor(height * progress));
-  // During a close the frame holds at its last opening extent for two thirds
-  // of the 180ms so the content is readable while it is still framed, then
-  // collapses in the remaining third. Shrinking from dialogShown rather than
-  // from full height also means a close that interrupts the open never jumps
-  // larger first.
-  let collapse = false;
-  if (state.dialogClosing) {
+  const closing = state.dialogClosing > 0 && !reduced;
+  let shown = Math.max(1, Math.round(state.dialogFrom + (height - state.dialogFrom) * progress));
+  if (closing) {
     const closed = Math.min(1, (state.now - state.dialogClosing) / TIMING.DIALOG_CLOSE);
-    if (closed >= 0.66) {
-      collapse = true;
-      shown = Math.max(1, Math.floor(state.dialogShown * (1 - (closed - 0.66) / 0.34)));
-    } else {
-      shown = state.dialogShown;
-    }
+    shown = Math.max(1, Math.round(state.dialogShown * (1 - easeOutCubic(closed))));
   } else {
     state.dialogShown = shown;
   }
-  grid.box(x, y + Math.floor((height - shown) / 2), width, shown, 1, 0);
-  if (progress < 1 || collapse) return;
-  // Under reduced motion the frame is instant; hold the content 120ms so the
+  const boxTop = y + Math.floor((height - shown) / 2);
+  grid.box(x, boxTop, width, shown, 1, 0);
+  if (!closing && progress < 1) return;
+  if (closing && shown < 3) return;
+  // Under reduced motion the frame is instant; hold the content briefly so the
   // cut is gentler without adding movement.
-  if (reduced && state.now - state.dialogStart < 120) return;
-  grid.text(x + 2, y + 1, DIALOG_TITLES[state.dialog] ?? "", 2, 0, width - 7);
-  paintCloseButton(deps, out, x + width - 5, y + 1);
-  grid.rule(x + 1, y + 3, width - 2, 7);
-  if (state.dialog === "config") paintConfig(deps, out, x, y, width, height);
-  else if (state.dialog === "help") paintHelp(deps, out, x, y, width, height);
-  else if (state.dialog === "colors") paintColors(deps, out, x, y, width, height);
-  else if (state.dialog === "signal") paintSignal(deps, out, x, y, width, height);
-  else if (state.dialog === "team") paintTeam(deps, out, x, y, width, height);
-  else if (state.dialog === "list" || state.dialog === "saved")
-    paintList(deps, out, x, y, width, height, state.dialog === "saved");
-  else {
-    const story =
-      state.dialog === "overview" ? overview : state.dialog === "free" ? freePlan : state.message ?? modes[state.mode].story;
-    paintDetail(deps, out, x, y, width, height, story, state.dialog !== "message");
+  if (reduced && state.now - state.dialogStart < TIMING.REDUCED_DIALOG_HOLD) return;
+  if (closing) {
+    grid.setClip({ x: x + 1, y: boxTop + 1, w: Math.max(0, width - 2), h: Math.max(0, shown - 2) });
+  }
+  try {
+    grid.text(x + 2, y + 1, DIALOG_TITLES[state.dialog] ?? "", 2, 0, width - 7);
+    paintCloseButton(deps, out, x + width - 5, y + 1);
+    grid.rule(x + 1, y + 3, width - 2, 7);
+    if (state.dialog === "config") paintConfig(deps, out, x, y, width, height);
+    else if (state.dialog === "help") paintHelp(deps, out, x, y, width, height);
+    else if (state.dialog === "colors") paintColors(deps, out, x, y, width, height);
+    else if (state.dialog === "signal") paintSignal(deps, out, x, y, width, height);
+    else if (state.dialog === "team") paintTeam(deps, out, x, y, width, height);
+    else if (state.dialog === "list" || state.dialog === "saved")
+      paintList(deps, out, x, y, width, height, state.dialog === "saved");
+    else {
+      const story =
+        state.dialog === "overview" ? overview : state.dialog === "free" ? freePlan : state.message ?? modes[state.mode].story;
+      paintDetail(deps, out, x, y, width, height, story, state.dialog !== "message");
+    }
+  } finally {
+    if (closing) grid.setClip(null);
   }
 }
 

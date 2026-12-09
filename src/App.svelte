@@ -342,18 +342,23 @@
     const gl = probe.getContext("webgl2") ?? probe.getContext("webgl");
     gl?.getExtension("WEBGL_lose_context")?.loseContext();
     if (!gl) failed = true;
-    const reduced = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
-    const instance = new TerminalRuntime({ reduced });
+    const motionQuery = window.matchMedia("(prefers-reduced-motion: reduce)");
+    const instance = new TerminalRuntime({ reduced: motionQuery.matches });
     runtime = instance;
     instance.setCommandFocus(() => commandInput?.focus());
     instance.start();
     resize();
+    const onMotionChange = (event: MediaQueryListEvent): void => {
+      instance.setReduced(event.matches);
+    };
+    motionQuery.addEventListener("change", onMotionChange);
     const observer = new ResizeObserver(scheduleResize);
     observer.observe(document.documentElement);
     void document.fonts.load("24px Terminal");
     void document.fonts.ready.then(resize);
     return () => {
       clearTimeout(resizeTimer);
+      motionQuery.removeEventListener("change", onMotionChange);
       observer.disconnect();
       instance.dispose();
     };

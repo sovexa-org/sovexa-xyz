@@ -35,6 +35,7 @@ export class GlyphMatrix {
   private readonly previous: Uint32Array;
   private atlases: HTMLCanvasElement[] | null = null;
   private dirty = true;
+  private clipRect: { x: number; y: number; w: number; h: number } | null = null;
 
   /** Builds a matrix of the requested terminal size.
    * @param cols number zero-based column count
@@ -72,6 +73,14 @@ export class GlyphMatrix {
   }
 
 
+  /** Restricts subsequent glyph writes to a bounded rectangle, or clears clipping.
+   * @param rect {x,y,w,h} | null clip rectangle in cells
+   * @returns void
+   */
+  setClip(rect: { x: number; y: number; w: number; h: number } | null): void {
+    this.clipRect = rect;
+  }
+
   /** Clears every cell back to the unset state.
    * @returns void
    */
@@ -90,6 +99,8 @@ export class GlyphMatrix {
    */
   put(x: number, y: number, glyph: string, tone = 1, backdrop = 0): void {
     if (x < 0 || y < 0 || x >= this.cols || y >= this.rows) return;
+    const clip = this.clipRect;
+    if (clip && (x < clip.x || y < clip.y || x >= clip.x + clip.w || y >= clip.y + clip.h)) return;
     const id = GLYPH_INDEX.get(glyph) ?? GLYPH_INDEX.get("?") ?? 0;
     this.current[y * this.cols + x] = id | (tone << TONE_SHIFT) | (backdrop << BACKDROP_SHIFT);
   }

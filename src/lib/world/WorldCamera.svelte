@@ -9,9 +9,10 @@
     mode: ModeId;
     rotation: number;
     distance: number;
+    reduced?: boolean;
   }
 
-  let { worldCamera, mode, rotation, distance }: Props = $props();
+  let { worldCamera, mode, rotation, distance, reduced = false }: Props = $props();
 
   // The camera eases toward the requested distance instead of snapping, so a
   // zoom step or a reset glides the same way the reference does. The initial
@@ -25,7 +26,7 @@
   const CAMERA = { yaw: 0.3, pitch: 0.22 };
 
   useTask((delta) => {
-    eased += (distance - eased) * (1 - Math.exp(-delta * 9));
+    eased = reduced ? distance : eased + (distance - eased) * (1 - Math.exp(-delta * 9));
     const look = mode === "cloud" ? 1.4 : 1.05;
     const yaw = CAMERA.yaw + rotation;
     worldCamera.position.set(

@@ -190,6 +190,11 @@ body {
   padding-block: 10px;
   padding-inline: 16px;
   cursor: pointer;
+  transition: scale 150ms ease-out;
+}
+
+#fallback button:not(:disabled):active {
+  scale: 0.96;
 }
 
 #fallback a {
