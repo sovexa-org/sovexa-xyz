@@ -1,14 +1,15 @@
-# Animation plans
+# Plans
 
-Written by the `improve-animations` audit of 2026-12-08 against commit `09f16f2`.
-Each plan is self-contained: an executor with no context from the audit can
-follow it.
+Self-contained change plans for animation (`improve-animations` audit of
+2026-12-08 against commit `09f16f2`) and layout. Each plan has enough context
+that an executor who did not read the source audit can follow it.
 
 | # | Plan | Severity | Status |
 | --- | --- | --- | --- |
 | 001 | [Idle repaint gate](001-idle-repaint-gate.md) | MEDIUM | DONE |
 | 002 | [Dialog close continuity](002-dialog-close-continuity.md) | MEDIUM | DONE |
 | 003 | [Timing tokens](003-timing-tokens.md) | LOW | DONE |
+| 004 | [Mobile aspect fit](004-mobile-aspect-fit.md) | MEDIUM | PROPOSED |
 
 ## Recommended order
 
