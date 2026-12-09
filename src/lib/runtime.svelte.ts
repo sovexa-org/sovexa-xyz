@@ -27,6 +27,7 @@ import { SignalPlayer } from "./signal.svelte";
 import type { SceneView } from "./scene-view.svelte";
 import { paintTerminal, TerminalState, wrapText } from "./terminal-paint.svelte";
 import { worldFor } from "./stations";
+import { TIMING } from "./timing";
 
 const SAVED_KEY = "sovexa-saved-v1";
 const REVEAL_DURATION = 1050;
@@ -91,6 +92,10 @@ export class TerminalRuntime {
   private view: SceneView | null = null;
   private frame = 0;
   private lastTime = 0;
+  /** Set by any input that can change what is painted; cleared by a paint. */
+  private dirty = true;
+  /** Last 100ms cadence bucket painted while idle, for the stepped animations. */
+  private lastIdleStep = -1;
   private commandHistory: string[] = [];
   private historyIndex = 0;
   private statusNode: HTMLElement | null = null;
@@ -170,12 +175,20 @@ export class TerminalRuntime {
     // Handlers are kept so dispose() can remove them. An inline arrow cannot be
     // removed later, which would leave the canvas holding a reference to a
     // runtime that has already been torn down.
-    const onPointerMove = (event: PointerEvent): void => this.handlePointerMove(event);
-    const onPointerDown = (event: PointerEvent): void => this.handlePointerDown(event);
+    const onPointerMove = (event: PointerEvent): void => {
+      this.dirty = true;
+      this.handlePointerMove(event);
+    };
+    const onPointerDown = (event: PointerEvent): void => {
+      this.dirty = true;
+      this.handlePointerDown(event);
+    };
     const onRelease = (): void => {
+      this.dirty = true;
       this.dragging = false;
     };
     const onLeave = (): void => {
+      this.dirty = true;
       // The reference recentres the lens when the cursor leaves the canvas, so
       // the glass settles instead of holding its last offset.
       this.targetPointerX = 0;
@@ -189,6 +202,7 @@ export class TerminalRuntime {
       const point = this.locate(event.clientX, event.clientY);
       if (!this.wheelTargets(point)) return;
       event.preventDefault();
+      this.dirty = true;
       this.view?.zoom(event.deltaY > 0 ? 1 : -1);
     };
     canvas.addEventListener("pointermove", onPointerMove);
@@ -265,6 +279,7 @@ export class TerminalRuntime {
    * @returns void
    */
   resize(): void {
+    this.dirty = true;
     setViewportWidth(innerWidth);
     const layout = viewLayout();
     this.state.mobile = layout.mobile;
@@ -301,6 +316,7 @@ export class TerminalRuntime {
     this.state.dialog = dialog;
     this.state.message = message;
     this.state.dialogStart = performance.now();
+    this.state.dialogShown = 0;
     this.state.detailStart = this.state.dialogStart;
     this.state.dialogClosing = 0;
     this.state.selection = 0;
@@ -736,6 +752,7 @@ export class TerminalRuntime {
    * @returns void
    */
   setCommand(value: string): void {
+    this.dirty = true;
     this.state.command = value;
   }
 
@@ -1008,6 +1025,7 @@ export class TerminalRuntime {
     if (initial && initial !== this.state.mode) this.setMode(initial);
 
     const onHashChange = (): void => {
+      this.dirty = true;
       const mode = modeForFragment(location.hash.slice(1));
       if (mode) this.setMode(mode);
     };
@@ -1017,6 +1035,7 @@ export class TerminalRuntime {
     // signal loop needs nothing here: its tick clamps the resume delta to
     // 200ms, which is exactly what the reference's suspend() rebase achieves.
     const onVisibilityChange = (): void => {
+      this.dirty = true;
       if (document.hidden) this.audio.suspend();
       else this.audio.resume();
     };
@@ -1044,7 +1063,7 @@ export class TerminalRuntime {
       this.state.zoom = this.view?.zoomPercent() ?? this.state.zoom;
       this.easePointer(delta);
       this.advance(now);
-      this.paint();
+      if (this.needsPaint(now)) this.paint();
     };
     this.lastTime = performance.now();
     // The header mark's rotation runs from boot and is never rewound, so a
@@ -1077,11 +1096,51 @@ export class TerminalRuntime {
    * @param now number animation-frame timestamp
    * @returns void
    */
+  /** Whether this frame has anything new to show.
+   *
+   * Two classes of motion exist: windowed animations (intro, reveals, shimmer,
+   * dialog open/close, the signal, a scan) which need every frame while they
+   * run, and stepped ones (the emblem's 100ms rotation step, carets at 650ms,
+   * the call counter at 4s) which only change on their own cadence. Input sets
+   * `dirty`. When none of these hold, the frame is identical to the last one
+   * and painting it is pure waste.
+   * @param now number current frame timestamp
+   * @returns boolean true when the frame should be painted
+   */
+  private needsPaint(now: number): boolean {
+    if (this.dirty) {
+      this.dirty = false;
+      return true;
+    }
+    const state = this.state;
+    if (
+      state.phase !== "ready" ||
+      now - state.dialogStart < TIMING.DIALOG_OPEN ||
+      (state.dialogClosing > 0 && now - state.dialogClosing < TIMING.DIALOG_CLOSE) ||
+      now - state.logAt < state.log.length * TIMING.LOG_CHAR + 50 ||
+      now - state.detailStart < 2200 ||
+      now - state.pageStart < TIMING.SHIMMER_REVEAL ||
+      this.signal.playing ||
+      state.scanning
+    ) {
+      return true;
+    }
+    // Idle: the emblem steps every 100ms and is the fastest stepped change.
+    // Carets (650ms) and the call counter (4s) land on this cadence too.
+    const step = Math.floor(now / 100);
+    if (step !== this.lastIdleStep) {
+      this.lastIdleStep = step;
+      return true;
+    }
+    return false;
+  }
+
   private advance(now: number): void {
     const state = this.state;
-    if (state.dialogClosing && now - state.dialogClosing > 180) {
+    if (state.dialogClosing && now - state.dialogClosing > TIMING.DIALOG_CLOSE) {
       state.dialog = null;
       state.dialogClosing = 0;
+      this.dirty = true;
       state.focus = null;
       state.worldVisibility = 1;
       state.pendingFocus = state.modalOrigin;
@@ -1106,6 +1165,7 @@ export class TerminalRuntime {
     if (reveal === 1 && !state.ready) {
       state.ready = true;
       state.phase = "ready";
+      this.dirty = true;
       state.pageStart = now;
       state.pendingFocus = state.mode;
       document.body.dataset.ready = "true";

@@ -22,6 +22,7 @@ import { EmblemMarkFrames, MARK_COLS, MARK_ROWS } from "./emblem-mark.svelte";
 import { WORDMARK_ROWS_ART } from "./wordmark";
 import { paintLattice } from "./lattice.svelte";
 import { stationsFor, worldFor } from "./stations";
+import { TIMING } from "./timing";
 import { WORLD_GRAPHS } from "./world/control-flow-graph";
 import { paintAsciiGraph, asciiGraphCounts } from "./world/ascii-graph";
 import type { GlyphMatrix } from "./glyph-matrix.svelte";
@@ -58,6 +59,9 @@ export class TerminalState {
   dialog = $state<DialogId>(null);
   dialogStart = 0;
   dialogClosing = 0;
+  /** Height in rows the opening frame last painted, so a close that
+   * interrupts the open shrinks from there instead of from full height. */
+  dialogShown = 0;
   selection = $state(0);
   message = $state<Story | null>(null);
   // Matches the default mode above: cloud is the devs category. These two drifting
@@ -203,13 +207,13 @@ export function wrapText(text: string, width: number): string[] {
  */
 function shimmer(text: string, since: number, now: number, reduced: boolean): string {
   if (reduced) return text;
-  const reveal = Math.floor(text.length * Math.max(0, Math.min(1, (now - since) / 430)));
+  const reveal = Math.floor(text.length * Math.max(0, Math.min(1, (now - since) / TIMING.SHIMMER_REVEAL)));
   const noise = " .:\u259101";
   return [...text]
     .map((character, index) =>
       index < reveal || character === " "
         ? character
-        : noise[(index * 7 + Math.floor(now / 65)) % noise.length],
+        : noise[(index * 7 + Math.floor(now / TIMING.SHIMMER_NOISE)) % noise.length],
     )
     .join("");
 }
@@ -552,11 +556,11 @@ function paintStatus(deps: PaintDeps, out: Region[]): void {
   // so the row above it is the only clear line in the bar. An earlier version painted
   // the caret at row 5, inside the segment strip, which covered it every frame.
   const caretRow = markTop - 1;
-  const caret = `${reduced || Math.floor(state.now / 800) % 2 ? ">" : "#"} SESSION ACTIVE`;
+  const caret = `${reduced || Math.floor(state.now / TIMING.CARET_BLINK) % 2 ? ">" : "#"} SESSION ACTIVE`;
   grid.text(3, caretRow, caret, 2, 0, caret.length);
 
   if (!mobile) {
-    const calls = 2 + (Math.floor(state.now / 4000) % 90);
+    const calls = 2 + (Math.floor(state.now / TIMING.CALL_TICK) % 90);
     const uptime = Math.floor((state.now - state.started) / 60000);
     // One line on the same row as the caret, right-aligned. The stacked version this
     // replaced right-aligned into the fourteen columns between the wordmark and the
@@ -795,7 +799,7 @@ function paintDock(deps: PaintDeps, out: Region[]): void {
 
   // Log first: what the session last said, revealed at reading speed.
   const logLines = wrapText(state.log, Math.max(8, width - 2));
-  const logReveal = reduced ? Infinity : Math.floor((state.now - state.logAt) / 12);
+  const logReveal = reduced ? Infinity : Math.floor((state.now - state.logAt) / TIMING.LOG_CHAR);
   let consumed = 0;
   logLines.slice(0, 2).forEach((line, index) => {
     grid.text(
@@ -817,7 +821,7 @@ function paintDock(deps: PaintDeps, out: Region[]): void {
   const typed = state.command.toUpperCase();
   const visible = (typed.slice(Math.max(0, typed.length - fieldWidth + 1)) + "\u00B7".repeat(fieldWidth)).slice(0, fieldWidth);
   grid.text(fieldX, promptRow, visible, state.commandFocused ? 3 : 2, 0, fieldWidth);
-  if (reduced || Math.floor(state.now / 650) % 2 === 0) {
+  if (reduced || Math.floor(state.now / TIMING.CARET_BLINK) % 2 === 0) {
     grid.put(fieldX + Math.min(typed.length, fieldWidth - 1), promptRow, "\u2588", state.commandFocused ? 3 : 2);
   }
   out.push({
@@ -955,7 +959,7 @@ function paintDetail(
   state.detailPages = Math.max(1, Math.ceil(body.length / perPage));
   state.detailPage = Math.min(state.detailPage, state.detailPages - 1);
   const visible = body.slice(state.detailPage * perPage, (state.detailPage + 1) * perPage);
-  const reveal = reduced ? Infinity : Math.max(0, Math.floor((state.now - state.detailStart - 180) / 7));
+  const reveal = reduced ? Infinity : Math.max(0, Math.floor((state.now - state.detailStart - TIMING.DETAIL_DELAY) / TIMING.DETAIL_ROW));
   let consumed = 0;
   for (const line of visible) {
     grid.text(left, row++, line.slice(0, Math.max(0, reveal - consumed)), 1);
@@ -1358,7 +1362,7 @@ function paintSignal(deps: PaintDeps, out: Region[], x: number, y: number, w: nu
   grid.text(left, y + 6, "x64 PE / SECTION .rdata", 2, 0, width);
 
   const rows = signal.rows();
-  const reveal = reduced ? rows.length : Math.min(rows.length, Math.ceil((state.now - state.dialogStart) / 34));
+  const reveal = reduced ? rows.length : Math.min(rows.length, Math.ceil((state.now - state.dialogStart) / TIMING.LIST_ROW));
   rows.slice(0, reveal).forEach((line, index) => {
     for (let column = 0; column < line.length; column += 1) {
       const glyph = line[column];
@@ -1459,12 +1463,30 @@ function paintDialog(deps: PaintDeps, out: Region[]): void {
   })();
   // The reference draws the dialog over the live screen instead of blanking
   // the field behind it, so the base layout stays visible around the box.
-  const progress = reduced ? 1 : Math.min(1, (state.now - state.dialogStart) / 230);
+  const progress = reduced ? 1 : Math.min(1, (state.now - state.dialogStart) / TIMING.DIALOG_OPEN);
   let shown = Math.max(1, Math.floor(height * progress));
-  if (state.dialogClosing)
-    shown = Math.max(1, Math.floor(height * (1 - Math.min(1, (state.now - state.dialogClosing) / 180))));
+  // During a close the frame holds at its last opening extent for two thirds
+  // of the 180ms so the content is readable while it is still framed, then
+  // collapses in the remaining third. Shrinking from dialogShown rather than
+  // from full height also means a close that interrupts the open never jumps
+  // larger first.
+  let collapse = false;
+  if (state.dialogClosing) {
+    const closed = Math.min(1, (state.now - state.dialogClosing) / TIMING.DIALOG_CLOSE);
+    if (closed >= 0.66) {
+      collapse = true;
+      shown = Math.max(1, Math.floor(state.dialogShown * (1 - (closed - 0.66) / 0.34)));
+    } else {
+      shown = state.dialogShown;
+    }
+  } else {
+    state.dialogShown = shown;
+  }
   grid.box(x, y + Math.floor((height - shown) / 2), width, shown, 1, 0);
-  if (progress < 1 || state.dialogClosing) return;
+  if (progress < 1 || collapse) return;
+  // Under reduced motion the frame is instant; hold the content 120ms so the
+  // cut is gentler without adding movement.
+  if (reduced && state.now - state.dialogStart < 120) return;
   grid.text(x + 2, y + 1, DIALOG_TITLES[state.dialog] ?? "", 2, 0, width - 7);
   paintCloseButton(deps, out, x + width - 5, y + 1);
   grid.rule(x + 1, y + 3, width - 2, 7);
