@@ -271,7 +271,7 @@ const coreCases: CaseStudy[] = [
     tag: "SIGS / BYTE PATTERN",
     teaser: "Pin a function across builds.",
     body: "Build a byte signature for a function, or for a whole range, with the wildcards that absorb the relocations a rebuild will change.\n\nA signature is only useful if it is unique, so the same tool that makes it can test it against the database before you rely on it.",
-    prompt: "make a signature for the function that parses the licence blob and check it resolves once.",
+    prompt: "make a signature for the function that parses the license blob and check it resolves once.",
   },
   {
     id: "paths",
@@ -298,7 +298,7 @@ const coreCases: CaseStudy[] = [
     tag: "STRINGS / CONTEXT",
     teaser: "Strings with the code that reads them.",
     body: "Find strings and keep the context that makes them useful: the address, and the references that pull each one into a comparison.\n\nA message on its own is trivia. A message plus its xrefs is a branch worth reading.",
-    prompt: "find the strings near the licence check and show which functions reference them.",
+    prompt: "find the strings near the license check and show which functions reference them.",
   },
   {
     id: "diff",
@@ -512,7 +512,7 @@ export const freePlan: Story = {
   id: "free",
   title: "OPEN TOOLING. HONEST LIMITS.",
   tag: "04 / ACCESS / OPEN SOURCE",
-  body: "idamcp is open source and builds on the MIT-licensed work of mrexodia/ida-pro-mcp. The upstream copyright stays with its authors.\n\nWHAT YOU NEED\nIDA Pro 9.x with idalib.dll. IDA Free ships no idalib and will not work. Python 3.11 through 3.14. Windows is the tested platform; macOS and Linux are expected to work.\n\nWHAT IT COSTS\nNothing to run. The only requirement is the IDA licence you already hold, because idalib ships as part of IDA itself.\n\nINSTALL\npip install -e . from the repository, then point IDADIR at the IDA installation and start the supervisor.",
+  body: "idamcp is open source and builds on the MIT-licensed work of mrexodia/ida-pro-mcp. The upstream copyright stays with its authors.\n\nWHAT YOU NEED\nIDA Pro 9.x with idalib.dll. IDA Free ships no idalib and will not work. Python 3.11 through 3.14. Windows is the tested platform; macOS and Linux are expected to work.\n\nWHAT IT COSTS\nNothing to run. The only requirement is the IDA license you already hold, because idalib ships as part of IDA itself.\n\nINSTALL\npip install -e . from the repository, then point IDADIR at the IDA installation and start the supervisor.",
 };
 
 export const shortcuts: Array<[string, string]> = [
@@ -520,7 +520,7 @@ export const shortcuts: Array<[string, string]> = [
   ["ENTER / SPACE", "OPEN / APPLY"],
   ["1 - 5", "3 SEGMENTS / ACCESS / DISPLAY"],
   ["U / E / A", "STORY / EXAMPLES / ABOUT THE LAB"],
-  ["C / T / M", "COLOUR / RASTER / AUDIO"],
+  ["C / T / M", "COLOR / RASTER / AUDIO"],
   ["W / G", "THE LAB / OPEN THE ORG"],
   ["SHIFT + ARROWS", "ROTATE THE 3D IMAGE"],
   ["+ - / R", "ZOOM / RESET THE VIEW"],

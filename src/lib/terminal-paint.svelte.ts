@@ -921,7 +921,7 @@ const DIALOG_TITLES: Record<string, string> = {
   message: "TASK DETAIL",
   usp: "SEGMENT NOTE / FULL TEXT",
   free: "ACCESS / REQUIREMENTS",
-  colors: "PHOSPHOR COLOUR",
+  colors: "PHOSPHOR COLOR",
   signal: "HIDDEN STRING / HEX DUMP",
   team: "THE LAB / PEOPLE",
 };
