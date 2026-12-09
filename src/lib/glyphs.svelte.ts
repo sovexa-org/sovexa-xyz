@@ -42,6 +42,7 @@ export const DENSITY_RAMP = " .,:;-=+*ox%#@MW";
  * not pay for it twice.
  */
 const atlasCache = new Map<string, HTMLCanvasElement[]>();
+const densityAtlasCache = new Map<string, HTMLCanvasElement>();
 
 /** Returns the tone atlases for a font stack, building them once.
  * @param fontFamily string font stack resolved by the browser
@@ -110,6 +111,8 @@ function buildGlyphAtlas(color: string, fontFamily: string): HTMLCanvasElement {
  * @returns HTMLCanvasElement strip of 16 density glyphs
  */
 export function buildDensityAtlas(fontFamily: string): HTMLCanvasElement {
+  const cached = densityAtlasCache.get(fontFamily);
+  if (cached) return cached;
   const canvas = document.createElement("canvas");
   canvas.width = CELL_WIDTH * ATLAS_GLYPH_COUNT;
   canvas.height = CELL_HEIGHT;
@@ -128,5 +131,6 @@ export function buildDensityAtlas(fontFamily: string): HTMLCanvasElement {
     context.fillText(DENSITY_RAMP[index], 0, 0);
     context.restore();
   }
+  densityAtlasCache.set(fontFamily, canvas);
   return canvas;
 }

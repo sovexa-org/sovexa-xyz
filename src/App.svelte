@@ -5,12 +5,10 @@
   import Scene from "./lib/Scene.svelte";
   import { regionStep, regionToward } from "./lib/regions.svelte";
   import { phosphors, freePlan } from "./lib/content.svelte";
+  import type { SceneView } from "./lib/scene-view.svelte";
   import { TerminalRuntime } from "./lib/runtime.svelte";
 
   let host: HTMLDivElement;
-  let statusNode: HTMLDivElement;
-  let copyNode: HTMLDivElement;
-  let controlsNode: HTMLDivElement;
   let commandInput = $state<HTMLInputElement | null>(null);
   let runtime = $state<TerminalRuntime | null>(null);
   let hostSize = $state({ width: 300, height: 150 });
@@ -23,9 +21,6 @@
   const CELL_HEIGHT = 18;
   /** Pending debounced resize, cancelled on teardown. */
   let resizeTimer: ReturnType<typeof setTimeout> | undefined;
-  /** The canvas Threlte is currently rendering into. Published by
-   * createRenderer, which is the only callback guaranteed to see it. */
-  let canvasElement = $state<HTMLCanvasElement | null>(null);
   /** Where the plain 2D render is mounted when WebGL is unavailable. */
   let plainHost = $state<HTMLDivElement | null>(null);
 
@@ -36,17 +31,10 @@
    * discarding it after compositing. Nothing here reads the canvas back, so the
    * copy would be pure overhead.
    *
-   * This is also the one callback guaranteed to receive the canvas element:
-   * Threlte calls it when the Canvas mounts, and again with a fresh element
-   * whenever a grid change remounts it. Publishing it here is what lets the
-   * binding effect below run at the right moment - querying the DOM in onMount
-   * finds nothing, because the canvas is created after the parent mounts.
-   *
    * @param canvas HTMLCanvasElement supplied by Threlte
    * @returns WebGLRenderer configured for multi-pass compositing
    */
   function createRenderer(canvas: HTMLCanvasElement): WebGLRenderer {
-    canvasElement = canvas;
     return new WebGLRenderer({
       canvas,
       antialias: false,
@@ -69,20 +57,17 @@
       if (event.key === "Enter") {
         event.preventDefault();
         instance.runCommand(input.value);
-        if (input.value.trim()) {
-          input.value = "";
-          instance.setCommand("");
-        }
+        if (input.value.trim()) instance.setCommand("");
         return;
       }
       if (event.key === "ArrowUp") {
         event.preventDefault();
-        input.value = instance.recall(-1);
+        instance.setCommand(instance.recall(-1));
         return;
       }
       if (event.key === "ArrowDown") {
         event.preventDefault();
-        input.value = instance.recall(1);
+        instance.setCommand(instance.recall(1));
         return;
       }
       if (event.key === "Tab") {
@@ -261,7 +246,7 @@
       "+": () => instance.zoomView(-1),
       "=": () => instance.zoomView(-1),
       "-": () => instance.zoomView(1),
-      "/": () => commandInput?.focus(),
+      "/": () => instance.focusCommand(),
     };
     if (state.dialog && !["config", "signal", "colors", "team"].includes(state.dialog)) return;
     const action = hotkeys[key];
@@ -337,6 +322,16 @@
     instance.bindCanvas(canvas);
   }
 
+  /** Connects the newly mounted Threlte scene handle and canvas to the runtime.
+   * @param view SceneView handle exposed by Scene.svelte
+   * @param canvas HTMLCanvasElement the Threlte renderer draws into
+   * @returns void
+   */
+  function handleSceneReady(view: SceneView, canvas: HTMLCanvasElement): void {
+    runtime?.setSceneView(view);
+    prepareCanvas(canvas);
+  }
+
   onMount(() => {
     // Probe WebGL before Threlte ever mounts: where no context can be had, the
     // plain 2D render below is the whole UI, and skipping the Canvas keeps
@@ -350,58 +345,31 @@
     const reduced = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
     const instance = new TerminalRuntime({ reduced });
     runtime = instance;
-    instance.attach({ status: statusNode, copy: copyNode, controls: controlsNode });
     instance.setCommandFocus(() => commandInput?.focus());
     instance.start();
     resize();
     const observer = new ResizeObserver(scheduleResize);
-    observer.observe(host);
-    window.addEventListener("resize", scheduleResize);
-    window.addEventListener("keydown", handleKeyDown);
+    observer.observe(document.documentElement);
     void document.fonts.load("24px Terminal");
     void document.fonts.ready.then(resize);
     return () => {
       clearTimeout(resizeTimer);
       observer.disconnect();
-      window.removeEventListener("resize", scheduleResize);
-      window.removeEventListener("keydown", handleKeyDown);
       instance.dispose();
     };
   });
 
-  // Binding follows the canvas element itself rather than the grid generation.
-  // Threlte publishes the element through createRenderer, so this runs the first
-  // time a canvas exists and again whenever a remount replaces it. bindCanvas
-  // detaches any previous handlers, so re-running is safe.
-  $effect(() => {
-    const canvas = canvasElement;
-    if (!canvas || !runtime) return;
-    prepareCanvas(canvas);
-    // A context that was created can still be lost later (GPU reset, context
-    // limit, driver hiccup on a remount). THREE's own handler calls
-    // preventDefault and logs, but nothing would switch the app to the plain
-    // render, so the terminal would sit on a dead canvas. Treat a loss like a
-    // create failure: flip the same flag, unmount the Canvas and show the 2D
-    // render of the same session.
-    const onContextLost = (event: Event): void => {
-      event.preventDefault();
-      failed = true;
-    };
-    canvas.addEventListener("webglcontextlost", onContextLost, false);
-    return () => canvas.removeEventListener("webglcontextlost", onContextLost, false);
-  });
-
   // WebGL unavailable: the terminal's own 2D glyph canvas is the whole UI, so
   // showing it keeps every dialog, command and graph usable without the CRT
-  // shader or the 3D world. Re-runs on gridGeneration because a resize builds
-  // a new canvas.
+  // shader or the 3D world. Re-runs when runtime.grid is replaced on resize.
   $effect(() => {
     if (!failed || !runtime || !plainHost) return;
-    void runtime.gridGeneration;
     plainHost.replaceChildren(runtime.grid.canvas);
   });
 
 </script>
+
+<svelte:window onresize={scheduleResize} onkeydown={handleKeyDown} />
 
 <!-- Document metadata is static in index.html so crawlers see it without
      executing JavaScript. Svelte would inject these at runtime instead, which
@@ -411,7 +379,8 @@
   <div
     bind:this={host}
     class="crt-host"
-    style={`width:${hostSize.width}px;height:${hostSize.height}px`}
+    style:width={`${hostSize.width}px`}
+    style:height={`${hostSize.height}px`}
   >
     {#if runtime && !failed}
       <!-- A throw while mounting the Canvas (WebGL unavailable, context
@@ -439,7 +408,7 @@
               mosaic={runtime.state.mosaic ? 1 : 0}
               scan={runtime.state.scanning ? runtime.state.scanProgress : -1}
               worldRect={runtime.worldRect}
-              onReady={(handle) => runtime?.setSceneHandle(handle)}
+              onReady={handleSceneReady}
               onError={() => (failed = true)}
             />
           </Canvas>
@@ -447,13 +416,54 @@
       </svelte:boundary>
     {/if}
   </div>
-  <div bind:this={copyNode} class="accessible" role="document" aria-label="Current product content"></div>
-  <div bind:this={controlsNode} class="accessible" aria-label="Terminal controls"></div>
-  <div bind:this={statusNode} class="accessible" role="status" aria-live="polite"></div>
+  <div class="accessible" role="document" aria-label="Current product content">
+    {runtime?.screenDescription ?? ""}
+  </div>
+  <div class="accessible" aria-label="Terminal controls">
+    {#if runtime}
+      {#each runtime.regions as region (region.id)}
+        {#if region.href}
+          <a
+            data-action={region.id}
+            href={region.href}
+            onclick={(event) => {
+              event.preventDefault();
+              region.callback();
+            }}
+            onfocus={() => runtime?.focusRegion(region.id)}
+            onmouseenter={() => runtime?.hoverRegion(region.id)}
+            onmouseleave={() => runtime?.hoverRegion(null)}
+          >
+            {region.label}
+          </a>
+        {:else}
+          <button
+            type="button"
+            data-action={region.id}
+            role={region.range ? "slider" : undefined}
+            aria-valuemin={region.range ? 0 : undefined}
+            aria-valuemax={region.range ? 100 : undefined}
+            aria-valuenow={region.range ? Math.round((region.value ?? 0) * 100) : undefined}
+            onclick={(event) => {
+              event.preventDefault();
+              region.callback();
+            }}
+            onfocus={() => runtime?.focusRegion(region.id)}
+            onmouseenter={() => runtime?.hoverRegion(region.id)}
+            onmouseleave={() => runtime?.hoverRegion(null)}
+          >
+            {region.label}
+          </button>
+        {/if}
+      {/each}
+    {/if}
+  </div>
+  <div class="accessible" role="status" aria-live="polite">{runtime?.statusText ?? ""}</div>
   <label for="terminal-input" class="accessible">Sovexa explorer command</label>
   <input
     bind:this={commandInput}
     id="terminal-input"
+    value={runtime?.state.command ?? ""}
     autocomplete="off"
     autocapitalize="characters"
     spellcheck="false"

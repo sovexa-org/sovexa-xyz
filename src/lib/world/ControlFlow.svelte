@@ -1,8 +1,10 @@
 <script lang="ts">
-  import { T, useTask } from "@threlte/core";
+  import { T } from "@threlte/core";
+  import { onDestroy } from "svelte";
+  import { ConeGeometry, LineBasicMaterial, MeshBasicMaterial } from "three";
   import WireLink from "./WireLink.svelte";
   import WireShape from "./WireShape.svelte";
-  import { strokeLine } from "./wire-geometry.svelte";
+  import { greyTone, lineGeometry } from "./wire-geometry.svelte";
   import { BLOCK, GRAPHS, type Block, type GraphVariant } from "./control-flow-graph";
 
   interface Props {
@@ -21,28 +23,31 @@
 
   const graph = $derived(GRAPHS[variant]);
 
+  const lineMaterial = new LineBasicMaterial({ color: greyTone(0.3) });
+  const arrowGeometry = new ConeGeometry(0.075, 0.2, 4);
+  const arrowMaterial = new MeshBasicMaterial({ color: 0xffffff });
+
   /** Instruction lines inside one block, drawn as strokes so the sampler sees
    * them as text filling a node rather than as a solid plate.
    * @param block Block the node being drawn
-   * @returns Line[] one stroke per instruction line
+   * @returns BufferGeometry[] one stroke geometry per instruction line
    */
-  function blockLines(block: Block) {
-    const lines = [];
+  function blockLineGeometries(block: Block) {
+    const geometries = [];
     for (let index = 0; index < block.lines; index += 1) {
       const top = block.y + block.h / 2 - 0.34 - index * 0.24;
       const width = index === block.lines - 1 ? block.w * 0.42 : block.w * 0.66;
-      lines.push(
-        strokeLine(
-          [
-            [block.x - block.w / 2 + 0.2, top, 0.12],
-            [block.x - block.w / 2 + 0.2 + width, top, 0.12],
-          ],
-          0.3,
-        ),
+      geometries.push(
+        lineGeometry([
+          [block.x - block.w / 2 + 0.2, top, 0.12],
+          [block.x - block.w / 2 + 0.2 + width, top, 0.12],
+        ]),
       );
     }
-    return lines;
+    return geometries;
   }
+
+  const blockGeometries = $derived(graph.blocks.map(blockLineGeometries));
 
   /** Heading of the final segment of an edge, so its arrowhead points the way
    * control actually leaves the block.
@@ -67,19 +72,19 @@
     return [last[0] - ((last[0] - previous[0]) / length) * inset, last[1] - ((last[1] - previous[1]) / length) * inset, 0.2];
   }
 
-  let elapsed = $state(0);
-  useTask((delta) => {
-    if (reduced) return;
-    elapsed += delta;
+  $effect(() => {
+    const groups = blockGeometries;
+    return () => {
+      for (const geometries of groups) {
+        for (const geometry of geometries) geometry.dispose();
+      }
+    };
   });
 
-  $effect(() => () => {
-    for (const line of graph.blocks.flatMap(blockLines)) {
-      line.geometry.dispose();
-      const material = line.material;
-      if (Array.isArray(material)) material.forEach((entry) => entry.dispose());
-      else material.dispose();
-    }
+  onDestroy(() => {
+    lineMaterial.dispose();
+    arrowGeometry.dispose();
+    arrowMaterial.dispose();
   });
 </script>
 
@@ -88,7 +93,7 @@
   scale={[1.46, 1.46, 1.46]}
   position={[0, -0.4, 0]}
 >
-  {#each graph.blocks as block}
+  {#each graph.blocks as block, blockIndex (block)}
     <T.Group>
       <WireShape
         kind="slab"
@@ -105,8 +110,8 @@
         tone={0.62}
         edge={0}
       />
-      {#each blockLines(block) as line}
-        <T is={line} />
+      {#each blockGeometries[blockIndex] as lineGeo (lineGeo)}
+        <T.Line geometry={lineGeo} material={lineMaterial} />
       {/each}
       <!-- the block's own address, the way a disassembler labels a basic block -->
       <T.Group position={[block.x, block.y - block.h / 2 - 0.22, 0.12]}>
@@ -120,11 +125,13 @@
     </T.Group>
   {/each}
 
-  {#each graph.edges as edge}
+  {#each graph.edges as edge (edge)}
     <WireLink points={edge.points} phase={edge.phase} {reduced} packetSize={0.062} />
-    <T.Mesh position={tip(edge.points)} rotation={[0, 0, heading(edge.points)]}>
-      <T.ConeGeometry args={[0.075, 0.2, 4]} />
-      <T.MeshBasicMaterial color={0xffffff} />
-    </T.Mesh>
+    <T.Mesh
+      geometry={arrowGeometry}
+      material={arrowMaterial}
+      position={tip(edge.points)}
+      rotation={[0, 0, heading(edge.points)]}
+    />
   {/each}
 </T.Group>

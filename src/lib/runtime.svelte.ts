@@ -22,11 +22,16 @@ import {
 import { installDebugHook, clearDebugHook } from "./debug-hooks.svelte";
 import { GlyphMatrix } from "./glyph-matrix.svelte";
 import { IntroSequence } from "./intro.svelte";
-import { resolveLayout, setViewportWidth, viewLayout } from "./layout.svelte";
+import { resolveLayout } from "./layout.svelte";
 import { regionAt, type Region } from "./regions.svelte";
 import { SignalPlayer } from "./signal.svelte";
 import type { SceneView } from "./scene-view.svelte";
-import { paintTerminal, TerminalState, wrapText } from "./terminal-paint.svelte";
+import {
+  paintTerminal,
+  TerminalState,
+  wrapText,
+  type PaintDeps,
+} from "./terminal-paint.svelte";
 import { worldFor } from "./stations";
 import { TIMING } from "./timing";
 
@@ -57,6 +62,33 @@ const SLUG_ALIASES: Record<string, ModeId> = {
   prove: "apps",
   binary: "apps",
 };
+
+/** Compares region lists so idle repaints do not re-trigger reactive DOM updates.
+ * @param previous readonly Region[] previously published regions
+ * @param next readonly Region[] freshly painted regions
+ * @returns boolean whether geometry, labels, and control metadata are unchanged
+ */
+function sameRegions(previous: readonly Region[], next: readonly Region[]): boolean {
+  if (previous.length !== next.length) return false;
+  for (let index = 0; index < next.length; index += 1) {
+    const a = previous[index];
+    const b = next[index];
+    if (
+      a.id !== b.id ||
+      a.x !== b.x ||
+      a.y !== b.y ||
+      a.w !== b.w ||
+      a.h !== b.h ||
+      a.label !== b.label ||
+      a.href !== b.href ||
+      a.range !== b.range ||
+      a.value !== b.value
+    ) {
+      return false;
+    }
+  }
+  return true;
+}
 
 /** Resolves a URL fragment to the world it names.
  * @param fragment string fragment without the leading '#'
@@ -90,6 +122,8 @@ export class TerminalRuntime {
   grid = $state<GlyphMatrix>(new GlyphMatrix(1, 1));
   gridGeneration = $state(0);
   worldRect = $state({ ...worldFor(false) });
+  statusText = $state("");
+  readonly screenDescription = $derived.by(() => this.describeScreen());
   private view: SceneView | null = null;
   private frame = 0;
   private lastTime = 0;
@@ -99,10 +133,6 @@ export class TerminalRuntime {
   private lastIdleStep = -1;
   private commandHistory: string[] = [];
   private historyIndex = 0;
-  private statusNode: HTMLElement | null = null;
-  private copyNode: HTMLElement | null = null;
-  private controlsNode: HTMLElement | null = null;
-  private lastMirror = "";
   private canvas: HTMLCanvasElement | null = null;
   /** Removes the canvas handlers installed by bindCanvas. */
   private canvasDetach: (() => void) | null = null;
@@ -118,6 +148,8 @@ export class TerminalRuntime {
   private targetPointerY = 0;
   /** Whether the next dialog should present as keyboard-driven. */
   private openFromKeyboard = true;
+  private readonly deps: PaintDeps;
+
   /** Creates the runtime with reduced-motion aware defaults.
    * @param options {reduced} motion preference resolved at boot
    */
@@ -132,6 +164,48 @@ export class TerminalRuntime {
     });
     this.grid = new GlyphMatrix(layout.cols, layout.rows);
     this.worldRect = { ...layout.worldRect };
+    this.deps = {
+      state: this.state,
+      grid: this.grid,
+      reduced: this.reduced,
+      mark: this.mark,
+      signal: this.signal,
+      open: this.open,
+      close: () => this.close(),
+      link: this.link,
+      openUrl: this.openUrl,
+      setColor: this.setColor,
+      previewColor: this.previewColor,
+      toggleAuto: this.toggleAuto,
+      toggleMosaic: this.toggleMosaic,
+      toggleCrt: this.toggleCrt,
+      toggleSound: () => void this.toggleSound(),
+      resetConfig: this.resetConfig,
+      replayIntro: this.replayIntro,
+      setMode: this.setMode,
+      openStory: this.openStory,
+      openColors: this.openColors,
+      returnFromColors: this.returnFromColors,
+      setCategory: this.setCategory,
+      selectCase: this.selectCase,
+      saveCase: this.saveCase,
+      pageDetail: this.pageDetail,
+      pageList: this.pageList,
+      toggleSignal: this.toggleSignal,
+      replaySignal: this.replaySignal,
+      setGain: this.setGain,
+      setLens: this.setLens,
+      setGlow: this.setGlow,
+      focusRegion: this.focusRegion,
+      hoverRegion: this.hoverRegion,
+      submitCommand: () => {
+        const typed = this.state.command.trim();
+        if (typed) this.runCommand(typed);
+        else this.focusCommand();
+      },
+      focusCommand: this.focusCommand,
+      audio: this.audio,
+    };
   }
 
   /** Reads the saved idea list from local storage, discarding unknown ids.
@@ -150,19 +224,6 @@ export class TerminalRuntime {
     }
   }
 
-
-  /** Attaches the accessibility mirror nodes and the shared character grid.
-   * @param nodes {status,copy,controls} hidden DOM mirrors
-   * @returns void
-   */
-  attach(nodes: { status: HTMLElement; copy: HTMLElement; controls: HTMLElement }): void {
-    this.statusNode = nodes.status;
-    this.copyNode = nodes.copy;
-    this.controlsNode = nodes.controls;
-    installDebugHook("runtime", this);
-    installDebugHook("state", this.state);
-    this.resize();
-  }
 
   /** Wires pointer, wheel and focus handling onto the WebGL canvas.
    * @param canvas HTMLCanvasElement the Threlte renderer draws into
@@ -230,14 +291,6 @@ export class TerminalRuntime {
     this.view = view;
   }
 
-  /** Alias kept for the app's scene-ready callback.
-   * @param view SceneView handle published by the Threlte scene
-   * @returns void
-   */
-  setSceneHandle(view: SceneView): void {
-    this.setSceneView(view);
-  }
-
   /** Handles pointer movement over the canvas: hover, live preview and orbit.
    * @param event PointerEvent pointer movement
    * @returns void
@@ -281,12 +334,12 @@ export class TerminalRuntime {
    */
   resize(): void {
     this.dirty = true;
-    setViewportWidth(innerWidth);
-    const layout = viewLayout();
+    const layout = resolveLayout(innerWidth);
     this.state.mobile = layout.mobile;
     this.worldRect = { ...layout.worldRect };
     if (this.grid.cols !== layout.cols || this.grid.rows !== layout.rows) {
       this.grid = new GlyphMatrix(layout.cols, layout.rows);
+      this.deps.grid = this.grid;
       this.gridGeneration += 1;
     }
     this.view?.reflow(layout.cols, layout.rows, layout.worldRect);
@@ -299,7 +352,7 @@ export class TerminalRuntime {
   setStatus(message: string): void {
     this.state.log = message.toUpperCase();
     this.state.logAt = performance.now();
-    if (this.statusNode) this.statusNode.textContent = message;
+    this.statusText = message;
   }
 
   /** Opens a dialog, resetting its paging and choosing an initial focus.
@@ -460,8 +513,7 @@ export class TerminalRuntime {
     if (!phosphor || this.state.colorPreview === phosphor.id) return;
     this.state.colorPreview = phosphor.id;
     this.state.palette = phosphor;
-    if (this.statusNode)
-      this.statusNode.textContent = `${phosphor.label} live preview. Enter keeps it; Escape restores ${this.state.color}.`;
+    this.statusText = `${phosphor.label} live preview. Enter keeps it; Escape restores ${this.state.color}.`;
   };
 
   /** Opens the colour picker, remembering where it was opened from.
@@ -939,7 +991,6 @@ export class TerminalRuntime {
    */
   setRotation(value: number): void {
     this.state.rotation = Math.max(-0.9, Math.min(0.9, value));
-    this.view?.setRotation(this.state.rotation);
   }
 
   /** Steps the world camera in or out, matching the reference's key binding.
@@ -1084,7 +1135,15 @@ export class TerminalRuntime {
     this.audio.tick("scan");
   };
 
-  /** Paints one frame and updates the accessibility mirror.
+  /** Updates the reactive region list only when regions actually change.
+   * @param next Region[] regions produced by the current paint pass
+   * @returns void
+   */
+  private syncRegions(next: Region[]): void {
+    if (!sameRegions(this.regions, next)) this.regions = next;
+  }
+
+  /** Paints one frame into the glyph matrix.
    * @returns void
    */
   paint = (): void => {
@@ -1095,15 +1154,13 @@ export class TerminalRuntime {
       const skip = this.intro.draw(this.grid, this.state.now);
       // The intro owns its own skip control, so the region comes from the same
       // call that painted the hint rather than being re-derived here.
-      this.regions = [{ ...skip, callback: () => this.skipIntro() }];
+      this.syncRegions([{ ...skip, callback: () => this.skipIntro() }]);
       this.grid.flush(1, false);
-      this.syncAccessibility();
       return;
     }
     const reveal = this.reveal();
-    this.regions = paintTerminal(this.paintDeps());
+    this.syncRegions(paintTerminal(this.deps));
     this.grid.flush(reveal, reveal < 1);
-    this.syncAccessibility();
   };
 
   /** Radial reveal progress for the current phase.
@@ -1126,6 +1183,9 @@ export class TerminalRuntime {
    * @returns void
    */
   start(): void {
+    installDebugHook("runtime", this);
+    installDebugHook("state", this.state);
+    this.resize();
     const initial = modeForFragment(location.hash.slice(1));
     if (initial && initial !== this.state.mode) this.setMode(initial);
 
@@ -1323,112 +1383,6 @@ export class TerminalRuntime {
     // mounts so the shader pipeline is warm and so the compositor's sampler path
     // stays on - a visibility of exactly zero short-circuits the pass.
     state.worldVisibility = state.dialog ? 0 : reveal < 1 ? reveal : 0;
-  }
-
-  /** Builds the painter dependency bundle for the current state.
-   * @returns PaintDeps painter dependencies
-   */
-  private paintDeps() {
-    return {
-      state: this.state,
-      grid: this.grid,
-      reduced: this.reduced,
-      mark: this.mark,
-      signal: this.signal,
-      open: this.open,
-      close: () => this.close(),
-      link: this.link,
-      openUrl: this.openUrl,
-      setColor: this.setColor,
-      previewColor: this.previewColor,
-      toggleAuto: this.toggleAuto,
-      toggleMosaic: this.toggleMosaic,
-      toggleCrt: this.toggleCrt,
-      toggleSound: () => void this.toggleSound(),
-      resetConfig: this.resetConfig,
-      replayIntro: this.replayIntro,
-      setMode: this.setMode,
-      openStory: this.openStory,
-      openColors: this.openColors,
-      returnFromColors: this.returnFromColors,
-      setCategory: this.setCategory,
-      selectCase: this.selectCase,
-      saveCase: this.saveCase,
-      pageDetail: this.pageDetail,
-      pageList: this.pageList,
-      toggleSignal: this.toggleSignal,
-      replaySignal: this.replaySignal,
-      setGain: this.setGain,
-      setLens: this.setLens,
-      setGlow: this.setGlow,
-      focusRegion: this.focusRegion,
-      hoverRegion: this.hoverRegion,
-      submitCommand: () => {
-        const typed = this.state.command.trim();
-        if (typed) this.runCommand(typed);
-        else this.focusCommand();
-      },
-      focusCommand: this.focusCommand,
-      audio: this.audio,
-    };
-  }
-
-  /** Mirrors the painted terminal into the hidden accessible DOM.
-   *
-   * The copy region is what a screen reader announces for the current screen, so
-   * it has to describe what is actually on it. The signature includes the dialog
-   * and the state its text depends on, because tracking only the control list
-   * meant the copy never refreshed when a dialog opened.
-   * @returns void
-   */
-  private syncAccessibility(): void {
-    const signature = [
-      this.regions.map((region) => `${region.id}:${region.label}`).join("|"),
-      this.state.ready ? "1" : "0",
-      this.state.dialog ?? "",
-      this.state.mode,
-      this.state.color,
-      this.state.colorPreview ?? "",
-      this.state.gain,
-      this.state.lens,
-      this.state.glow,
-      this.state.mosaic ? "1" : "0",
-      this.state.crt ? "1" : "0",
-      this.state.auto ? "1" : "0",
-      this.audio.active ? "1" : "0",
-      this.state.dialog === "signal" ? String(this.signal.playing) : "",
-      this.state.listPage,
-      this.state.detailPage,
-      this.state.coachActive ? this.state.coachStep : "",
-    ].join("\u0000");
-    if (signature === this.lastMirror) return;
-    this.lastMirror = signature;
-    if (!this.controlsNode) return;
-    const seen = new Set(this.regions.map((region) => region.id));
-    const stale = Array.from(this.controlsNode.children).filter((child) => {
-      const element = child as HTMLElement;
-      return !seen.has(element.dataset.action ?? "");
-    });
-    for (const element of stale) element.remove();
-    for (const region of this.regions) {
-      let element = this.controlsNode.querySelector<HTMLElement>(`[data-action="${region.id}"]`);
-      if (!element) {
-        element = document.createElement(region.href ? "a" : "button");
-        element.dataset.action = region.id;
-        if (region.href) (element as HTMLAnchorElement).href = region.href;
-        element.addEventListener("click", (event) => {
-          event.preventDefault();
-          region.callback();
-        });
-        element.addEventListener("focus", () => this.focusRegion(region.id));
-        element.addEventListener("mouseenter", () => this.hoverRegion(region.id));
-        element.addEventListener("mouseleave", () => this.hoverRegion(null));
-        this.controlsNode.append(element);
-      }
-      if (element.textContent !== region.label) element.textContent = region.label;
-      if (region.range) element.setAttribute("aria-valuenow", String(Math.round((region.value ?? 0) * 100)));
-    }
-    if (this.copyNode) this.copyNode.textContent = this.describeScreen();
   }
 
   /** Describes the current screen for assistive technology.

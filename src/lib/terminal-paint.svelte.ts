@@ -801,7 +801,7 @@ function paintSession(deps: PaintDeps, out: Region[]): void {
   // Labels: W opens the team dialog whose title reads THE LAB / PEOPLE, so the
   // rail reads THE PEOPLE here rather than THE LAB (which would collide with the
   // dock's [A] ABOUT THE LAB).
-  out.push(plain(deps, "team", left, row, width, "[W] THE PEOPLE", () => deps.open("team")));
+  out.push(plain(deps, "people", left, row, width, "[W] THE PEOPLE", () => deps.open("team")));
   row += 1;
   out.push(plain(deps, "help", left, row, width, "[?] ALL KEYS", () => deps.open("help")));
   out.push(plain(deps, "secret-signal", left, row + 1, width, "[K] SIGNAL", () => deps.open("signal")));

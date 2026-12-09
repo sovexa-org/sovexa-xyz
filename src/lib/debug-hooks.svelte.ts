@@ -29,10 +29,10 @@ interface DebugHooks {
   state?: TerminalState;
 }
 
-/** Published handles, kept reactive so a probe reading through a rune sees
- * the current registration rather than whatever existed at import time.
+/** Published handles for automated probes and the dev console.
+ * Kept plain so Three.js renderer/scene internals are never wrapped in proxies.
  */
-const hooks = $state<DebugHooks>({});
+const hooks: DebugHooks = {};
 
 /** Publishes a debug handle under a known key.
  * @param key keyof DebugHooks slot to populate

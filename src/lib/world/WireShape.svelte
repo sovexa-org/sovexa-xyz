@@ -46,11 +46,6 @@
   let lines = $state<LineSegments | undefined>(undefined);
 
   $effect(() => {
-    if (mesh) mesh.geometry = geometry;
-    if (lines && edges) lines.geometry = edges;
-  });
-
-  $effect(() => {
     if (!mesh) return;
     mesh.position.set(...(position ?? [0, 0, 0]));
     mesh.rotation.set(...(rotation ?? [0, 0, 0]));
@@ -76,7 +71,7 @@
 <T.Mesh bind:ref={mesh} {geometry} {material} frustumCulled={false} />
 
 {#if edges}
-  <T.LineSegments bind:ref={lines} frustumCulled={false}>
+  <T.LineSegments bind:ref={lines} geometry={edges} frustumCulled={false}>
     <T.LineBasicMaterial color={greyTone(edge)} />
   </T.LineSegments>
 {/if}

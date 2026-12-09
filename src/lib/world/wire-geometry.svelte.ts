@@ -1,8 +1,6 @@
 import {
   BufferGeometry,
   ExtrudeGeometry,
-  Line,
-  LineBasicMaterial,
   Shape,
   Vector3,
 } from "three";
@@ -65,7 +63,7 @@ export function slabGeometry(
   return geometry;
 }
 
-/** Builds a stroked polyline through a list of points.
+/** Builds a polyline BufferGeometry through a list of points.
  *
  * The reference draws cable runs, laptop key rows, screen text rows and the
  * ground line as lines rather than as thin solids. A line covers a whole cell
@@ -73,12 +71,8 @@ export function slabGeometry(
  * ASCII sampler downsamples the frame.
  *
  * @param points Array<[number, number, number]> polyline vertices
- * @param tone number 0-1 greyscale tone for the stroke
- * @returns Line the stroked line, ready to add to a group
+ * @returns BufferGeometry the polyline geometry
  */
-export function strokeLine(points: Array<[number, number, number]>, tone: number): Line {
-  const geometry = new BufferGeometry().setFromPoints(
-    points.map(([x, y, z]) => new Vector3(x, y, z)),
-  );
-  return new Line(geometry, new LineBasicMaterial({ color: greyTone(tone) }));
+export function lineGeometry(points: Array<[number, number, number]>): BufferGeometry {
+  return new BufferGeometry().setFromPoints(points.map(([x, y, z]) => new Vector3(x, y, z)));
 }

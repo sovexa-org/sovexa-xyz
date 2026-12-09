@@ -2,7 +2,7 @@
   import { T, useTask, useThrelte } from "@threlte/core";
   import { untrack } from "svelte";
   import { Vector2, Vector3, type Texture } from "three";
-    import { GLASS_FRAGMENT_SHADER, GLASS_VERTEX_SHADER } from "../crt-shaders.svelte";
+  import { GLASS_FRAGMENT_SHADER, GLASS_VERTEX_SHADER } from "../crt-shaders.svelte";
   import type { Phosphor } from "../content.svelte";
 
   interface Props {
@@ -30,7 +30,7 @@
   const { renderer } = useThrelte();
   const initial = untrack(() => ({ terminalTexture }));
 
-  const uniforms = $state({
+  const uniforms = {
     uTerminal: { value: initial.terminalTexture },
     uPhosphor: { value: new Vector3(1, 1, 1) },
     uBleed: { value: new Vector3(1, 1, 1) },
@@ -43,7 +43,7 @@
     uGain: { value: 1 },
     uCRT: { value: 1 },
     uBoot: { value: 0 },
-  });
+  };
 
   let elapsed = 0;
 
@@ -56,7 +56,7 @@
   useTask((delta) => {
     if (!reduced) elapsed += delta;
     uniforms.uTime.value = elapsed;
-    uniforms.uResolution.value.copy(renderer.getDrawingBufferSize(new Vector2()));
+    renderer.getDrawingBufferSize(uniforms.uResolution.value);
   });
 
   $effect(() => {

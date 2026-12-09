@@ -5,8 +5,6 @@
 export interface SceneView {
   /** Moves the pointer-driven glass distortion. */
   setPointer(u: number, v: number): void;
-  /** Sets the world orbit, in radians. */
-  setRotation(value: number): void;
   /** Adjusts the world camera distance by one zoom step. */
   zoom(direction: number): void;
   /** Returns the world camera to its default framing. */

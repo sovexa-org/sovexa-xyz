@@ -1,10 +1,9 @@
 <script lang="ts">
   import { T, useTask } from "@threlte/core";
-  import { untrack } from "svelte";
+  import { onDestroy } from "svelte";
   import {
     BufferGeometry,
     CatmullRomCurve3,
-    Line,
     LineBasicMaterial,
     SphereGeometry,
     Vector3,
@@ -22,51 +21,52 @@
 
   let { points, phase = 0, reduced = false, packetSize = 0.085 }: Props = $props();
 
-  const initial = untrack(() => ({ points, packetSize }));
-  const curve = new CatmullRomCurve3(initial.points.map(([x, y, z]) => new Vector3(x, y, z)));
+  const curve = $derived(new CatmullRomCurve3(points.map(([x, y, z]) => new Vector3(x, y, z))));
 
   // The reference draws each cable as a stroked polyline through the sampled
   // curve rather than as a swept tube: a tube floods cells a one-pixel stroke
   // leaves mostly empty once the frame is downsampled for the ASCII pass.
-  const cableGeometry = new BufferGeometry().setFromPoints(curve.getPoints(44));
-  const cable = new Line(cableGeometry, new LineBasicMaterial({ color: greyTone(0.72) }));
+  const cableGeometry = $derived(new BufferGeometry().setFromPoints(curve.getPoints(44)));
+  const cableMaterial = new LineBasicMaterial({ color: greyTone(0.72) });
 
   // Default tessellation, matching the reference's sphere built from radius
   // alone. The lit surface's shading gradient depends on segment count, and the
   // ASCII sampler reads that gradient as glyph density.
-  const packetGeometry = new SphereGeometry(initial.packetSize);
-  let packetMaterial = $derived(toneMaterial(0.95));
+  const packetGeometry = $derived(new SphereGeometry(packetSize));
+  const packetMaterial = toneMaterial(0.95);
 
   let packetMesh = $state<Mesh | undefined>(undefined);
-  let elapsed = $state(0);
-  let packet = $state<[number, number, number]>([0, 0, 0]);
-  let packetRotY = $state(0);
-
-  useTask((delta) => {
-    if (reduced) return;
-    elapsed += delta;
-    const point = curve.getPoint((elapsed * 0.19 + phase) % 1);
-    packet = [point.x, point.y, point.z];
-    packetRotY = elapsed;
-  });
-
-  $effect(() => {
-    if (packetMesh) packetMesh.geometry = packetGeometry;
-  });
+  let elapsed = 0;
+  const scratchPoint = new Vector3();
 
   $effect(() => {
     if (!packetMesh) return;
-    packetMesh.position.set(...packet);
-    packetMesh.rotation.set(0, packetRotY, 0);
+    curve.getPoint(phase % 1, scratchPoint);
+    packetMesh.position.copy(scratchPoint);
   });
 
-  $effect(() => () => {
-    cableGeometry.dispose();
-    cable.material.dispose();
-    packetGeometry.dispose();
+  useTask((delta) => {
+    if (reduced || !packetMesh) return;
+    elapsed += delta;
+    curve.getPoint((elapsed * 0.19 + phase) % 1, scratchPoint);
+    packetMesh.position.copy(scratchPoint);
+    packetMesh.rotation.set(0, elapsed, 0);
+  });
+
+  $effect(() => {
+    const currentCable = cableGeometry;
+    const currentPacket = packetGeometry;
+    return () => {
+      currentCable.dispose();
+      currentPacket.dispose();
+    };
+  });
+
+  onDestroy(() => {
+    cableMaterial.dispose();
   });
 </script>
 
-<T is={cable} />
+<T.Line geometry={cableGeometry} material={cableMaterial} />
 
-<T.Mesh bind:ref={packetMesh} material={packetMaterial} frustumCulled={false} />
+<T.Mesh bind:ref={packetMesh} geometry={packetGeometry} material={packetMaterial} frustumCulled={false} />

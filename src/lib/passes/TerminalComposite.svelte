@@ -1,6 +1,6 @@
 <script lang="ts">
   import { T } from "@threlte/core";
-  import { untrack } from "svelte";
+  import { onDestroy, untrack } from "svelte";
   import {
     LinearFilter,
     NearestFilter,
@@ -50,7 +50,7 @@
   density.needsUpdate = true;
 
   const initial = untrack(() => ({ grid, worldTexture }));
-  const uniforms = $state({
+  const uniforms = {
     uUI: { value: makeGridTexture(initial.grid) },
     uWorld: { value: initial.worldTexture },
     uGlyphs: { value: density },
@@ -60,15 +60,12 @@
     uVisibility: { value: 1 },
     uMosaic: { value: 0 },
     uScan: { value: 0 },
-  });
+  };
 
   $effect(() => {
     if (uniforms.uUI.value.image !== grid.canvas) {
       uniforms.uUI.value.dispose();
       uniforms.uUI.value = makeGridTexture(grid);
-      uniforms.uGrid.value.set(grid.cols, grid.rows);
-      uniforms.uSourceSize.value.set(worldRect.w * CELL_WIDTH, worldRect.h * CELL_HEIGHT);
-      uniforms.uRect.value.set(worldRect.x, worldRect.y, worldRect.w, worldRect.h);
     }
   });
 
@@ -91,7 +88,7 @@
     uniforms.uUI.value.needsUpdate = true;
   });
 
-  $effect(() => () => {
+  onDestroy(() => {
     uniforms.uUI.value.dispose();
     density.dispose();
   });

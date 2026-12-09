@@ -1,27 +1,25 @@
 <script lang="ts">
   import { T, useTask, useThrelte } from "@threlte/core";
-  import { untrack } from "svelte";
+  import { onDestroy, untrack } from "svelte";
   import {
     LinearFilter,
     LinearMipmapLinearFilter,
     OrthographicCamera,
     PerspectiveCamera,
     WebGLRenderTarget,
-    Vector2,
     type Group,
   } from "three";
   import GlassPass from "./passes/GlassPass.svelte";
   import TerminalComposite from "./passes/TerminalComposite.svelte";
-  import CloudWorld from "./world/CloudWorld.svelte";
-  import TeamWorld from "./world/TeamWorld.svelte";
-  import AppsWorld from "./world/AppsWorld.svelte";
+  import ControlFlow from "./world/ControlFlow.svelte";
   import WorldCamera from "./world/WorldCamera.svelte";
+  import { WORLD_GRAPHS } from "./world/control-flow-graph";
   import { scanUniform, disposeToneMaterials } from "./world/tone-shader.svelte";
   import type { GlyphMatrix } from "./glyph-matrix.svelte";
   import { CELL_HEIGHT, CELL_WIDTH } from "./glyphs.svelte";
   import type { ModeId, Phosphor } from "./content.svelte";
   import type { SceneView } from "./scene-view.svelte";
-  import { installDebugHook } from "./debug-hooks.svelte";
+  import { clearDebugHook, installDebugHook } from "./debug-hooks.svelte";
 
   interface Props {
     grid: GlyphMatrix;
@@ -39,7 +37,7 @@
     mosaic: number;
     scan: number;
     worldRect: { x: number; y: number; w: number; h: number };
-    onReady: (handle: SceneView) => void;
+    onReady: (handle: SceneView, canvas: HTMLCanvasElement) => void;
     /** Reported when the WebGL context is lost, so the app can surface the
      * reference's reconnect panel instead of leaving a blank screen. */
     onError?: () => void;
@@ -72,7 +70,6 @@
 
   const initial = untrack(() => ({
     grid,
-    rotation,
     rect: { ...worldRect },
   }));
 
@@ -102,8 +99,6 @@
     },
   );
 
-  const resolution = new Vector2(1, 1);
-
   let worldGroup = $state<Group>();
   let compositeGroup = $state<Group>();
   let glassGroup = $state<Group>();
@@ -121,9 +116,6 @@
     setPointer: (u: number, v: number) => {
       glass?.setPointer(u, v);
     },
-    setRotation: (value: number) => {
-      rotationValue = value;
-    },
     zoom: (direction: number) => {
       zoomTarget = Math.max(8, Math.min(23, zoomTarget + direction * 0.65));
       hasZoomed = true;
@@ -131,7 +123,6 @@
     zoomPercent: () => Math.round((baseDistanceValue / zoomTarget) * 100),
     resetView: () => {
       zoomTarget = baseDistanceValue;
-      rotationValue = 0;
       hasZoomed = false;
     },
     reflow: (cols: number, rows: number, rect: { x: number; y: number; w: number; h: number }) => {
@@ -154,14 +145,13 @@
     },
   };
 
-  let rotationValue = $state(initial.rotation);
   let zoomTarget = $state(13.2);
   let baseDistanceValue = $state(13.2);
   let hasZoomed = $state(false);
-  let groupSpin = $state(0);
+  let groupSpin = 0;
 
   $effect(() => {
-    onReady(view);
+    onReady(view, renderer.domElement);
     installDebugHook("scene", {
       renderer,
       scene,
@@ -226,14 +216,22 @@
       easedVisibility = worldVisibility;
       easedMosaic = mosaic;
     } else {
-      easedVisibility += (worldVisibility - easedVisibility) * (1 - Math.exp(-delta * 12));
-      easedMosaic += (mosaic - easedMosaic) * (1 - Math.exp(-delta * 7));
+      easedVisibility =
+        Math.abs(worldVisibility - easedVisibility) < 1e-4
+          ? worldVisibility
+          : easedVisibility + (worldVisibility - easedVisibility) * (1 - Math.exp(-delta * 12));
+      easedMosaic =
+        Math.abs(mosaic - easedMosaic) < 1e-4
+          ? mosaic
+          : easedMosaic + (mosaic - easedMosaic) * (1 - Math.exp(-delta * 7));
     }
 
-    only("world");
-    renderer.setRenderTarget(worldTarget);
-    renderer.clear();
-    renderer.render(scene, worldCamera);
+    if (easedVisibility > 0.001) {
+      only("world");
+      renderer.setRenderTarget(worldTarget);
+      renderer.clear();
+      renderer.render(scene, worldCamera);
+    }
 
     only("composite");
     renderer.setRenderTarget(terminal);
@@ -243,11 +241,10 @@
     only("glass");
     renderer.setRenderTarget(null);
     renderer.render(scene, quadCamera);
-
-    resolution.set(renderer.domElement.width, renderer.domElement.height);
   });
 
-  $effect(() => () => {
+  onDestroy(() => {
+    clearDebugHook("scene");
     worldTarget.dispose();
     terminal.dispose();
     // Scene owns the whole world graph, so it is the right place to release the
@@ -256,15 +253,9 @@
   });
 </script>
 
-<WorldCamera {worldCamera} {mode} rotation={rotationValue} distance={zoomTarget} />
+<WorldCamera {worldCamera} {mode} {rotation} distance={zoomTarget} />
 <T.Group bind:ref={worldGroup}>
-  {#if mode === "cloud"}
-    <CloudWorld {reduced} />
-  {:else if mode === "team"}
-    <TeamWorld {reduced} />
-  {:else}
-    <AppsWorld {reduced} />
-  {/if}
+  <ControlFlow variant={WORLD_GRAPHS[mode]} {reduced} />
 </T.Group>
 
 <T.Group bind:ref={compositeGroup} visible={false}>

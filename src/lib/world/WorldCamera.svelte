@@ -16,7 +16,7 @@
   // The camera eases toward the requested distance instead of snapping, so a
   // zoom step or a reset glides the same way the reference does. The initial
   // value is read once as the starting point of that easing.
-  let eased = $state(untrack(() => distance));
+  let eased = untrack(() => distance);
 
   // The camera holds a fixed vantage and the scene spins beneath it, which is
   // how the reference animates this view. Orbiting the camera instead swings

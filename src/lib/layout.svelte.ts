@@ -19,27 +19,3 @@ export function resolveLayout(width: number): ScreenLayout {
     ? { mobile, cols: 52, rows: 62, worldRect: worldFor(true) }
     : { mobile, cols: 84, rows: 46, worldRect: worldFor(false) };
 }
-
-/** Live viewport width, so layout is a derivation rather than a chore.
- * Kept module-scoped: there is exactly one viewport per document.
- */
-let viewportWidth = $state(typeof window === "undefined" ? 1280 : window.innerWidth);
-
-const derivedLayout = $derived(resolveLayout(viewportWidth));
-
-/** Reads the layout implied by the current viewport width.
- * Exposed as a function because Svelte forbids exporting derived state
- * directly from a module.
- * @returns ScreenLayout current grid shape
- */
-export function viewLayout(): ScreenLayout {
-  return derivedLayout;
-}
-
-/** Publishes a viewport width and re-derives the layout.
- * @param width number viewport width in CSS pixels
- * @returns void
- */
-export function setViewportWidth(width: number): void {
-  viewportWidth = width;
-}
