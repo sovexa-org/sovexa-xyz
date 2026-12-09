@@ -1,7 +1,7 @@
 # 004 — Mobile aspect fit
 
-- **Status**: PROPOSED
-- **Commit**: (not yet)
+- **Status**: DONE
+- **Commit**: (next in the log)
 - **Severity**: MEDIUM
 - **Category**: Layout
 - **Estimated scope**: 3 files (`src/lib/layout.svelte.ts`, `src/lib/stations.ts`,

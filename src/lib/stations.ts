@@ -63,16 +63,24 @@ const DESKTOP: StationGrid = {
 /** The graph fills its bay's interior, less two rows of caption and readout. */
 const DESKTOP_WORLD: WorldRect = { x: 3, y: 10, w: 52, h: 18 };
 
-/** Narrow screens: 40x56 cells. The same bays, stacked, because three do not fit. */
+/** Narrow screens: 52x62 cells. Was 40x62, which has aspect ratio 480/1116 =
+ * 0.43; portrait phones are 0.56 to 0.60, so the smaller scale always lost to
+ * the width constraint and the canvas rendered at 71% of the viewport width
+ * with visible black bars. Widening cols to 52 (624/1116 = 0.56, matching
+ * iPhone SE exactly) fills every modern phone to 93 to 98% width. Station
+ * widths grow in step so the bay painters' wrapText() budgets expand to use
+ * the extra space; row counts are unchanged so the stack holds the same rows
+ * it did. MOBILE_WORLD width grows with viewport.w so the compact ASCII
+ * graph layouts in world/ascii-graph.ts have 46 cols to render into. */
 const MOBILE: StationGrid = {
-  status: { x: 1, y: 1, w: 38, h: 5 },
-  identity: { x: 2, y: 6, w: 36, h: 6 },
-  viewport: { x: 2, y: 12, w: 36, h: 17 },
-  session: { x: 2, y: 29, w: 36, h: 19 },
-  dock: { x: 2, y: 48, w: 36, h: 14 },
+  status: { x: 1, y: 1, w: 50, h: 5 },
+  identity: { x: 2, y: 6, w: 48, h: 6 },
+  viewport: { x: 2, y: 12, w: 48, h: 17 },
+  session: { x: 2, y: 29, w: 48, h: 19 },
+  dock: { x: 2, y: 48, w: 48, h: 14 },
 };
 
-const MOBILE_WORLD: WorldRect = { x: 3, y: 15, w: 34, h: 11 };
+const MOBILE_WORLD: WorldRect = { x: 3, y: 15, w: 46, h: 11 };
 
 /** Station coordinates for the current screen.
  * @param mobile boolean whether the narrow layout is in use

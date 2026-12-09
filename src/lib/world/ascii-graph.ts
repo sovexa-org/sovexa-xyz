@@ -139,6 +139,82 @@ const LAYOUTS: Record<GraphVariant, AsciiGraph> = {
   },
 };
 
+/** Mobile-specific layouts sized for the 46-column by 11-row mobile world rect.
+ * Portrait phones have aspect 0.56 to 0.60; the desktop grid at aspect 1.22 sits
+ * at 71% viewport width on an iPhone 15 Pro, with visible black bars. Widening
+ * the mobile grid to 52 columns fills the viewport, but the desktop LAYOUTS
+ * above assume a 52-column world and overflow horizontally on the mobile world
+ * (46 columns) even after the widening; the fall-through block also sits three
+ * rows past the declared world height. These layouts are compact variants that
+ * fit entirely inside the mobile world, dropping the least-informative block of
+ * each variant (ret in entry, call step in branch, ret and the loopback in loop)
+ * so the structure a reverser cares about (the compare, the branch target, the
+ * loop body) stays visible. */
+const MOBILE_LAYOUTS: Record<GraphVariant, AsciiGraph> = {
+  // Entry mobile: three ops across the top (push, test, jz) with the branch
+  // target block (int3) directly below the jz. Drops the ret fall-through since
+  // ret is "no event" and int3 is the interesting side. Blocks are 4 rows tall
+  // (drawCompactBlock) so three across + arrow + one below fits inside the
+  // mobile world's 11 rows: rows 0 to 3 are the top tier, row 4 is the arrow
+  // row, rows 5 to 8 are the second tier.
+  entry: {
+    blocks: [
+      { address: "140001000", instruction: "push rbp", col: 0, row: 0, width: 11 },
+      { address: "14000100C", instruction: "test rax,rax", col: 13, row: 0, width: 14 },
+      { address: "140001018", instruction: "jz fail", col: 29, row: 0, width: 11 },
+      { address: "140002100", instruction: "int3", col: 29, row: 5, width: 11 },
+    ],
+    edges: [
+      // Horizontal edges run through row 2 - the instruction row of the compact
+      // block. The arrow lands in the gap column between blocks, not on the
+      // target's left border, so it does not overdraw block corners.
+      { from: [11, 2], to: [12, 2], kind: "horizontal" },
+      { from: [27, 2], to: [28, 2], kind: "horizontal" },
+      // Down arrow in the gap row 4, one row above int3's top border at row 5.
+      { from: [34, 4], to: [34, 4], kind: "vertical" },
+    ],
+  },
+  // Branch mobile: compare centred on top, F arm below-left, T arm below-right.
+  // Drops the "call step" merge since the merge is only interesting when both
+  // arms are fully shown; here the fork itself is the point. Compare at col 7
+  // puts its centre-left (col 10) directly above F's interior and its right
+  // half (col 15) in the clear column between F and T so the T edge can route
+  // down and right without overdrawing F's top border.
+  branch: {
+    blocks: [
+      { address: "140001000", instruction: "jz short", col: 7, row: 0, width: 12 },
+      { address: "140001010", instruction: "mov rsi", col: 0, row: 5, width: 12 },
+      { address: "140001028", instruction: "xor eax", col: 20, row: 5, width: 12 },
+    ],
+    edges: [
+      // F arm: down arrow in row 4, directly above mov rsi's top-centre.
+      { from: [10, 4], to: [10, 4], kind: "vertical" },
+      // T arm: right-then-down from compare's right-side gap column, routing
+      // through the clear gap between F and T and landing one cell left of
+      // xor eax's left border. The vertical segment at col 17 goes through
+      // row 5 which is the top-border row, but col 17 sits between F (cols
+      // 0 to 11) and T (cols 20 to 31) so no block border is overdrawn.
+      { from: [15, 4], to: [19, 6], kind: "right-then-down" },
+    ],
+  },
+  // Loop mobile: init -> header -> body in an L shape. Drops the ret exit block
+  // and the back edge; the loopback routing needs rows below the body that the
+  // 11-row world does not have. The three remaining blocks tell the "set up,
+  // test, work" story that a reverser reads a loop for.
+  loop: {
+    blocks: [
+      { address: "140001000", instruction: "xor ecx", col: 0, row: 0, width: 12 },
+      { address: "140001010", instruction: "jz exit", col: 14, row: 0, width: 12 },
+      { address: "140001022", instruction: "inc ecx", col: 14, row: 5, width: 12 },
+    ],
+    edges: [
+      { from: [12, 2], to: [13, 2], kind: "horizontal" },
+      // Down arrow in row 4, above the body's top border at row 5.
+      { from: [19, 4], to: [19, 4], kind: "vertical" },
+    ],
+  },
+};
+
 /** Draws a framed card with an address strip, a separator, and one line of
  * instruction text. Characters are placed one at a time so the grid's own
  * backdrop writer does not need to be bulk-cleared first.
@@ -165,6 +241,41 @@ function drawBlock(grid: GlyphMatrix, x0: number, y0: number, width: number, blo
   grid.text(x0 + 1, y0 + 1, block.address.slice(0, interior).padEnd(interior), 2);
   for (let i = 1; i < w - 1; i += 1) grid.put(x0 + i, y0 + 2, H_LINE, 7);
   grid.text(x0 + 1, y0 + 3, block.instruction.slice(0, interior).padEnd(interior), 1);
+}
+
+/** Mobile-sized card at 4 rows tall: top border, address, instruction, bot border.
+ * Drops the internal separator rule the desktop block has between the address and
+ * the instruction. 4 rows instead of 5 is what keeps the second-tier blocks (int3,
+ * F and T arms, body) inside the 11-row mobile world; at 5 rows they overflow by
+ * two rows and the readout below the graph renders on top of the block body.
+ * @param grid GlyphMatrix the grid being painted
+ * @param x0 number absolute column of the card's top-left corner
+ * @param y0 number absolute row of the card's top-left corner
+ * @param width number card width in columns (including borders)
+ * @param block AsciiBlock the block being drawn
+ * @returns void
+ */
+function drawCompactBlock(
+  grid: GlyphMatrix,
+  x0: number,
+  y0: number,
+  width: number,
+  block: AsciiBlock,
+): void {
+  const w = Math.max(5, width);
+  grid.put(x0, y0, TOP_LEFT, 3);
+  grid.put(x0 + w - 1, y0, TOP_RIGHT, 3);
+  for (let i = 1; i < w - 1; i += 1) grid.put(x0 + i, y0, H_LINE, 3);
+  grid.put(x0, y0 + 3, BOT_LEFT, 3);
+  grid.put(x0 + w - 1, y0 + 3, BOT_RIGHT, 3);
+  for (let i = 1; i < w - 1; i += 1) grid.put(x0 + i, y0 + 3, H_LINE, 3);
+  for (let r = 1; r <= 2; r += 1) {
+    grid.put(x0, y0 + r, V_LINE, 3);
+    grid.put(x0 + w - 1, y0 + r, V_LINE, 3);
+  }
+  const interior = w - 2;
+  grid.text(x0 + 1, y0 + 1, block.address.slice(0, interior).padEnd(interior), 2);
+  grid.text(x0 + 1, y0 + 2, block.instruction.slice(0, interior).padEnd(interior), 1);
 }
 
 /** Draws a single horizontal run of `─` with the correct terminator arrow.
@@ -297,14 +408,21 @@ function drawLoopback(grid: GlyphMatrix, edge: AsciiEdge): void {
  * @param grid GlyphMatrix the grid being painted
  * @param world WorldRect the rectangle the graph owns
  * @param variant GraphVariant which layout to render
+ * @param mobile boolean whether to use the compact mobile layout
  * @returns void
  */
-export function paintAsciiGraph(grid: GlyphMatrix, world: WorldRect, variant: GraphVariant): void {
-  const layout = LAYOUTS[variant];
+export function paintAsciiGraph(
+  grid: GlyphMatrix,
+  world: WorldRect,
+  variant: GraphVariant,
+  mobile = false,
+): void {
+  const layout = mobile ? MOBILE_LAYOUTS[variant] : LAYOUTS[variant];
   const dx = world.x;
   const dy = world.y + 2;
+  const drawFn = mobile ? drawCompactBlock : drawBlock;
   for (const block of layout.blocks) {
-    drawBlock(grid, dx + block.col, dy + block.row, block.width, block);
+    drawFn(grid, dx + block.col, dy + block.row, block.width, block);
   }
   for (const edge of layout.edges) {
     const translated: AsciiEdge = {
@@ -339,10 +457,16 @@ export function paintAsciiGraph(grid: GlyphMatrix, world: WorldRect, variant: Gr
 
 /** Counts the blocks and edges the ASCII layout actually draws for a variant, so
  * the terminal's own readout (BLOCKS n / EDGES n) cannot drift from the picture.
+ * Mobile layouts are compact variants with their own block and edge counts; the
+ * readout shows the drawn count for the active layout.
  * @param variant GraphVariant which layout to measure
+ * @param mobile boolean whether to measure the compact mobile layout
  * @returns { blocks: number, edges: number } the counts of the drawn layout
  */
-export function asciiGraphCounts(variant: GraphVariant): { blocks: number; edges: number } {
-  const layout = LAYOUTS[variant];
+export function asciiGraphCounts(
+  variant: GraphVariant,
+  mobile = false,
+): { blocks: number; edges: number } {
+  const layout = mobile ? MOBILE_LAYOUTS[variant] : LAYOUTS[variant];
   return { blocks: layout.blocks.length, edges: layout.edges.length };
 }

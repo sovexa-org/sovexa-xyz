@@ -9,7 +9,7 @@ that an executor who did not read the source audit can follow it.
 | 001 | [Idle repaint gate](001-idle-repaint-gate.md) | MEDIUM | DONE |
 | 002 | [Dialog close continuity](002-dialog-close-continuity.md) | MEDIUM | DONE |
 | 003 | [Timing tokens](003-timing-tokens.md) | LOW | DONE |
-| 004 | [Mobile aspect fit](004-mobile-aspect-fit.md) | MEDIUM | PROPOSED |
+| 004 | [Mobile aspect fit](004-mobile-aspect-fit.md) | MEDIUM | DONE |
 
 ## Recommended order
 

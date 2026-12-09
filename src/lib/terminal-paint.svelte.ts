@@ -678,18 +678,24 @@ function paintGraph(deps: PaintDeps): void {
   // arrows. The 3D render below the grid still animates behind, but a vector-level
   // pass over the top gives the reader a readable structure rather than the density
   // dither the compositor turns solid 3D faces into.
-  paintAsciiGraph(grid, world, WORLD_GRAPHS[state.mode]);
+  paintAsciiGraph(grid, world, WORLD_GRAPHS[state.mode], state.mobile);
   const footTop = world.y + world.h;
   if (footTop + 3 <= bay.y + bay.h) {
     // Counts are read from the ASCII graph the terminal draws, not from the 3D
     // graph data the readout used to cite. Those were five blocks and four edges
     // on every variant, which disagreed with the branch's four blocks and the
     // loop's five edges once the ASCII layout replaced the 3D view.
-    const counts = asciiGraphCounts(WORLD_GRAPHS[state.mode]);
+    const counts = asciiGraphCounts(WORLD_GRAPHS[state.mode], state.mobile);
     grid.text(left, footTop, "sub_140001000", 1, 0, width);
     grid.text(left, footTop + 1, `BLOCKS ${String(counts.blocks).padStart(2, "0")} / EDGES ${String(counts.edges).padStart(2, "0")}`, 2, 0, width);
-    // The bay's own interior size, which is the grid the view is actually drawn on.
-    grid.text(left, footTop + 2, `VIEW ${state.zoom}% / GRID ${world.w}x${world.h}`, 2, 0, width);
+    // The VIEW/GRID readout costs a row the mobile viewport bay cannot afford
+    // without overlapping the tagline below. Zoom is a desktop concept (mouse
+    // wheel over the graph), so dropping it on mobile also removes a readout
+    // that never changes there.
+    if (!state.mobile) {
+      // The bay's own interior size, which is the grid the view is actually drawn on.
+      grid.text(left, footTop + 2, `VIEW ${state.zoom}% / GRID ${world.w}x${world.h}`, 2, 0, width);
+    }
   }
   // The segment's two claims fill the last rows of the bay, so it ends on content.
   // The segment's tagline closes the bay, dimmer than the stats above so the
@@ -697,7 +703,13 @@ function paintGraph(deps: PaintDeps): void {
   // lines of mode.lines painted contiguous with the readout; shrunk to the
   // second (the stronger of the two) so the bay ends on breathing room above
   // and the one strong line below.
-  const tagline = mode.lines[1] ?? mode.lines[0];
+  // mode.mobile holds the segment's tagline rewritten for the narrow viewport
+  // (where mode.lines is the desktop-length copy and clips mid-word on mobile).
+  // Prefer the second mobile line when present, which mirrors how the desktop
+  // path picks mode.lines[1].
+  const tagline = state.mobile
+    ? (mode.mobile[1] ?? mode.mobile[0])
+    : (mode.lines[1] ?? mode.lines[0]);
   // Tone 2, not 7: tone 7 (same as the footer's MIT LICENSE) was almost
   // unreadable through the bloom. The blank row above the tagline carries the
   // "separate from stats" signal; the tone stays normal so the line is legible.
