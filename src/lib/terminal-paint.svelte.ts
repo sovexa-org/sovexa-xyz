@@ -1077,7 +1077,7 @@ function paintList(
   const { state, grid, reduced } = deps;
   const left = x + 3;
   const width = w - 6;
-  if (savedOnly) grid.text(left, y + 5, "IDEAS KEPT ON THIS DEVICE.", 3, 0, width);
+  if (savedOnly) grid.text(left, y + 5, "NOTES PINNED ON THIS DEVICE.", 3, 0, width);
   else {
     const tab = Math.floor((width - 2) / 3);
     categories.forEach((category, index) =>
@@ -1099,12 +1099,12 @@ function paintList(
   const pages = Math.max(1, Math.ceil(listed.length / 4));
   state.listPage = Math.min(state.listPage, pages - 1);
   const caption = savedOnly
-    ? `${listed.length} SAVED / READY WHEN YOU ARE`
+    ? `${listed.length} PINNED / READY WHEN YOU ARE`
     : categories.find((category) => category.id === state.category)?.description ?? "";
   grid.text(left, y + 7, caption, 2, 0, width);
   if (!listed.length)
     wrapText(
-      "Your next idea belongs here. Open an example and choose SAVE IDEA to keep it on this device.",
+      "No pinned notes yet. Open an example and choose PIN + to keep it on this device.",
       width,
     ).forEach((line, index) => grid.text(left, y + 11 + index, line, 1));
   state.detailUntil = state.dialogStart + TIMING.SHIMMER_REVEAL;
@@ -1139,7 +1139,7 @@ function paintList(
       left,
       y + h - 4,
       width,
-      savedOnly ? "EXPLORE ALL EXAMPLES \u21B5" : `SAVED IDEAS [${String(state.saved.length).padStart(2, "0")}] \u21B5`,
+      savedOnly ? "EXPLORE ALL EXAMPLES \u21B5" : `PINNED NOTES [${String(state.saved.length).padStart(2, "0")}] \u21B5`,
       () => deps.open(savedOnly ? "list" : "saved"),
     ),
   );

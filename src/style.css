@@ -137,8 +137,6 @@ body {
   display: grid;
   grid-template-rows: auto minmax(0, 1fr);
   justify-items: center;
-  padding-block: 8px;
-  padding-inline: 16px;
   text-align: center;
   background: #000000;
   font-size: 16px;
@@ -160,8 +158,12 @@ body {
   align-items: center;
   flex-wrap: wrap;
   justify-content: center;
+  width: 100%;
   margin: 0;
-  padding-block: 8px;
+  padding-block: 10px;
+  padding-inline: 16px;
+  border-bottom: 1px solid #26262a;
+  background: #08090b;
   color: #a8a8a8;
 }
 
@@ -172,6 +174,7 @@ body {
   height: 100%;
   min-width: 0;
   min-height: 0;
+  padding: 12px;
   overflow: hidden;
 }
 
@@ -190,7 +193,17 @@ body {
   padding-block: 10px;
   padding-inline: 16px;
   cursor: pointer;
-  transition: scale 150ms ease-out;
+  transition: scale 150ms ease-out, background-color 150ms ease-out;
+}
+
+#fallback button:hover {
+  background: #ffffff;
+}
+
+#fallback button:focus-visible,
+#fallback a:focus-visible {
+  outline: 2px solid #e7e7eb;
+  outline-offset: 2px;
 }
 
 #fallback button:not(:disabled):active {
@@ -199,6 +212,11 @@ body {
 
 #fallback a {
   color: #e7e7eb;
+  text-underline-offset: 3px;
+}
+
+#fallback a:hover {
+  color: #ffffff;
 }
 
 noscript {

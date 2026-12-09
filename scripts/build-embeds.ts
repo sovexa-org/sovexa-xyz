@@ -111,7 +111,7 @@ const components: unknown[] = [
       ...tools.flatMap((tool) => [
         {
           type: 10,
-          content: `### ${tool.name} — ${tool.tagline}\n${tool.lines
+          content: `### ${tool.name} - ${tool.tagline}\n${tool.lines
             .map((line) => `-# ${line}`)
             .join("\n")}\n**Status:** ${tool.status} · **Surface:** ${tool.surface}`,
         },

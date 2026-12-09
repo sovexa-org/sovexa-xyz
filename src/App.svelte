@@ -314,8 +314,8 @@
     canvas.setAttribute(
       "aria-label",
       "Sovexa character terminal. Arrow keys select controls; Enter opens them. " +
-        "Keys 1, 2 and 3 explore the agent surface, the lab method and the analysis " +
-        "output. C chooses a color. U opens the current story. K opens a secret ASCII " +
+        "Keys 1, 2 and 3 explore the lab overview, the library and the method. " +
+        "C chooses a color. U opens the current story. K opens a secret ASCII " +
         "signal. Shift with arrow keys rotates the 3D image. Press question mark for " +
         "all shortcuts. Enter or Escape skips the introduction.",
     );
