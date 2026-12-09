@@ -69,18 +69,3 @@ export const tools: readonly LabTool[] = [
     tier: "preview",
   },
 ] as const;
-
-/** Right-hand badge text for a status. Capitalisation and spelling are the strings
- * the library panel prints verbatim, so nothing downstream has to re-derive them. */
-export function statusBadge(status: ToolStatus): string {
-  return status;
-}
-
-/** Looks a tool up by id. Named rather than inlined because every consumer wants
- * the "not found" branch - commands, embeds, catalog rows all share the same miss.
- * @param id string tool id to resolve
- * @returns LabTool | undefined the matching tool, if any
- */
-export function toolById(id: string): LabTool | undefined {
-  return tools.find((entry) => entry.id === id);
-}

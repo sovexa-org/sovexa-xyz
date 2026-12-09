@@ -7,8 +7,6 @@
  * the header band.
  */
 
-export const WORDMARK_COLS = 36;
-
 export const WORDMARK_ROWS_ART: readonly string[] = [
   "\u2588\u2588\u2588\u2588  \u2584\u2588\u2588\u2588   \u2588  \u2588  \u2588\u2588\u2588\u2588  \u2580\u2588 \u2584\u2580   \u2588\u2584 ",
   "\u2588\u2584\u2584\u2584  \u2588   \u2588  \u2588 \u2584\u2580  \u2584\u2584\u2584\u2584   \u2580\u2588\u2580   \u2584\u2588\u2588 ",

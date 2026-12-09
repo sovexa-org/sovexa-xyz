@@ -44,16 +44,6 @@ const assetVersions = {
   "apple-icon.png": versionOf(resolve(publicDir, "apple-icon.png")),
 };
 
-/** Appends ?v=<hash> to a URL, replacing any previous ?v= first so the rewriter
- * is idempotent across builds.
- * @param url string absolute URL whose cache key should rotate
- * @param version string eight-char content hash
- * @returns string URL with the version query, no other params touched
- */
-function versioned(url: string, version: string): string {
-  return url.replace(/\?v=[a-f0-9]+/, "") + (url.includes("?") ? "&" : "?") + "v=" + version;
-}
-
 const ORIGIN = "https://sovexa.xyz";
 const now = new Date().toISOString().slice(0, 10);
 
