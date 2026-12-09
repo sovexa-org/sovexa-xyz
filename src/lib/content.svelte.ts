@@ -523,7 +523,7 @@ export const shortcuts: Array<[string, string]> = [
   ["C / T / M", "COLOR / RASTER / AUDIO"],
   ["W / G", "THE LAB / OPEN THE ORG"],
   ["SHIFT + ARROWS", "ROTATE THE 3D IMAGE"],
-  ["+ - / R", "ZOOM / RESET THE VIEW"],
+  ["+ - / R / S", "ZOOM / RESET / SCAN"],
   ["B / /", "REPLAY INTRO / COMMAND LINE"],
   ["ESC / ? / K", "CLOSE / KEYS / HIDDEN STRING"],
 ];
