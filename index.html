@@ -6,6 +6,18 @@
     <meta name="theme-color" content="#08090B" />
     <meta name="color-scheme" content="dark" />
     <link rel="canonical" href="https://sovexa.xyz/" />
+    <!-- dns-prefetch hints for the external hosts the dock and the team dialog link to.
+         These never block the first paint - the browser resolves them in parallel - but a
+         visitor clicking GITHUB, X, YouTube, LinkedIn, Instagram or the sibling projects
+         skips the DNS lookup that would otherwise sit in front of the TCP + TLS handshake.
+         Low-risk hint; browsers that do not act on it drop it without complaint. -->
+    <link rel="dns-prefetch" href="https://github.com" />
+    <link rel="dns-prefetch" href="https://x.com" />
+    <link rel="dns-prefetch" href="https://www.youtube.com" />
+    <link rel="dns-prefetch" href="https://www.linkedin.com" />
+    <link rel="dns-prefetch" href="https://www.instagram.com" />
+    <link rel="dns-prefetch" href="https://dither-ui.com" />
+    <link rel="dns-prefetch" href="https://vibheksoni.com" />
     <meta property="og:type" content="website" />
     <meta property="og:site_name" content="Sovexa" />
     <meta property="og:url" content="https://sovexa.xyz/" />
