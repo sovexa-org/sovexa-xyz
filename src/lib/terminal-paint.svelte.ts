@@ -1328,11 +1328,18 @@ function paintTeam(deps: PaintDeps, out: Region[], x: number, y: number, w: numb
       });
     }
 
-    // Name and role share the top line, the way the reference card does.
+    // Name and role share the top line when both fit; otherwise role wraps onto its
+    // own row so narrow widths cannot paint the role over the name or alias.
     const alias = member.alias ? ` (${member.alias})` : "";
+    const roleLeft = bodyLeft + bodyWidth - member.role.length;
     grid.text(bodyLeft, row, member.name, 3, 0, bodyWidth);
     if (alias) grid.text(bodyLeft + member.name.length, row, alias, 2, 0, alias.length);
-    grid.text(bodyLeft + bodyWidth - member.role.length, row, member.role, 2, 0, member.role.length);
+    if (bodyLeft + member.name.length + alias.length + 1 <= roleLeft) {
+      grid.text(roleLeft, row, member.role, 2, 0, member.role.length);
+    } else {
+      row += 1;
+      grid.text(bodyLeft, row, member.role, 2, 0, bodyWidth);
+    }
     row += 1;
 
     // The paragraph is the card's body: without it the person is just a label.
@@ -1444,31 +1451,51 @@ function dialogRect(
   const mobile = state.mobile;
   const isColors = state.dialog === "colors";
   const isSignal = state.dialog === "signal";
+  const isHelp = state.dialog === "help";
+  const isConfig = state.dialog === "config";
   // The signal view sizes itself from the dump it renders, so PER_ROW or HEIGHT
-  // cannot drift away from the dialog that frames them.
-  const signalWidth = signal.width + 6;
+  // cannot drift away from the dialog that frames them. Checked before `mobile`
+  // so the 42-column dump never overflows a narrower generic mobile dialog.
+  const signalWidth = Math.min(grid.cols - 2, signal.width + 6);
   const signalHeight = signal.height + 15;
   const isTeam = state.dialog === "team";
-  // Team cards carry a paragraph each, so they need the widest frame the dialog
-  // offers; every other view keeps its own width.
-  const width = mobile ? 36 : isColors ? 40 : isSignal ? signalWidth : isTeam ? 66 : 58;
+  // Team cards carry a portrait + paragraph; mobile uses 48 cols (matching the
+  // mobile stations) so name/alias/role and links fit without colliding.
+  // Generic mobile dialogs use 46 cols so 32-col shortcut text is not clipped.
+  const width = isSignal
+    ? signalWidth
+    : isColors
+      ? 40
+      : isTeam
+        ? mobile
+          ? 48
+          : 66
+        : mobile
+          ? 46
+          : 58;
   // The team view is two people and their profiles, each with a 14x10 ASCII
   // portrait on the left. The ESC footer is pinned to (y + h - 2), so the
   // dialog needs enough rows for the last card's portrait bottom to sit above
-  // the footer. 36 rows on desktop and 44 on mobile gives both portraits room
-  // with the footer under them; shorter frames made the footer collide with
-  // VIBHEK's portrait.
+  // the footer.
   const height = isSignal
     ? signalHeight
     : isTeam
       ? mobile
-        ? 44
+        ? 40
         : 36
       : isColors
         ? 17 + phosphors.length * 2
-        : mobile
-          ? 39
-          : 30;
+        : isHelp
+          ? mobile
+            ? 41
+            : 32
+          : isConfig
+            ? mobile
+              ? 39
+              : 32
+            : mobile
+              ? 39
+              : 30;
   const x = Math.floor((grid.cols - width) / 2);
   const y = isSignal
     ? Math.max(6, Math.floor((grid.rows - height) / 2))

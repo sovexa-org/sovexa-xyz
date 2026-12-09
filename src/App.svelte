@@ -486,7 +486,7 @@
     <div id="fallback">
       <p class="plain-note">
         GPU LINK DOWN. PLAIN RENDER.
-        <button onclick={() => location.reload()}>RECONNECT ↵</button>
+        <button type="button" onclick={() => location.reload()}>RECONNECT ↵</button>
         <a href="https://github.com/sovexa-org" target="_blank" rel="noopener noreferrer">SOVEXA ON GITHUB ↗</a>
       </p>
       <div bind:this={plainHost} class="plain-host"></div>
