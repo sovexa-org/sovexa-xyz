@@ -20,6 +20,7 @@
  * seed would make the same moment different on every visit.
  */
 
+import { clamp01, easeOutCubic, smoothstep } from "./easing";
 import { LOCKUP_EMBLEM_ART, WORDMARK_ROWS_ART } from "./wordmark";
 
 /** How long the sequence runs before handing over to the terminal. */
@@ -61,34 +62,6 @@ interface LockupTarget {
 function hash01(column: number, row: number): number {
   const value = Math.sin(column * 12.9898 + row * 78.233) * 43758.5453;
   return value - Math.floor(value);
-}
-
-/** Clamps a value into [0, 1].
- * @param value number value to clamp
- * @returns number the clamped value
- */
-function clamp01(value: number): number {
-  return Math.max(0, Math.min(1, value));
-}
-
-/** Cubic ease-out: a fast departure and a slow arrival.
- * @param value number progress in [0, 1]
- * @returns number eased progress
- */
-function easeOutCubic(value: number): number {
-  const clamped = clamp01(value);
-  return 1 - (1 - clamped) ** 3;
-}
-
-/** Smoothstep between two progress edges.
- * @param edge0 number progress at which the result starts rising
- * @param edge1 number progress at which it reaches one
- * @param value number current progress
- * @returns number eased progress in [0, 1]
- */
-function smoothstep(edge0: number, edge1: number, value: number): number {
-  const t = clamp01((value - edge0) / (edge1 - edge0));
-  return t * t * (3 - 2 * t);
 }
 
 /** Builds the lockup's target cells, centred for the given grid.

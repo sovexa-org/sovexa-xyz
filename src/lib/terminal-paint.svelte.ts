@@ -22,6 +22,7 @@ import { EmblemMarkFrames, MARK_COLS, MARK_ROWS } from "./emblem-mark.svelte";
 import { WORDMARK_ROWS_ART } from "./wordmark";
 import { paintLattice } from "./lattice.svelte";
 import { stationsFor, worldFor } from "./stations";
+import { easeOutCubic } from "./easing";
 import { TIMING } from "./timing";
 import { WORLD_GRAPHS } from "./world/control-flow-graph";
 import { paintAsciiGraph, asciiGraphCounts } from "./world/ascii-graph";
@@ -1463,7 +1464,13 @@ function paintDialog(deps: PaintDeps, out: Region[]): void {
   })();
   // The reference draws the dialog over the live screen instead of blanking
   // the field behind it, so the base layout stays visible around the box.
-  const progress = reduced ? 1 : Math.min(1, (state.now - state.dialogStart) / TIMING.DIALOG_OPEN);
+  // Was linear: the box grew at constant speed over 230ms, which reads as
+  // mechanical for a shape morph. Curving the progress through easeOutCubic
+  // is the canvas equivalent of the CSS ease-out a dialog entrance is
+  // documented to take - fast departure, slow arrival, so the box settles
+  // into place rather than crawling.
+  const rawProgress = reduced ? 1 : Math.min(1, (state.now - state.dialogStart) / TIMING.DIALOG_OPEN);
+  const progress = rawProgress === 1 ? 1 : easeOutCubic(rawProgress);
   let shown = Math.max(1, Math.floor(height * progress));
   // During a close the frame holds at its last opening extent for two thirds
   // of the 180ms so the content is readable while it is still framed, then
