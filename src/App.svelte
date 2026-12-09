@@ -26,6 +26,8 @@
   /** The canvas Threlte is currently rendering into. Published by
    * createRenderer, which is the only callback guaranteed to see it. */
   let canvasElement = $state<HTMLCanvasElement | null>(null);
+  /** Where the plain 2D render is mounted when WebGL is unavailable. */
+  let plainHost = $state<HTMLDivElement | null>(null);
 
   /** Creates the single WebGL renderer that every pass shares.
    *
@@ -334,6 +336,15 @@
   }
 
   onMount(() => {
+    // Probe WebGL before Threlte ever mounts: where no context can be had, the
+    // plain 2D render below is the whole UI, and skipping the Canvas keeps
+    // Three from logging its own context error on the way down. The boundary
+    // around the Canvas still covers the cases a probe cannot predict
+    // (context limit reached later, GPU process gone).
+    const probe = document.createElement("canvas");
+    const gl = probe.getContext("webgl2") ?? probe.getContext("webgl");
+    gl?.getExtension("WEBGL_lose_context")?.loseContext();
+    if (!gl) failed = true;
     const reduced = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
     const instance = new TerminalRuntime({ reduced });
     runtime = instance;
@@ -366,6 +377,16 @@
     prepareCanvas(canvas);
   });
 
+  // WebGL unavailable: the terminal's own 2D glyph canvas is the whole UI, so
+  // showing it keeps every dialog, command and graph usable without the CRT
+  // shader or the 3D world. Re-runs on gridGeneration because a resize builds
+  // a new canvas.
+  $effect(() => {
+    if (!failed || !runtime || !plainHost) return;
+    void runtime.gridGeneration;
+    plainHost.replaceChildren(runtime.grid.canvas);
+  });
+
 </script>
 
 <!-- Document metadata is static in index.html so crawlers see it without
@@ -378,7 +399,7 @@
     class="crt-host"
     style={`width:${hostSize.width}px;height:${hostSize.height}px`}
   >
-    {#if runtime}
+    {#if runtime && !failed}
       <!-- A throw while mounting the Canvas (WebGL unavailable, context
            limit, GPU process gone) used to take the whole app down:
            createRenderer constructs the WebGLRenderer inside the mount, so
@@ -439,10 +460,12 @@
   />
   {#if failed}
     <div id="fallback">
-      <p>THE VISUAL LINK IS UNAVAILABLE.</p>
-      <p>Enable WebGL, then reconnect to the Sovexa terminal.</p>
-      <button onclick={() => location.reload()}>RECONNECT ↵</button>
-      <a href="https://github.com/sovexa-org" target="_blank" rel="noopener noreferrer">SOVEXA ON GITHUB ↗</a>
+      <p class="plain-note">
+        GPU LINK DOWN. PLAIN RENDER.
+        <button onclick={() => location.reload()}>RECONNECT ↵</button>
+        <a href="https://github.com/sovexa-org" target="_blank" rel="noopener noreferrer">SOVEXA ON GITHUB ↗</a>
+      </p>
+      <div bind:this={plainHost} class="plain-host"></div>
     </div>
   {/if}
 </main>
