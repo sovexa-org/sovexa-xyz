@@ -824,21 +824,28 @@ function paintDock(deps: PaintDeps, out: Region[]): void {
   const left = bay.x + 2;
   const width = Math.max(12, bay.w - 4);
 
-  // Log first: what the session last said, revealed at reading speed.
-  const logLines = wrapText(state.log, Math.max(8, width - 2));
-  const logReveal = reduced ? Infinity : Math.floor((state.now - state.logAt) / TIMING.LOG_CHAR);
-  let consumed = 0;
-  logLines.slice(0, 2).forEach((line, index) => {
-    grid.text(
-      left,
-      bay.y + 1 + index,
-      (index === 0 ? "\u21B3 " : "  ") + line.slice(0, Math.max(0, logReveal - consumed)),
-      2,
-      0,
-      width,
-    );
-    consumed += line.length;
-  });
+  // Log first: what the session last said, revealed at reading speed. The
+  // coach banner, when active, replaces the log row so the hint lands in the
+  // row the reader already looks at for status; the log channel is paused
+  // for the duration of the tour.
+  if (state.coachActive) {
+    paintCoachBanner(deps, left, bay.y + 1, width);
+  } else {
+    const logLines = wrapText(state.log, Math.max(8, width - 2));
+    const logReveal = reduced ? Infinity : Math.floor((state.now - state.logAt) / TIMING.LOG_CHAR);
+    let consumed = 0;
+    logLines.slice(0, 2).forEach((line, index) => {
+      grid.text(
+        left,
+        bay.y + 1 + index,
+        (index === 0 ? "\u21B3 " : "  ") + line.slice(0, Math.max(0, logReveal - consumed)),
+        2,
+        0,
+        width,
+      );
+      consumed += line.length;
+    });
+  }
 
   // Then the prompt, on its own row, spanning the dock.
   const promptRow = bay.y + 3;
@@ -1553,44 +1560,57 @@ function paintCloseButton(deps: PaintDeps, out: Region[], x: number, y: number):
 }
 
 
-/** Paints the non-blocking SOVA coach banner across the top row of the grid,
- * when `state.coachActive` is true. The coach runs ALONGSIDE the terminal so
- * the user does the thing the current step asks for and watches the step
- * advance - no modal, no slideshow.
+/** Paints the non-blocking SOVA coach banner inside the dock's log bay when
+ * `state.coachActive` is true. The coach runs ALONGSIDE the terminal so the
+ * user does the thing the current step asks for and watches the step advance -
+ * no modal, no slideshow.
  *
- * Shape: `[mascot] HINT TEXT ... [ESC] SKIP`, one row tall, painted after
- * everything else so it lands on top of whatever row 0 held (which is empty
- * in the default layout: the status bay starts at row 1 on mobile and row 3
- * on desktop, leaving the top margin free).
+ * The banner lands on the first row of the dock (`bay.y + 1` on both
+ * breakpoints), which is the log channel - the row a reader already looks at
+ * for "what did I just do". Row 0 of the grid would be natural but the CRT
+ * shader's asymmetric barrel warp eats it (the layout comment on stations.ts
+ * is explicit about needing three rows of top margin for the status strip).
  *
  * The mascot glyph is the middle row of MASCOT_ROWS - the one-cell face
- * without its box - because a one-row banner has no room for three rows of
- * frame. The face reads as "SOVA is talking" against the terminal's chrome.
+ * without its frame - because a one-row banner has no room for the full
+ * three-row sprite. The face reads as "SOVA is talking" against the dock.
+ *
+ * This function is called from paintDock when the coach is active, in place
+ * of the normal log painting; one caller, one row, no overlap.
  *
  * @param deps PaintDeps paint context
+ * @param left number zero-based column to start painting from
+ * @param row number zero-based row to paint on
+ * @param width number banner width in cells
  * @returns void
  */
-function paintCoachBanner(deps: PaintDeps): void {
+function paintCoachBanner(deps: PaintDeps, left: number, row: number, width: number): void {
   const { state, grid } = deps;
-  if (!state.coachActive) return;
   const step = coachSteps[Math.max(0, Math.min(coachSteps.length - 1, state.coachStep))];
   if (!step) return;
-  // Mascot is the middle "face" row from the three-row sprite; one row of
-  // banner has no room for the frame. Wrapped in brackets so it still reads
-  // as a mini portrait at a glance.
+  // Mascot is the middle "face" row from the three-row sprite, wrapped in
+  // brackets so it still reads as a mini portrait at a glance.
   const face = `[${MASCOT_ROWS[1].slice(1, MASCOT_ROWS[1].length - 1)}]`;
   const skip = "[ESC] SKIP";
-  const left = 1;
-  const row = 0;
-  // Clear the banner row first in case a prior frame wrote something there.
-  grid.fill(0, row, grid.cols, 1, " ", 0, 0);
+  grid.fill(left, row, width, 1, " ", 0, 0);
+  grid.fill(left, row + 1, width, 1, " ", 0, 0);
   grid.text(left, row, face, 3, 0, face.length);
-  // Hint sits two cells right of the mascot. The right edge reserves space
-  // for [ESC] SKIP with a gap, so the hint never clips into the skip label.
+  // Wrap the hint into whatever horizontal budget remains right of the mascot.
+  // If the hint needs both rows, the skip label pins the second row's right
+  // edge; if it fits on one row, the skip label sits on the first row's right
+  // edge so the second row stays empty.
   const hintLeft = left + face.length + 1;
-  const hintBudget = Math.max(10, grid.cols - hintLeft - skip.length - 2);
-  grid.text(hintLeft, row, step.hint, 2, 0, hintBudget);
-  grid.text(grid.cols - skip.length - 1, row, skip, 2, 0, skip.length);
+  const hintBudget = Math.max(10, width - (hintLeft - left));
+  const lines = wrapText(step.hint, hintBudget);
+  grid.text(hintLeft, row, lines[0] ?? "", 3, 0, hintBudget);
+  if (lines.length > 1) {
+    const continuation = lines.slice(1).join(" ");
+    const skipLeft = left + width - skip.length;
+    grid.text(hintLeft, row + 1, continuation, 3, 0, skipLeft - hintLeft - 1);
+    grid.text(skipLeft, row + 1, skip, 2, 0, skip.length);
+  } else {
+    grid.text(left + width - skip.length, row, skip, 2, 0, skip.length);
+  }
 }
 /** Paints the whole terminal for one frame and returns its interactive regions.
  * @param deps PaintDeps paint context
@@ -1615,7 +1635,6 @@ export function paintTerminal(deps: PaintDeps): Region[] {
     grid.clearOutside(box);
   }
   paintDialog(deps, out);
-  paintCoachBanner(deps);
   return out;
 }
 
