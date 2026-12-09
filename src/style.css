@@ -19,6 +19,12 @@ body {
   background: #000000;
   color: #e7e7eb;
   color-scheme: dark;
+  /* Applied once on the root per the typography skill. Without it the custom
+     Terminal face renders thicker than designed on macOS retina, where the
+     fallback UI and the noscript are the only DOM text that would notice (the
+     canvas glyph atlas does its own rasterisation and is unchanged). */
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
 }
 
 body {
@@ -27,6 +33,11 @@ body {
   place-items: center;
   overflow-x: hidden;
   font-family: "Terminal", monospace;
+  /* Unitless so it scales with the font size. .plain-note inherits this when
+     "GPU LINK DOWN." plus the reconnect button plus the GitHub link wrap to a
+     second row on a narrow viewport; browser default (~1.2) was too tight for
+     a monospace face. The canvas renders at its own fixed cell height. */
+  line-height: 1.5;
 }
 
 /* The mount point is a non-semantic wrapper; display:contents removes its box
