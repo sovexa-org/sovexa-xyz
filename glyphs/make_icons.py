@@ -137,7 +137,7 @@ def social_card():
     for x in range(64, width - 64, 10):
         draw.line((x, rule_y, x + 5, rule_y), fill=INK_FAINT, width=1)
     draw.text((64, rule_y + 14), "IDAMCP 2.0 / IDA 9.5 / PYTHON 3.14", font=small, fill=INK_HI)
-    footer = "MIT LICENCE"
+    footer = "MIT LICENSE"
     fw = draw.textlength(footer, font=small)
     draw.text((width - 64 - fw, rule_y + 14), footer, font=small, fill=INK_MID)
 
@@ -449,7 +449,7 @@ def embed_board(width=1200, height=630):
     for x in range(56, width - 56, 10):
         draw.line((x, rule_y, x + 5, rule_y), fill=INK_FAINT, width=1)
     draw.text((56, rule_y + 12), "IDAMCP 2.0 / IDA 9.5 / PYTHON 3.14", font=mono_hi_sm, fill=INK_HI)
-    footer = "MIT LICENCE  /  sovexa.xyz"
+    footer = "MIT LICENSE  /  sovexa.xyz"
     fw = draw.textlength(footer, font=mono_hi_sm)
     draw.text((width - 56 - fw, rule_y + 12), footer, font=mono_hi_sm, fill=INK_MID)
 

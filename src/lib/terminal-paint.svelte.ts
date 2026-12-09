@@ -693,7 +693,7 @@ function paintGraph(deps: PaintDeps): void {
   // second (the stronger of the two) so the bay ends on breathing room above
   // and the one strong line below.
   const tagline = mode.lines[1] ?? mode.lines[0];
-  // Tone 2, not 7: tone 7 (same as the footer's MIT LICENCE) was almost
+  // Tone 2, not 7: tone 7 (same as the footer's MIT LICENSE) was almost
   // unreadable through the bloom. The blank row above the tagline carries the
   // "separate from stats" signal; the tone stays normal so the line is legible.
   if (tagline) grid.text(left, bay.y + bay.h - 1, tagline, 2, 0, width);
@@ -870,7 +870,7 @@ function paintDock(deps: PaintDeps, out: Region[]): void {
   // for large). Bumped to tone 2 (#a8a8a8) to reach 8.83:1 and match the dock
   // stamp beside it. The rule divider on line 866 keeps tone 7 because it is
   // decorative, not semantic text.
-  if (!state.mobile) grid.text(left + width - 10, stampRow, "MIT LICENCE", 2, 0, 11);
+  if (!state.mobile) grid.text(left + width - 10, stampRow, "MIT LICENSE", 2, 0, 11);
   // Removed PINNED/OPS counters - the examples list and the ALL KEYS dialog
   // surface the same information where a user who cares about it will look.
 }
