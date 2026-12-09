@@ -75,6 +75,21 @@ body {
 }
 /* stylelint-enable systomic/focus-visible */
 
+/* Focus arrival cue for the terminal. The canvas's own outline was removed
+   above so the reference-faithful CRT bezel is not framed by a browser default,
+   but a keyboard user who tabs to the canvas needs to see that the keyboard
+   now targets the terminal. The in-canvas focus marker that terminal-paint
+   draws (tone 5 on backdrop 4) only shows once a control is SELECTED, which
+   is one keystroke later. A soft phosphor glow around the host wrapper is the
+   missing arrival cue: it uses :focus-within rather than :focus-visible so it
+   covers both tab arrival and arrow navigation, and it uses a tone drawn from
+   the palette itself so it reads as part of the CRT rather than a native ring.
+   The rule is reduced-motion-safe because it is static (no transition). */
+.crt-host:focus-within {
+  box-shadow: 0 0 0 2px rgba(168, 175, 184, 0.7);
+  border-radius: 4px;
+}
+
 .accessible {
   position: absolute;
   width: 1px;
