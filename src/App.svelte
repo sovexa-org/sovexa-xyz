@@ -379,29 +379,37 @@
     style={`width:${hostSize.width}px;height:${hostSize.height}px`}
   >
     {#if runtime}
-      {#key runtime.gridGeneration}
-      <Canvas {createRenderer} autoRender={false} dpr={[0.7, 1.6]}>
-        <Scene
-          grid={runtime.grid}
-          mode={runtime.state.mode}
-          palette={runtime.state.palette}
-          auto={runtime.state.auto}
-          reduced={runtime.reduced}
-          rotation={runtime.state.rotation}
-          curvature={runtime.state.lens}
-          glow={runtime.state.glow}
-          gain={runtime.state.gain}
-          crt={runtime.state.crt}
-          boot={runtime.state.boot}
-          worldVisibility={runtime.state.worldVisibility}
-          mosaic={runtime.state.mosaic ? 1 : 0}
-          scan={runtime.state.scanning ? runtime.state.scanProgress : -1}
-          worldRect={runtime.worldRect}
-          onReady={(handle) => runtime?.setSceneHandle(handle)}
-          onError={() => (failed = true)}
-        />
-      </Canvas>
-      {/key}
+      <!-- A throw while mounting the Canvas (WebGL unavailable, context
+           limit, GPU process gone) used to take the whole app down:
+           createRenderer constructs the WebGLRenderer inside the mount, so
+           the error escaped before the fallback below could ever render.
+           The boundary contains it to this subtree and flips the same
+           failed flag the Scene's own onError uses. -->
+      <svelte:boundary onerror={() => (failed = true)}>
+          {#key runtime.gridGeneration}
+          <Canvas {createRenderer} autoRender={false} dpr={[0.7, 1.6]}>
+            <Scene
+              grid={runtime.grid}
+              mode={runtime.state.mode}
+              palette={runtime.state.palette}
+              auto={runtime.state.auto}
+              reduced={runtime.reduced}
+              rotation={runtime.state.rotation}
+              curvature={runtime.state.lens}
+              glow={runtime.state.glow}
+              gain={runtime.state.gain}
+              crt={runtime.state.crt}
+              boot={runtime.state.boot}
+              worldVisibility={runtime.state.worldVisibility}
+              mosaic={runtime.state.mosaic ? 1 : 0}
+              scan={runtime.state.scanning ? runtime.state.scanProgress : -1}
+              worldRect={runtime.worldRect}
+              onReady={(handle) => runtime?.setSceneHandle(handle)}
+              onError={() => (failed = true)}
+            />
+          </Canvas>
+          {/key}
+      </svelte:boundary>
     {/if}
   </div>
   <div bind:this={copyNode} class="accessible" role="document" aria-label="Current product content"></div>
