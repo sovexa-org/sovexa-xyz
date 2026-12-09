@@ -375,6 +375,18 @@
     const canvas = canvasElement;
     if (!canvas || !runtime) return;
     prepareCanvas(canvas);
+    // A context that was created can still be lost later (GPU reset, context
+    // limit, driver hiccup on a remount). THREE's own handler calls
+    // preventDefault and logs, but nothing would switch the app to the plain
+    // render, so the terminal would sit on a dead canvas. Treat a loss like a
+    // create failure: flip the same flag, unmount the Canvas and show the 2D
+    // render of the same session.
+    const onContextLost = (event: Event): void => {
+      event.preventDefault();
+      failed = true;
+    };
+    canvas.addEventListener("webglcontextlost", onContextLost, false);
+    return () => canvas.removeEventListener("webglcontextlost", onContextLost, false);
   });
 
   // WebGL unavailable: the terminal's own 2D glyph canvas is the whole UI, so
