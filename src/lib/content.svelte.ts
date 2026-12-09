@@ -410,35 +410,36 @@ export const team: Member[] = [
     role: "FOUNDER",
     note: "Started Sovexa.",
     bio: "Started Sovexa and builds the reversing tools, starting with idamcp: IDA Pro behind one MCP code tool, driven through headless idalib. Also makes dither-ui, a React kit of ordered-dither components.",
-    // Rendered from github.com/drvova.png with half-block + shade encoding so
-    // one 14x10 cell carries both 2x vertical subpixels (▀ ▄ █) and 3-level
-    // shade density (░ ▒ ▓), plus a per-cell phosphor tone (7 dim / 2 mid /
-    // 1 bright). Two axes of shading on the same grid: block pattern picks
-    // the sub-pixel position, tone picks the brightness.
+    // Rendered from github.com/drvova.png after a border flood-fill keyed the
+    // sky and sea out (smooth-gradient growth, stopped by the cartoon's ink
+    // outline), then cropped to the subject and encoded as half-blocks with
+    // per-cell phosphor tones. The black background is real negative space
+    // now, so the wolf reads as a figure rather than a texture filling the
+    // tile.
     avatar: {
       glyphs: [
-        "\u2593\u2593\u2593\u2593\u2593\u2593\u2593\u2593\u2593\u2593\u2592\u2592\u2592\u2592",
-        "\u2593\u2593\u2593\u2593\u2593\u2592\u2592\u2592\u2592\u2592\u2592\u2592\u2592\u2592",
-        "\u2593\u2593\u2593\u2593\u2592\u2593\u2593\u2593\u2593\u2592\u2592\u2592\u2592\u2592",
-        "\u2593\u2593\u2593\u2591 \u2580\u2591\u2592\u2593\u2593\u2592\u2592\u2592\u2592",
-        "\u2593\u2593\u2593\u2591  \u2580  \u2580\u2580\u2580\u2580\u2593",
-        "\u2593\u2593\u2592 \u2580\u2584\u2584    \u2584\u2584\u2593",
-        "\u2580\u2592\u2591\u2591\u2591\u2591\u2591\u2580\u2580  \u2584\u2592\u2593",
-        "\u2584\u2584\u2591  \u2591\u2584\u2584\u2591\u2591\u2591\u2593\u2593\u2593",
-        "\u2593\u2593\u2580\u2584\u2584\u2591\u2580\u2584\u2591\u2584\u2592\u2593\u2593\u2593",
-        "\u2591\u2580\u2591\u2591\u2591\u2591\u2591\u2591\u2591\u2580\u2580\u2591\u2591\u2591",
+        "      \u2584\u2584\u2584     ",
+        "      \u2592\u2593\u2593\u2593\u2591   ",
+        "    \u2584\u2584\u2580\u2592\u2591\u2591\u2593\u2591  ",
+        "     \u2591\u2584\u2591  \u2580\u2584\u2584 ",
+        "    \u2591\u2591\u2592\u2592\u2592\u2580 \u2580\u2591 ",
+        "  \u2591\u2584\u2591\u2591\u2592\u2592\u2591\u2591\u2591\u2580  ",
+        "   \u2584\u2580 \u2580\u2580  \u2592   ",
+        "  \u2584\u2591  \u2580\u2580  \u2591\u2584  ",
+        " \u2591\u2591  \u2584\u2592\u2592\u2592\u2584 \u2580\u2591 ",
+        "    \u2591\u2580\u2580\u2580\u2580\u2580  \u2580 ",
       ],
       tones: [
-        "11111111111222",
-        "11111111222222",
-        "11111111112222",
-        "11120121111212",
-        "11170070021221",
-        "11107770000271",
-        "71277777700721",
-        "21100777721111",
-        "11777777772111",
-        "22277777777722",
+        "00000071100000",
+        "00000011112000",
+        "00007772111200",
+        "00000277007770",
+        "00002222270270",
+        "00777222222700",
+        "00077077001000",
+        "00720077002200",
+        "07100222270220",
+        "00001272220020",
       ],
     },
     links: [
