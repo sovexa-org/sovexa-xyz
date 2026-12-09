@@ -45,6 +45,12 @@ const assetVersions = {
 };
 
 const ORIGIN = "https://sovexa.xyz";
+// Node 24.19 (this project's floor, matched by the deploy workflow's actions/setup-node
+// default LTS) does not expose the Temporal global, nor behind any experimental flag. Lint
+// wants Temporal.Now.plainDateISO() instead of new Date(); the directive comes off the day
+// Node ships it unflagged. Used once to stamp sitemap <lastmod>, which only cares about
+// today's calendar date.
+// oxlint-disable-next-line systomic/prefer-temporal
 const now = new Date().toISOString().slice(0, 10);
 
 const segments = [
