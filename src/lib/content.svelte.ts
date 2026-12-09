@@ -32,6 +32,7 @@ export type DialogId =
   | "message"
   | "signal"
   | "team"
+  | "tutorial"
   | null;
 
 interface TerminalMode {
@@ -525,7 +526,37 @@ export const shortcuts: Array<[string, string]> = [
   ["SHIFT + ARROWS", "ROTATE THE 3D IMAGE"],
   ["+ - / R / S", "ZOOM / RESET / SCAN"],
   ["B / /", "REPLAY INTRO / COMMAND LINE"],
-  ["ESC / ? / K", "CLOSE / KEYS / HIDDEN STRING"],
+  ["ESC / ? / H / K", "CLOSE / KEYS / TOUR / SIGNAL"],
+];
+
+/** A small ASCII mascot shown by the tutorial dialog. Its name is SOVA, which
+ * echoes the lab's name and is also Slavic for "owl" - fits the lab's reversing
+ * aesthetic (nocturnal, watchful, reads what others overlook).
+ *
+ * Three rows of five columns. Every glyph lives in EXTENDED_GLYPHS already so
+ * no new atlas entry is needed; the middle dot is U+00B7, the frame is box
+ * drawing. */
+export const MASCOT_ROWS: readonly string[] = [
+  "\u250C\u2500\u2500\u2500\u2510",
+  "\u2502\u00B7_\u00B7\u2502",
+  "\u2514\u2500\u2500\u2500\u2518",
+];
+
+/** Five-step tour of the terminal, read aloud by the SOVA mascot. The tour
+ * exists because the opening frame carries a lot of information at once and a
+ * first-time visitor has no clear entry point. Each step orients the reader to
+ * one surface rather than describing the whole screen.
+ *
+ * Lines are capped at 44 characters so a mobile dialog (48 cols wide, 4 cols
+ * of frame padding) renders them without wrapping mid-word. Where a line runs
+ * longer, the painter uses `wrapText` and the natural break lands between
+ * clauses. */
+export const tutorialSteps: readonly string[] = [
+  "HI. I'M SOVA. THE SOVEXA TERMINAL LOOKS BUSY. IT ISN'T. I'LL SHOW YOU.",
+  "THE STRIP OF LANES AT THE TOP IS THREE SEGMENTS. PRESS 1, 2 OR 3 TO SWITCH.",
+  "EACH SEGMENT HAS ITS OWN EXAMPLES. PRESS E FOR THE LIST.",
+  "TYPE INTO THE PROMPT TO OPEN ANYTHING BY NAME. TRY: IDAMCP, THEN ENTER.",
+  "PRESS ? FOR THE KEY MAP. ESC CLOSES ANY WINDOW. GO EXPLORE.",
 ];
 
 /** Appends the example's prompt block to its body copy.

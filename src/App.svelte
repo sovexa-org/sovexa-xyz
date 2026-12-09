@@ -146,6 +146,16 @@
       event.preventDefault();
       return;
     }
+    if (event.key.startsWith("Arrow") && state.dialog === "tutorial") {
+      // In the SOVA tour, Left walks one step back and Right advances; the
+      // other arrow keys are swallowed so a tour reader cannot accidentally
+      // move focus behind the dialog to the covered terminal.
+      event.preventDefault();
+      state.keyboard = true;
+      if (event.key === "ArrowRight") instance.nextTutorialStep();
+      else if (event.key === "ArrowLeft") instance.prevTutorialStep();
+      return;
+    }
     if (event.key.startsWith("Arrow")) {
       event.preventDefault();
       state.keyboard = true;
@@ -245,6 +255,7 @@
       g: () => instance.link("start"),
       k: () => instance.open("signal"),
       w: () => instance.open("team"),
+      h: () => instance.openTutorial(),
       p: () => {
         if (state.dialog === "signal") instance.toggleSignal();
       },

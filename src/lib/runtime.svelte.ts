@@ -10,6 +10,7 @@ import {
   phosphors,
   cases,
   shortcuts,
+  tutorialSteps,
   team,
   type CaseStudy,
   type CategoryId,
@@ -338,9 +339,11 @@ export class TerminalRuntime {
             ? "guide-return"
             : dialog === "colors"
               ? `color-${this.state.color}`
-              : dialog === "list" || dialog === "saved"
-                ? "@list"
-                : "@detail";
+              : dialog === "tutorial"
+                ? "tutorial-advance"
+                : dialog === "list" || dialog === "saved"
+                  ? "@list"
+                  : "@detail";
     if (dialog === "signal") {
       this.signal.open(this.state.dialogStart);
       this.setStatus(
@@ -356,6 +359,7 @@ export class TerminalRuntime {
    */
   close = (then: (() => void) | null = null): void => {
     if (!this.state.dialog) return;
+    if (this.state.dialog === "tutorial") this.markTourSeen();
     if (this.state.dialog === "signal") this.signal.close();
     if (this.reduced) {
       this.state.dialog = null;
@@ -651,6 +655,84 @@ export class TerminalRuntime {
     );
   };
 
+  /** Opens the five-step SOVA tour. Resets the step counter so the tour always
+   * starts at step 1; the auto-open on first visit and the H key both reach
+   * this.
+   * @returns void
+   */
+  openTutorial = (): void => {
+    this.state.tutorialStep = 0;
+    this.open("tutorial");
+  };
+
+  /** Advances the tour to its next step. Past the last step it closes the
+   * dialog and marks the tour as seen so the auto-open never fires again.
+   * @returns void
+   */
+  nextTutorialStep = (): void => {
+    const last = tutorialSteps.length - 1;
+    if (this.state.tutorialStep >= last) {
+      this.markTourSeen();
+      this.close();
+      return;
+    }
+    this.state.tutorialStep += 1;
+  };
+
+  /** Walks one step back through the tour. Clamped at 0; on step 1 the key
+   * does nothing so a reader does not accidentally re-enter the dialog's
+   * opening state.
+   * @returns void
+   */
+  prevTutorialStep = (): void => {
+    this.state.tutorialStep = Math.max(0, this.state.tutorialStep - 1);
+  };
+
+  /** Writes the 'tour seen' marker to localStorage so the auto-open never
+   * re-fires on a return visit. Guarded against SSR and against storage
+   * APIs blocked by private-mode or site data settings. */
+  private markTourSeen(): void {
+    try {
+      window.localStorage?.setItem("sovexa-tour-seen", "1");
+    } catch {
+      // Storage blocked (private browsing, site data denied); the tour will
+      // simply auto-open again next session, which is a harmless degradation.
+    }
+  }
+
+  /** True if the tour has been shown to this visitor (via localStorage flag)
+   * or if storage is unreadable. Guarded against SSR. */
+  private tourSeen(): boolean {
+    try {
+      return window.localStorage?.getItem("sovexa-tour-seen") === "1";
+    } catch {
+      return true;
+    }
+  }
+
+  /** Guard so `scheduleFirstVisitTour` fires its setTimeout exactly once per
+   * mount; the first `state.ready` transition sets it true, later transitions
+   * (an intro replay, a close) skip the scheduling path. */
+  private tourScheduled = false;
+
+  /** Opens the tour ~1.6 s after the ready signal fires on a first visit.
+   * Returning visitors (localStorage flag set) never see it; the H key or the
+   * TOUR command still reach it on demand. The delay lets the reveal animation
+   * settle so the opening frame reads as finished before the dialog covers it.
+   * Any dialog the visitor opens in that window cancels the auto-open; the
+   * timer itself is not cleared, the callback checks state at fire time. */
+  private scheduleFirstVisitTour(now: number): void {
+    if (this.tourScheduled) return;
+    if (this.tourSeen()) return;
+    void now; // retained for symmetry with other tick-triggered helpers
+    this.tourScheduled = true;
+    setTimeout(() => {
+      if (this.state.dialog !== null) return;
+      if (this.tourSeen()) return;
+      this.openTutorial();
+    }, 1600);
+  }
+
   /** Skips the intro or jumps the reveal to its end.
    * @returns void
    */
@@ -917,6 +999,7 @@ export class TerminalRuntime {
     else if (["ABOUT", "SOVEXA", "LAB-STORY", "STORY"].includes(word)) this.open("overview");
     else if (["TEAM", "WHO", "PEOPLE", "FOUNDERS"].includes(word)) this.open("team");
     else if (word === "HELP" || word === "?") this.open("help");
+    else if (["TOUR", "TUTORIAL", "GUIDE", "HOW"].includes(word)) this.openTutorial();
     else if (["ACCESS", "LICENCE", "LICENSE", "REQUIRES", "4", "04"].includes(word)) this.open("free", freePlan);
     else if (["CONFIG", "DISPLAY", "THEME", "5", "05"].includes(word)) this.open("config");
     else if (word === "SOUND" || word === "MUTE") void this.toggleSound();
@@ -1169,6 +1252,7 @@ export class TerminalRuntime {
       state.pageStart = now;
       state.pendingFocus = state.mode;
       document.body.dataset.ready = "true";
+      this.scheduleFirstVisitTour(now);
     }
     if (state.scanning) {
       const progress = this.scanStartedAt ? Math.min(1, (now - this.scanStartedAt) / 3000) : -1;
@@ -1263,6 +1347,7 @@ export class TerminalRuntime {
         else this.focusCommand();
       },
       focusCommand: this.focusCommand,
+      nextTutorialStep: this.nextTutorialStep,
       audio: this.audio,
     };
   }
@@ -1293,6 +1378,7 @@ export class TerminalRuntime {
       this.state.dialog === "signal" ? String(this.signal.playing) : "",
       this.state.listPage,
       this.state.detailPage,
+      this.state.dialog === "tutorial" ? this.state.tutorialStep : "",
     ].join("\u0000");
     if (signature === this.lastMirror) return;
     this.lastMirror = signature;
@@ -1381,6 +1467,14 @@ export class TerminalRuntime {
             member.links.map((entry) => `${entry.label}: ${entry.href}`).join(". "),
         )
         .join("\n\n");
+    }
+    if (dialog === "tutorial") {
+      const step = Math.max(0, Math.min(tutorialSteps.length - 1, state.tutorialStep));
+      return (
+        `Sova, the terminal's guide. Step ${step + 1} of ${tutorialSteps.length}. ` +
+        `${tutorialSteps[step]} ` +
+        "Space or Enter to advance. Left arrow to go back. Escape to close."
+      );
     }
     if (dialog === "list" || dialog === "saved") {
       return this.listFor(dialog === "saved")
