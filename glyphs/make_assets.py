@@ -6,7 +6,6 @@ that geometry:
 
   src/lib/emblem.ts           path data + mark grid, for the terminal sampler
   public/icon.svg             page icon on the phosphor black square
-  public/icon-light.svg       the same icon for a light surface
   public/emblem.svg           the bare mark, currentColor
   glyphs/logos/emblem-*.svg   the mark in each palette ink
   glyphs/logos/wordmark-*.svg the mark beside the VovaWare letterforms
@@ -131,12 +130,6 @@ icon = (
     f'<path fill="{INK["white"]}" d="{PATH}"/></g></svg>'
 )
 (REPO / "public" / "icon.svg").write_text(icon, encoding="utf-8")
-(REPO / "public" / "icon-light.svg").write_text(
-    icon.replace(f'fill="{INK["black"]}"', 'fill="#EFF1F2"').replace(
-        f'fill="{INK["white"]}"', f'fill="{INK["black"]}"'
-    ),
-    encoding="utf-8",
-)
 (REPO / "public" / "emblem.svg").write_text(emblem_svg("currentColor"), encoding="utf-8")
 
 logos = ROOT / "logos"
@@ -219,5 +212,5 @@ def wordmark_ts():
 
 print(f"emblem {VIEW_W}x{VIEW_H}, {len(PATH)} chars of path data")
 print(f"mark grid {MARK_COLS}x{MARK_ROWS} raster rows -> {MARK_ROWS // 2} glyph rows")
-print("wrote src/lib/emblem.ts, src/lib/wordmark.ts, public/icon.svg, public/icon-light.svg, public/emblem.svg")
+print("wrote src/lib/emblem.ts, src/lib/wordmark.ts, public/icon.svg, public/emblem.svg")
 print(f"wrote {len(INK) * 5} emblem SVGs, {len(INK)} wordmarks, specimen.svg")
