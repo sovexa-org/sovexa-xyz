@@ -186,8 +186,6 @@ def wordmark_ts():
         " * the header band.",
         " */",
         "",
-        f"export const WORDMARK_COLS = {WORDMARK['cols']};",
-        "",
         "export const WORDMARK_ROWS_ART: readonly string[] = [",
         pattern,
         "];",
