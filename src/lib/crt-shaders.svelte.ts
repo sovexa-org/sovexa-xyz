@@ -1,4 +1,4 @@
-/** TSL fullscreen composite and CRT glass materials for WebGPU (WGSL) and WebGL 2 (GLSL).
+/** TSL fullscreen CRT glass material for WebGPU (WGSL) and WebGL 2 (GLSL).
  *
  * All texture sampling uses explicit mip level reads (`level(...)`) and `select()`
  * masks rather than early returns or non-uniform control flow branches, keeping the
@@ -6,7 +6,7 @@
  * Chrome, Edge, Firefox and Safari.
  */
 
-import { type Texture, Vector2, Vector3, Vector4 } from "three";
+import { type Texture, Vector2, Vector3 } from "three";
 import {
   abs,
   clamp,
@@ -43,20 +43,6 @@ import {
   type UniformNode,
 } from "three/webgpu";
 
-/** Mutable uniforms driving the ASCII/world compositing pass. */
-export interface CompositeMaterialHandle {
-  material: NodeMaterial;
-  uUI: TextureNode;
-  uWorld: TextureNode;
-  uGlyphs: TextureNode;
-  uGrid: UniformNode<"vec2">;
-  uSourceSize: UniformNode<"vec2">;
-  uRect: UniformNode<"vec4">;
-  uVisibility: UniformNode<"float">;
-  uMosaic: UniformNode<"float">;
-  uScan: UniformNode<"float">;
-}
-
 /** Mutable uniforms driving the CRT phosphor, curvature and scanline pass. */
 export interface GlassMaterialHandle {
   material: NodeMaterial;
@@ -74,100 +60,7 @@ export interface GlassMaterialHandle {
   uBoot: UniformNode<"float">;
 }
 
-/** Builds the fullscreen ASCII + world compositing pass material in TSL.
- * Canvas-backed textures (`uUI` and `uGlyphs`) must set `flipY = false` so top-down
- * `screenUV` coordinates agree identically across both WebGPU and WebGL 2 backends.
- * @param ui Texture initial glyph-grid canvas texture
- * @param world Texture world render-target color texture
- * @param glyphs Texture 16-glyph density ramp texture
- * @returns CompositeMaterialHandle material and live uniform handles
- */
-export function createCompositeMaterial(
-  ui: Texture,
-  world: Texture,
-  glyphs: Texture,
-): CompositeMaterialHandle {
-  const uUI = uniformTexture(ui);
-  const uWorld = uniformTexture(world);
-  const uGlyphs = uniformTexture(glyphs);
-  const uGrid = uniform(new Vector2(1, 1));
-  const uSourceSize = uniform(new Vector2(1, 1));
-  const uRect = uniform(new Vector4());
-  const uVisibility = uniform(1);
-  const uMosaic = uniform(0);
-  const uScan = uniform(0);
-
-  const cell = screenUV.mul(uGrid);
-  const uiColor = texture(uUI, screenUV, 0).rgb;
-
-  const index = floor(cell).sub(uRect.xy);
-  const sampleUv = index.add(0.5).div(max(uRect.zw, vec2(1.0)));
-  const d = vec2(1.0).div(max(uSourceSize, vec2(1.0)));
-
-  const s0 = texture(uWorld, sampleUv, 0).rgb;
-  const s1 = texture(uWorld, sampleUv.add(vec2(d.x.mul(3.0), 0.0)), 0).rgb;
-  const s2 = texture(uWorld, sampleUv.sub(vec2(d.x.mul(3.0), 0.0)), 0).rgb;
-  const s3 = texture(uWorld, sampleUv.add(vec2(0.0, d.y.mul(4.0))), 0).rgb;
-  const s4 = texture(uWorld, sampleUv.sub(vec2(0.0, d.y.mul(4.0))), 0).rgb;
-  const dilated = max(max(max(s0, s1), max(s2, s3)), s4);
-
-  const rawIntensity = dot(dilated, vec3(0.299, 0.587, 0.114));
-  const scaled = rawIntensity.mul(2.25);
-  // Guard pow(0, 0.7) because strict WGSL implementations can produce NaN at zero.
-  const baseLuminance = select(
-    scaled.greaterThan(1e-5),
-    clamp(pow(max(scaled, 1e-5), 0.7), 0.0, 1.0),
-    0.0,
-  );
-  const scanBoost = float(0.45).mul(
-    float(1.0).sub(smoothstep(0.0, 1.3, abs(cell.y.sub(uRect.y.add(uScan.mul(uRect.w)))))),
-  );
-  const scanActive = uScan.greaterThanEqual(0.0).and(rawIntensity.greaterThan(0.008));
-  const luminance = select(scanActive, min(1.0, baseLuminance.add(scanBoost)), baseLuminance);
-
-  const glyphIndex = floor(luminance.mul(15.99));
-  const within = fract(cell);
-  const glyph = texture(uGlyphs, vec2(glyphIndex.add(within.x).div(16.0), within.y), 0).r;
-
-  const mosaicLevel = step(0.1, luminance).mul(float(0.35).add(step(0.5, luminance).mul(0.65)));
-  const mosaicCellMask = step(0.1, within.x)
-    .mul(step(within.x, 0.9))
-    .mul(step(0.05, within.y))
-    .mul(step(within.y, 0.95));
-  const mosaic = mosaicLevel.mul(mosaicCellMask);
-  const ink = mix(glyph, mosaic, uMosaic);
-  const projected = vec3(0.91).mul(ink).mul(float(0.28).add(luminance.mul(0.85)));
-
-  const inWorld = uVisibility
-    .greaterThan(0.001)
-    .and(cell.x.greaterThanEqual(uRect.x))
-    .and(cell.x.lessThan(uRect.x.add(uRect.z)))
-    .and(cell.y.greaterThanEqual(uRect.y))
-    .and(cell.y.lessThan(uRect.y.add(uRect.w)));
-
-  const outputColor = select(inWorld, max(uiColor, projected.mul(uVisibility)), uiColor);
-
-  const material = new NodeMaterial();
-  material.depthTest = false;
-  material.depthWrite = false;
-  material.vertexNode = vec4(positionGeometry.xy, 0.0, 1.0);
-  material.fragmentNode = vec4(outputColor, 1.0);
-
-  return {
-    material,
-    uUI,
-    uWorld,
-    uGlyphs,
-    uGrid,
-    uSourceSize,
-    uRect,
-    uVisibility,
-    uMosaic,
-    uScan,
-  };
-}
-
-/** Multi-tap mip bloom helper over the offscreen composited terminal buffer.
+/** Multi-tap mip bloom helper over the terminal grid texture.
  * @param tex TextureNode source terminal buffer with mipmaps enabled
  * @param sampleUv Node<"vec2"> normalized top-down UV coordinates
  * @param lod number fractional mipmap level to sample
@@ -194,7 +87,7 @@ function sampleBloomLod(
 }
 
 /** Builds the fullscreen CRT glass pass material in TSL (lens, phosphor, bloom, scanlines).
- * @param terminal Texture mipmapped composited terminal texture
+ * @param terminal Texture mipmapped terminal texture
  * @returns GlassMaterialHandle material and live uniform handles
  */
 export function createGlassMaterial(terminal: Texture): GlassMaterialHandle {

@@ -1,6 +1,5 @@
 export const CELL_WIDTH = 13;
 export const CELL_HEIGHT = 18;
-const ATLAS_GLYPH_COUNT = 16;
 /** Pixel size the atlas draws at, and the horizontal condense applied to it.
  * Both are fitted to this face: VovaWare's advance is 0.78em, so at 17px an
  * uncondensed glyph is 13.3px wide and touches its neighbour. At 0.9 the widest
@@ -42,15 +41,12 @@ export const GLYPH_SET: string[] = Array.from({ length: 95 }, (_, index) =>
 
 export const GLYPH_INDEX = new Map(GLYPH_SET.map((glyph, index) => [glyph, index]));
 
-export const DENSITY_RAMP = " .,:;-=+*ox%#@MW";
-
 /** Atlases keyed by font family and tone, so a grid rebuild reuses the
  * raster instead of redrawing every glyph strip. The atlas depends only on
  * the font stack, never on the grid size, so a breakpoint crossing should
  * not pay for it twice.
  */
 const atlasCache = new Map<string, HTMLCanvasElement[]>();
-const densityAtlasCache = new Map<string, HTMLCanvasElement>();
 
 /** Returns the tone atlases for a font stack, building them once.
  * @param fontFamily string font stack resolved by the browser
@@ -115,34 +111,5 @@ function buildGlyphAtlas(color: string, fontFamily: string): HTMLCanvasElement {
       context.restore();
     }
   });
-  return canvas;
-}
-
-/** Rasterises the 16-step luminance ramp sampled by the ASCII compositor.
- * @param fontFamily string font stack resolved by the browser
- * @returns HTMLCanvasElement strip of 16 density glyphs
- */
-export function buildDensityAtlas(fontFamily: string): HTMLCanvasElement {
-  const cached = densityAtlasCache.get(fontFamily);
-  if (cached) return cached;
-  const canvas = document.createElement("canvas");
-  canvas.width = CELL_WIDTH * ATLAS_GLYPH_COUNT;
-  canvas.height = CELL_HEIGHT;
-  const context = canvas.getContext("2d");
-  if (!context) throw new Error("2D canvas context unavailable for density atlas");
-  context.fillStyle = "#000";
-  context.fillRect(0, 0, canvas.width, canvas.height);
-  context.fillStyle = "#fff";
-  context.font = `${ATLAS_FONT_SIZE}px ${fontFamily}`;
-  context.textAlign = "center";
-  context.textBaseline = "middle";
-  for (let index = 0; index < ATLAS_GLYPH_COUNT; index += 1) {
-    context.save();
-    context.translate(index * CELL_WIDTH + CELL_WIDTH / 2, CELL_HEIGHT * 0.5);
-    context.scale(ATLAS_CONDENSE, 1);
-    context.fillText(DENSITY_RAMP[index], 0, 0);
-    context.restore();
-  }
-  densityAtlasCache.set(fontFamily, canvas);
   return canvas;
 }

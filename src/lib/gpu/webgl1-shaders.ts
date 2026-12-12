@@ -8,107 +8,12 @@ precision mediump float;
 #endif
 `;
 
-export const WGL1_TONE_VERTEX = /* glsl */ `
-attribute vec3 aPosition;
-attribute vec3 aNormal;
-uniform mat4 uModel;
-uniform mat4 uViewProj;
-varying vec3 vNormal;
-varying vec3 vWorldPos;
-void main() {
-  vec4 world = uModel * vec4(aPosition, 1.0);
-  vWorldPos = world.xyz;
-  vNormal = mat3(uModel) * aNormal;
-  gl_Position = uViewProj * world;
-}
-`;
-
-export const WGL1_TONE_FRAGMENT = PRECISION_HEADER + /* glsl */ `
-uniform float uTone;
-uniform float uScan;
-varying vec3 vNormal;
-varying vec3 vWorldPos;
-void main() {
-  float diffuse = max(dot(normalize(vNormal), normalize(vec3(-0.4, 0.8, 1.3))), 0.0);
-  float light = uTone * (0.35 + 0.65 * diffuse);
-  if (uScan >= 0.0) {
-    light += 0.45 * (1.0 - smoothstep(0.015, 0.22, abs(vWorldPos.y - uScan)));
-  }
-  gl_FragColor = vec4(vec3(light), 1.0);
-}
-`;
-
-export const WGL1_FLAT_VERTEX = /* glsl */ `
-attribute vec3 aPosition;
-uniform mat4 uMvp;
-void main() {
-  gl_Position = uMvp * vec4(aPosition, 1.0);
-}
-`;
-
-export const WGL1_FLAT_FRAGMENT = PRECISION_HEADER + /* glsl */ `
-uniform vec3 uColor;
-void main() {
-  gl_FragColor = vec4(uColor, 1.0);
-}
-`;
-
 export const WGL1_QUAD_VERTEX = /* glsl */ `
 attribute vec2 aPosition;
 varying vec2 vUv;
 void main() {
   vUv = aPosition * 0.5 + 0.5;
   gl_Position = vec4(aPosition, 0.0, 1.0);
-}
-`;
-
-export const WGL1_COMPOSITE_FRAGMENT = PRECISION_HEADER + /* glsl */ `
-uniform sampler2D uUI;
-uniform sampler2D uWorld;
-uniform sampler2D uGlyphs;
-uniform vec2 uGrid;
-uniform vec2 uSourceSize;
-uniform vec4 uRect;
-uniform float uVisibility;
-uniform float uMosaic;
-uniform float uScan;
-varying vec2 vUv;
-float intensity(vec3 c) { return dot(c, vec3(0.299, 0.587, 0.114)); }
-void main() {
-  vec2 cell = vec2(vUv.x, 1.0 - vUv.y) * uGrid;
-  vec3 ui = texture2D(uUI, vUv).rgb;
-  vec3 outputColor = ui;
-  if (
-    uVisibility > 0.001 &&
-    cell.x >= uRect.x &&
-    cell.x < uRect.x + uRect.z &&
-    cell.y >= uRect.y &&
-    cell.y < uRect.y + uRect.w
-  ) {
-    vec2 index = floor(cell) - uRect.xy;
-    vec2 uv = (index + 0.5) / uRect.zw;
-    uv.y = 1.0 - uv.y;
-    vec2 d = 1.0 / max(uSourceSize, vec2(1.0));
-    vec3 s = texture2D(uWorld, uv).rgb;
-    s = max(s, texture2D(uWorld, uv + vec2(d.x * 3.0, 0.0)).rgb);
-    s = max(s, texture2D(uWorld, uv - vec2(d.x * 3.0, 0.0)).rgb);
-    s = max(s, texture2D(uWorld, uv + vec2(0.0, d.y * 4.0)).rgb);
-    s = max(s, texture2D(uWorld, uv - vec2(0.0, d.y * 4.0)).rgb);
-    float raw = intensity(s);
-    float lum = clamp(pow(max(raw * 2.25, 0.0), 0.7), 0.0, 1.0);
-    if (uScan >= 0.0 && raw > 0.008) {
-      lum = min(1.0, lum + 0.45 * (1.0 - smoothstep(0.0, 1.3, abs(cell.y - (uRect.y + uScan * uRect.w)))));
-    }
-    float glyphIndex = floor(lum * 15.99);
-    vec2 within = fract(cell);
-    float glyph = texture2D(uGlyphs, vec2((glyphIndex + within.x) / 16.0, 1.0 - within.y)).r;
-    float mosaic = step(0.1, lum) * (0.35 + 0.65 * step(0.5, lum));
-    mosaic *= step(0.1, within.x) * step(within.x, 0.9) * step(0.05, within.y) * step(within.y, 0.95);
-    float ink = mix(glyph, mosaic, uMosaic);
-    vec3 projected = vec3(0.91) * ink * (0.28 + lum * 0.85);
-    outputColor = max(ui, projected * uVisibility);
-  }
-  gl_FragColor = vec4(outputColor, 1.0);
 }
 `;
 

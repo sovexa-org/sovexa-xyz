@@ -17,7 +17,6 @@ import {
   type DialogId,
   type ModeId,
   type PaletteId,
-  type Phosphor,
   type Story,
 } from "./content.svelte";
 import { tools } from "./tools";
@@ -37,22 +36,17 @@ import { SignalPlayer } from "./signal.svelte";
 export const DEFAULT_LENS = 0.052;
 export const DEFAULT_GLOW = 0.72;
 
-/** Everything the terminal paints from and the scene renders with.
- *
- * Reactive (`$state`): values the Threlte scene or the accessible mirror read
- * through Svelte, so a change repaints without any manual push.
- *
- * Plain fields: animation scratch written every frame (`now`, `frame`, `delta`,
- * pointer, timestamps) and the paging values the painter recomputes while it
- * draws. Keeping those out of the reactive graph is deliberate — at 60fps an
- * invalidated scratch field would re-run scene effects for nothing.
- */
+/** Svelte observes the controls, accessibility mirror and CRT settings.
+ * The projection and animation clocks are plain values used during paint. */
 export class TerminalState {
   mode = $state<ModeId>("cloud");
   mobile = $state(false);
   color = $state<PaletteId>("silver");
   colorPreview = $state<PaletteId | null>(null);
-  palette = $state<Phosphor>(phosphors[0]);
+  readonly palette = $derived.by(() => {
+    const id = this.colorPreview ?? this.color;
+    return phosphors.find(entry => entry.id === id) ?? phosphors[0];
+  });
   auto = $state(true);
   mosaic = $state(true);
   graphicsLabel = $state("AUTO");
@@ -61,7 +55,7 @@ export class TerminalState {
   lens = $state(DEFAULT_LENS);
   glow = $state(DEFAULT_GLOW);
   scanning = $state(false);
-  scanProgress = $state(0);
+  scanProgress = 0;
   dialog = $state<DialogId>(null);
   dialogStart = 0;
   dialogClosing = 0;
@@ -72,7 +66,7 @@ export class TerminalState {
    * open interrupts a closing frame. */
   dialogFrom = 1;
   selection = $state(0);
-  message = $state<Story | null>(null);
+  message = $state.raw<Story | null>(null);
   // Matches the default mode above: cloud is the devs category. These two drifting
   // apart meant a fresh session opened the EXAMPLES dialog with no tab selected.
   category = $state<CategoryId>("devs");
@@ -87,9 +81,9 @@ export class TerminalState {
   hoverStart = 0;
   pageStart = 0;
   now = 0;
-  ready = $state(false);
   commandFocused = $state(false);
   phase = $state<"intro" | "reveal" | "ready">("intro");
+  readonly ready = $derived(this.phase === "ready");
   revealAt = 0;
   keyboard = $state(false);
   pendingFocus = $state<string | null>(null);
@@ -99,7 +93,7 @@ export class TerminalState {
   logAt = 0;
   statusText = $state("");
   command = $state("");
-  rotation = $state(0);
+  rotation = 0;
   pitch = 0;
   diagram = $state(false);
   expanded = $state(false);
@@ -107,18 +101,14 @@ export class TerminalState {
   overScene = $state(false);
   sceneTime = 0;
   sceneStart = 0;
-  pointerX = 0;
-  pointerY = 0;
+  pointerX = $state(0);
+  pointerY = $state(0);
+  crtTime = $state(0);
   boot = $state(0);
-  /** World zoom as a percentage of the default framing, kept in sync with the
-   * camera so the graph readout reports the view that is actually on screen.
-   * A plain field, like `now`: the paint loop runs every frame, so nothing needs
-   * to be tracked to make this visible. */
+  // All renderers display the same projected model, including its zoom.
   zoom = 100;
-  worldVisibility = $state(0);
-  gridVersion = 0;
   delta = 0.016;
-  saved = $state<string[]>([]);
+  saved = $state.raw<string[]>([]);
   /** Which step of the four-step SOVA coach is showing. The coach is a
    * non-blocking banner painted above the terminal; the step counter advances
    * when the user does the thing the current step asks for.
@@ -139,7 +129,6 @@ export class TerminalState {
     this.mobile = options.mobile;
     this.auto = !options.reduced;
     this.phase = options.reduced ? "ready" : "intro";
-    this.ready = options.reduced;
     this.boot = options.reduced ? 1 : 0;
     this.saved = options.saved;
     const started = performance.now();

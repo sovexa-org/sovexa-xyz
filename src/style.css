@@ -57,12 +57,12 @@ body {
   background: #000000;
 }
 
-/* This project has one wrapper the reference does not: a sized box holding the
-   Threlte canvas, whose own inner div is 100% by 100%. Its layout is unchanged
-   from before this port, so the screen still centres through .screen-holder. */
+/* A canvas keeps its previous pixel dimensions until ResizeObserver runs.
+   Explicit tracks let the host shrink first, including on high-DPI screens. */
 .crt-host {
   position: relative;
   display: grid;
+  grid-template: 100% / 100%;
   place-items: center;
   outline: none;
   touch-action: none;
@@ -152,10 +152,7 @@ body {
   display: none;
 }
 
-/* WebGL unavailable: the terminal's own 2D canvas is shown directly, so the
-   session stays usable without the CRT shader or the 3D world. The canvas keeps
-   its aspect ratio while fitting the remaining viewport, and pixelated rendering
-   keeps the glyph cells crisp instead of blurring them. */
+/* The emergency view displays the terminal grid and Unicode model directly. */
 .plain-note {
   display: flex;
   column-gap: 24px;

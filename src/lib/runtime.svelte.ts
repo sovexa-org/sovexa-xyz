@@ -28,10 +28,9 @@ import { LabSurface, sceneRect, specimens } from "./world/lab-scene";
 import { CELL_WIDTH, CELL_HEIGHT } from "./glyphs.svelte";
 import { GlyphMatrix } from "./glyph-matrix.svelte";
 import { IntroSequence } from "./intro.svelte";
-import { resolveLayout } from "./layout.svelte";
+import type { ScreenLayout } from "./layout.svelte";
 import { regionAt, type Region } from "./regions.svelte";
 import { SignalPlayer } from "./signal.svelte";
-import type { SceneView } from "./scene-view.svelte";
 import {
   DEFAULT_LENS,
   DEFAULT_GLOW,
@@ -40,9 +39,11 @@ import {
   wrapText,
   type PaintDeps,
 } from "./terminal-paint.svelte";
-import { worldFor } from "./stations";
 import { TIMING } from "./timing";
 
+// Model zoom previously lived in each graphics backend.
+const DEFAULT_DISTANCE = 13.2;
+const ZOOM_STEP = 0.65;
 const SAVED_KEY = "sovexa-saved-v1";
 
 /** Extra URL fragments the reference accepts for each world.
@@ -121,11 +122,8 @@ function modeForFragment(fragment: string): ModeId | null {
 
 /** Owns terminal state, input routing and the paint loop for the CRT explorer.
  *
- * `state` is a runes class, so the Threlte scene and the accessible mirror
- * read it directly through normal Svelte reactivity — the runtime never has to
- * push values anywhere. Everything else here (grid, players, DOM nodes, drag
- * scratch) is deliberately plain, because it is either a live object handle or
- * 60fps animation scratch that should not invalidate scene effects.
+ * Stages observe the current grid, its paint count and the CRT controls.
+ * The projection clock and gesture bookkeeping stay local to the paint loop.
  */
 export class TerminalRuntime {
   readonly state: TerminalState;
@@ -134,15 +132,12 @@ export class TerminalRuntime {
   readonly audio = new AmbientAudio();
   /** The opening sequence: a byte field resolving into the lockup, drawn before the terminal. */
   readonly intro = new IntroSequence();
-  regions = $state<Region[]>([]);
-  grid = $state<GlyphMatrix>(new GlyphMatrix(1, 1));
-  gridGeneration = $state(0);
-  worldRect = $state({ ...worldFor(false) });
+  regions = $state.raw<Region[]>([]);
+  grid: GlyphMatrix;
   get statusText(): string {
     return this.state.statusText;
   }
   readonly screenDescription = $derived.by(() => this.describeScreen());
-  private view: SceneView | null = null;
   private frame = 0;
   private lastTime = 0;
   /** Set by any input that can change what is painted; cleared by a paint. */
@@ -159,6 +154,7 @@ export class TerminalRuntime {
   private readonly lab = new LabSurface();
   private lastScenePaint = 0;
   private sceneZoom = 100;
+  private cameraDistance = DEFAULT_DISTANCE;
   private dragY = 0;
   private dragX = 0;
   private dragPointerId: number | null = null;
@@ -177,20 +173,15 @@ export class TerminalRuntime {
   private graphicsSelector: ((target?: GraphicsBackendId) => void) | null = null;
   private readonly deps: PaintDeps;
 
-  /** Creates the runtime with reduced-motion aware defaults.
-   * @param options {reduced} motion preference resolved at boot
-   */
-  constructor(options: { reduced: boolean }) {
-    this.reduced = options.reduced;
+  constructor({ reduced, layout }: { reduced: boolean; layout: ScreenLayout }) {
+    this.reduced = reduced;
     this.signal = new SignalPlayer({ reduced: this.reduced });
-    const layout = resolveLayout(innerWidth);
     this.state = new TerminalState({
       reduced: this.reduced,
       mobile: layout.mobile,
       saved: this.readSaved(),
     });
-    this.grid = new GlyphMatrix(layout.cols, layout.rows);
-    this.worldRect = { ...layout.worldRect };
+    this.grid = $state(new GlyphMatrix(layout.cols, layout.rows));
     this.deps = {
       state: this.state,
       grid: this.grid,
@@ -258,13 +249,12 @@ export class TerminalRuntime {
   }
 
 
-  /** Wires pointer, wheel and focus handling onto the WebGL canvas.
-   * @param canvas HTMLCanvasElement the Threlte renderer draws into
+  /** Wires pointer, wheel and focus handling onto the active canvas.
+   * @param canvas HTMLCanvasElement showing the terminal
    * @returns void
    */
   bindCanvas(canvas: HTMLCanvasElement): void {
-    // Re-binding happens whenever the canvas is recreated (a breakpoint change
-    // remounts the Canvas component), so detach any previous handlers first.
+    // A backend switch attaches a new canvas to the existing session.
     this.canvasDetach?.();
     this.touchPoints.clear();
     this.dragPointerId = null;
@@ -273,10 +263,9 @@ export class TerminalRuntime {
     // Handlers are kept so dispose() can remove them. An inline arrow cannot be
     // removed later, which would leave the canvas holding a reference to a
     // runtime that has already been torn down.
-    const onPointerMove = (event: PointerEvent): void => {
-      this.dirty = true;
-      this.handlePointerMove(event);
-    };
+    // Hover, drag and zoom invalidate the grid themselves. Lens movement
+    // alone only changes a shader uniform.
+    const onPointerMove = (event: PointerEvent): void => this.handlePointerMove(event);
     const onPointerDown = (event: PointerEvent): void => {
       this.dirty = true;
       this.handlePointerDown(event);
@@ -309,7 +298,7 @@ export class TerminalRuntime {
       if (!this.wheelTargets(point)) return;
       event.preventDefault();
       this.dirty = true;
-      this.view?.zoom(event.deltaY > 0 ? 1 : -1);
+      this.zoomView(event.deltaY > 0 ? 1 : -1);
     };
     canvas.addEventListener("pointermove", onPointerMove);
     canvas.addEventListener("pointerdown", onPointerDown);
@@ -343,28 +332,15 @@ export class TerminalRuntime {
     if (reduced) {
       if (this.state.phase !== "ready") {
         this.state.phase = "ready";
-        this.state.ready = true;
         this.state.boot = 1;
-        this.state.worldVisibility = 0;
         this.state.pendingFocus ??= this.state.mode;
-        document.body.dataset.ready = "true";
       }
       if (this.state.scanning) {
         this.state.scanning = false;
-        this.view?.setScan(-1);
       }
       this.state.pointerX = 0;
       this.state.pointerY = 0;
-      this.view?.setPointer(0, 0);
     }
-  }
-
-  /** Registers the Threlte scene so runtime actions can reach it.
-   * @param view SceneView handle published by the scene
-   * @returns void
-   */
-  setSceneView(view: SceneView): void {
-    this.view = view;
   }
 
   /** Syncs the active and supported browser graphics backends with the UI.
@@ -511,21 +487,18 @@ export class TerminalRuntime {
     }
   }
 
-  /** Recomputes grid size and world viewport for the current window size.
-   * The grid is replaced only when the cell count actually changes.
-   * @returns void
-   */
-  resize(): void {
-    this.dirty = true;
-    const layout = resolveLayout(innerWidth);
-    this.state.mobile = layout.mobile;
-    this.worldRect = { ...layout.worldRect };
-    if (this.grid.cols !== layout.cols || this.grid.rows !== layout.rows) {
-      this.grid = new GlyphMatrix(layout.cols, layout.rows);
-      this.deps.grid = this.grid;
-      this.gridGeneration += 1;
-    }
-    this.view?.reflow(layout.cols, layout.rows, layout.worldRect);
+  /** Only the character buffer changes when a viewport crosses the breakpoint. */
+  resize({ cols, rows, mobile }: ScreenLayout): void {
+    if (this.grid.cols === cols && this.grid.rows === rows) return;
+    this.state.mobile = mobile;
+    this.state.dragging = false;
+    this.touchPoints.clear();
+    this.dragPointerId = null;
+    this.grid = new GlyphMatrix(cols, rows);
+    this.deps.grid = this.grid;
+    // Populate the new grid before the stage can display a blank frame.
+    // During startup the first paint must wait for the terminal font.
+    if (this.windowDetach) this.paint();
   }
 
   /** Publishes a status line to the terminal log and screen readers.
@@ -567,7 +540,6 @@ export class TerminalRuntime {
     this.state.listPage = 0;
     this.state.detailPage = 0;
     this.state.detailPages = 1;
-    this.state.worldVisibility = 0;
     this.state.commandFocused = false;
     this.state.focus = null;
     this.state.keyboard = fromKeyboard;
@@ -609,7 +581,6 @@ export class TerminalRuntime {
       this.state.dialog = null;
       this.state.dialogClosing = 0;
       this.state.dialogFrom = 1;
-      this.state.worldVisibility = 1;
       this.state.pendingFocus = this.state.modalOrigin;
       then?.();
     } else {
@@ -692,7 +663,6 @@ export class TerminalRuntime {
     if (!phosphor) return;
     this.state.color = id;
     this.state.colorPreview = null;
-    this.state.palette = phosphor;
     this.setStatus(`${phosphor.label} phosphor selected.`);
     this.audio.tick();
   };
@@ -707,7 +677,6 @@ export class TerminalRuntime {
     const phosphor = phosphors.find((entry) => entry.id === id);
     if (!phosphor || this.state.colorPreview === phosphor.id) return;
     this.state.colorPreview = phosphor.id;
-    this.state.palette = phosphor;
     this.state.statusText = `${phosphor.label} live preview. Enter keeps it; Escape restores ${this.state.color}.`;
   };
 
@@ -728,8 +697,6 @@ export class TerminalRuntime {
     const origin = this.state.modalOrigin;
     this.state.colorReturn = null;
     this.state.colorPreview = null;
-    const phosphor = phosphors.find((entry) => entry.id === this.state.color);
-    if (phosphor) this.state.palette = phosphor;
     this.close(() => {
       if (!previous) return;
       this.open(previous);
@@ -890,14 +857,11 @@ export class TerminalRuntime {
     this.state.commandFocused = false;
     this.state.expanded = false;
     this.state.phase = this.reduced ? "ready" : "intro";
-    this.state.ready = this.reduced;
-    document.body.dataset.ready = String(this.state.ready);
     this.state.boot = this.reduced ? 1 : 0;
     this.state.revealAt = 0;
     this.state.focus = null;
     this.state.pendingFocus = null;
     this.intro.reset();
-    this.state.worldVisibility = 0;
     this.dirty = true;
     if (this.reduced) this.setStatus("Introduction is skipped because reduced motion is enabled.");
   };
@@ -984,7 +948,7 @@ export class TerminalRuntime {
   /** Guard so `scheduleFirstVisitTour` fires its setTimeout exactly once per
    * mount; the first `state.ready` transition sets it true, later transitions
    * (an intro replay) skip the scheduling path. */
-  private tourScheduled = false;
+  private tourTimer: number | undefined;
 
   /** Starts the coach ~1.6 s after the ready signal fires on a first visit.
    * Returning visitors (localStorage flag set) never see it; the H key or the
@@ -992,12 +956,10 @@ export class TerminalRuntime {
    * settle so the opening frame reads as finished before the banner appears.
    * A dialog the visitor opens in that window suppresses the start; the timer
    * itself is not cleared, the callback checks state at fire time. */
-  private scheduleFirstVisitTour(now: number): void {
-    if (this.tourScheduled) return;
+  private scheduleFirstVisitTour(): void {
+    if (this.tourTimer !== undefined) return;
     if (this.tourSeen()) return;
-    void now; // retained for symmetry with other tick-triggered helpers
-    this.tourScheduled = true;
-    setTimeout(() => {
+    this.tourTimer = window.setTimeout(() => {
       if (this.state.dialog !== null || this.state.expanded) return;
       if (this.tourSeen()) return;
       this.startCoach();
@@ -1232,7 +1194,8 @@ export class TerminalRuntime {
   }
 
   zoomView = (direction: number): void => {
-    this.view?.zoom(direction);
+    this.cameraDistance = Math.max(8, Math.min(23, this.cameraDistance + direction * ZOOM_STEP));
+    this.state.zoom = Math.round(100 * DEFAULT_DISTANCE / this.cameraDistance);
     this.dirty = true;
   };
 
@@ -1241,7 +1204,8 @@ export class TerminalRuntime {
     this.state.pitch = 0;
     this.state.sceneTime = 0;
     this.sceneZoom = 100;
-    this.view?.resetView();
+    this.cameraDistance = DEFAULT_DISTANCE;
+    this.state.zoom = 100;
     this.dirty = true;
   }
 
@@ -1381,7 +1345,6 @@ export class TerminalRuntime {
   startScan = (): void => {
     if (this.state.scanning) return;
     if (this.reduced) {
-      this.view?.setScan(-1);
       this.setStatus("Scan complete.");
       this.audio.tick("scan");
       this.dirty = true;
@@ -1461,7 +1424,6 @@ export class TerminalRuntime {
     if (this.windowDetach) return;
     installDebugHook("runtime", this);
     installDebugHook("state", this.state);
-    this.resize();
     const initial = modeForFragment(location.hash.slice(1));
     if (initial && initial !== this.state.mode) this.setMode(initial);
 
@@ -1501,12 +1463,18 @@ export class TerminalRuntime {
       if (state.ready && !state.dialog && !state.diagram && state.auto && !this.reduced && !state.dragging) {
         state.sceneTime += Math.max(0, delta);
       }
-      state.zoom = this.view?.zoomPercent() ?? state.zoom;
       const remaining = state.zoom - this.sceneZoom;
       if (remaining !== 0) {
         this.sceneZoom = this.reduced || Math.abs(remaining) < 0.1
           ? state.zoom : state.zoom - remaining * Math.exp(-delta * 15);
         this.dirty = true;
+      }
+      // The CRT shader samples the scanline field at 30 Hz and grain at 12 Hz.
+      // Publish a new time only when one of those samples changes.
+      if (state.crt && !this.reduced) {
+        const t = now / 1000;
+        if (Math.floor(t * 30) !== Math.floor(state.crtTime * 30) ||
+            Math.floor(t * 12) !== Math.floor(state.crtTime * 12)) state.crtTime = t;
       }
       this.easePointer(delta);
       this.advance(now);
@@ -1532,13 +1500,13 @@ export class TerminalRuntime {
     if (this.reduced) {
       state.pointerX = 0;
       state.pointerY = 0;
-      this.view?.setPointer(0, 0);
       return;
     }
     const blend = 1 - Math.exp(-delta * 4);
-    state.pointerX += (this.targetPointerX - state.pointerX) * blend;
-    state.pointerY += (this.targetPointerY - state.pointerY) * blend;
-    this.view?.setPointer(state.pointerX, state.pointerY);
+    const dx = this.targetPointerX - state.pointerX;
+    const dy = this.targetPointerY - state.pointerY;
+    state.pointerX = Math.abs(dx) < 0.0001 ? this.targetPointerX : state.pointerX + dx * blend;
+    state.pointerY = Math.abs(dy) < 0.0001 ? this.targetPointerY : state.pointerY + dy * blend;
   }
 
   /** Whether this frame has anything new to show.
@@ -1589,7 +1557,6 @@ export class TerminalRuntime {
       state.dialogFrom = 1;
       this.dirty = true;
       state.focus = null;
-      state.worldVisibility = 1;
       state.pendingFocus = state.modalOrigin;
       const then = this.pendingClose;
       this.pendingClose = null;
@@ -1597,7 +1564,6 @@ export class TerminalRuntime {
     }
     if (state.phase === "intro") {
       state.boot = Math.min(1, (this.intro.elapsed(now) + 60) / 480);
-      state.worldVisibility = 0;
       if (this.intro.remaining(now) <= 0) {
         state.phase = "reveal";
         this.state.revealAt = this.intro.skipped ? now - TIMING.REVEAL_DURATION : now;
@@ -1612,27 +1578,20 @@ export class TerminalRuntime {
         ? Math.max(0, Math.min(1, (now - state.revealAt) / TIMING.REVEAL_DURATION))
         : 1;
     if (reveal === 1 && !state.ready) {
-      state.ready = true;
       state.phase = "ready";
       this.dirty = true;
       state.pendingFocus = state.mode;
-      document.body.dataset.ready = "true";
-      this.scheduleFirstVisitTour(now);
+      this.scheduleFirstVisitTour();
     }
     if (state.scanning) {
       // A queued animation frame can predate the key or tap that started the scan.
       const progress = Math.max(0, (now - this.scanStartedAt) / TIMING.SCAN_DURATION);
       if (progress >= 1) {
         state.scanning = false;
-        // Park the band off-screen so the lit band stops sweeping world space.
-        this.view?.setScan(-1);
         this.setStatus("Scan complete.");
         this.audio.tick("scan");
       } else {
         state.scanProgress = progress;
-        // Drives the lit band every world solid shares, matching the
-        // reference's sweep from just below the scene to just above it.
-        this.view?.setScan(-1.8 + progress * 7);
       }
     }
     if (state.dialog === "signal") this.signal.tick(now);
@@ -1661,7 +1620,6 @@ export class TerminalRuntime {
       // not exist on the first frame; dropping the request then would leave
       // the dialog with no focused control and no marker.
     }
-    state.worldVisibility = 0;
   }
 
   /** Describes the current screen for assistive technology.
@@ -1760,6 +1718,7 @@ export class TerminalRuntime {
    * @returns void
    */
   dispose(): void {
+    clearTimeout(this.tourTimer);
     cancelAnimationFrame(this.frame);
     this.windowDetach?.();
     this.windowDetach = null;

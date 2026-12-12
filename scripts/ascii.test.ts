@@ -44,8 +44,19 @@ for (const mode of Object.keys(specimens) as LabFrame["mode"][]) {
   });
 }
 
-for (const width of [390, 1200]) {
-  const { cols, rows, mobile } = resolveLayout(width);
+test("short phones use the wide grid in landscape and the tall grid in portrait", () => {
+  const wide = resolveLayout(1200, 900);
+  const tall = resolveLayout(390, 844);
+  assert.equal(wide.cols, 84);
+  assert.equal(tall.cols, 52);
+  for (const [width, height] of [[320, 568], [375, 667], [390, 844]]) {
+    assert.deepEqual(resolveLayout(width, height), tall);
+    assert.deepEqual(resolveLayout(height, width), wide);
+  }
+});
+
+for (const [width, height] of [[390, 844], [1200, 900]]) {
+  const { cols, rows, mobile } = resolveLayout(width, height);
   const brand = headerBrand(mobile, cols);
   test(`Unicode boot assembles the full logo and lands on the ${cols}-column header`, () => {
     const intro = new IntroSequence();

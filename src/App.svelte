@@ -1,5 +1,6 @@
 <script lang="ts">
-  import { onMount, type Component } from "svelte";
+  import { onMount, untrack, type Component } from "svelte";
+  import { prefersReducedMotion } from "svelte/motion";
   import { freePlan, phosphors } from "./lib/content.svelte";
   import { installDebugHook } from "./lib/debug-hooks.svelte";
   import {
@@ -11,29 +12,27 @@
     type GraphicsBackendId,
     type GraphicsCapabilities,
   } from "./lib/gpu/capabilities";
+  import { resolveLayout } from "./lib/layout.svelte";
   import { regionStep, regionToward } from "./lib/regions.svelte";
   import { TerminalRuntime } from "./lib/runtime.svelte";
-  import type { SceneView } from "./lib/scene-view.svelte";
+  import type { StageProps } from "./lib/scene-view.svelte";
 
   let host: HTMLDivElement;
   let commandInput = $state<HTMLInputElement | null>(null);
   let runtime = $state<TerminalRuntime | null>(null);
-  let hostSize = $state({ width: 300, height: 150 });
+  let hostSize = $state.raw({ width: 300, height: 150 });
   /** Set only when every graphics backend including 2D canvas fails. */
   let failed = $state(false);
 
-  let capabilities = $state<GraphicsCapabilities | null>(null);
-  /** Controls which stage component and renderer mode are currently mounted. */
-  let mountedTier = $state<GraphicsBackendId | null>(null);
-  /** Reports the true active backend after internal WebGPU->WebGL 2 fallback settles. */
-  let activeBackend = $state<GraphicsBackendId | null>(null);
-  let loadedStage = $state<Component<Record<string, unknown>> | null>(null);
+  let capabilities: GraphicsCapabilities | null = null;
+  let stage = $state.raw<{ backend: GraphicsBackendId; component: Component<StageProps> } | null>(null);
   let loadToken = 0;
   let suppressSlashUntil = 0;
 
   const CELL_WIDTH = 12;
   const CELL_HEIGHT = 18;
-  let resizeTimer: ReturnType<typeof setTimeout> | undefined;
+  let resizeFrame = 0;
+  let lastViewportWidth = 0;
   let plainHost = $state<HTMLDivElement | null>(null);
 
   /** Updates runtime UI, body data attribute and debug telemetry for the current graphics tier.
@@ -41,7 +40,6 @@
    * @returns void
    */
   function publishBackend(backend: GraphicsBackendId): void {
-    activeBackend = backend;
     document.body.dataset.gpuBackend = backend;
     if (capabilities) {
       capabilities = {
@@ -60,21 +58,18 @@
    */
   async function activateStage(backend: GraphicsBackendId): Promise<boolean> {
     const token = ++loadToken;
-    mountedTier = null;
-    loadedStage = null;
-    publishBackend(backend);
-
-    const mod =
-      backend === "webgpu" || backend === "webgl2"
+    try {
+      const mod = backend === "webgpu" || backend === "webgl2"
         ? await import("./components/ThrelteStage.svelte")
-        : backend === "webgl1"
-          ? await import("./components/WebGL1Stage.svelte")
-          : await import("./components/Canvas2DStage.svelte");
-
-    if (token !== loadToken) return false;
-    mountedTier = backend;
-    loadedStage = mod.default as unknown as Component<Record<string, unknown>>;
-    return true;
+        : await import("./components/FallbackStage.svelte");
+      if (token !== loadToken) return false;
+      stage = { backend, component: mod.default };
+      publishBackend(backend);
+      return true;
+    } catch (error) {
+      if (token === loadToken) handleStageError(String(error), backend);
+      return false;
+    }
   }
 
   /** Switches explicitly or cycles through the browser's supported graphics backends.
@@ -82,13 +77,14 @@
    * @returns void
    */
   function selectGraphicsBackend(target?: GraphicsBackendId): void {
-    if (!capabilities || !activeBackend) return;
+    if (!capabilities) return;
+    const activeBackend = capabilities.active;
     const next = target ?? cycleSupportedBackend(activeBackend, capabilities.supported);
     if (!capabilities.supported.includes(next)) {
       runtime?.setStatus(`${formatBackendLabel(next)} is unavailable in this browser.`);
       return;
     }
-    if (next === activeBackend && mountedTier === next) {
+    if (next === activeBackend && stage?.backend === next) {
       runtime?.setStatus(`GPU: ${formatBackendLabel(next)} already active.`);
       return;
     }
@@ -101,12 +97,11 @@
    * @param reason string | undefined failure diagnostic from the active stage
    * @returns void
    */
-  function handleStageError(reason?: string): void {
-    if (!capabilities || !mountedTier) {
+  function handleStageError(reason?: string, failingTier = stage?.backend): void {
+    if (!capabilities || !failingTier) {
       failed = true;
       return;
     }
-    const failingTier = mountedTier;
     capabilities = {
       ...capabilities,
       reasons: {
@@ -131,7 +126,7 @@
    * @returns void
    */
   function handleBackendReady(resolved: GraphicsBackendId): void {
-    if (activeBackend !== resolved) {
+    if (capabilities?.active !== resolved) {
       publishBackend(resolved);
     }
   }
@@ -348,20 +343,30 @@
     if (!event.repeat) action();
   }
 
-  /** Resizes the terminal grid and fits the CRT canvas to the viewport.
-   * Mirrors the reference: scale so the whole grid fits, capped at 1.72x.
-   * @returns void
-   */
+  // On rotation, innerWidth can include the old overflowing canvas. Measure
+  // the layout viewport so the terminal reaches its new size in one step.
+  function viewportLayout() {
+    const root = document.documentElement;
+    return resolveLayout(root.clientWidth, root.clientHeight);
+  }
+
   function resize(): void {
-    runtime?.resize();
     if (!runtime) return;
-    const cols = runtime.grid.cols;
-    const rows = runtime.grid.rows;
+    const root = document.documentElement;
+    const viewportWidth = root.clientWidth;
+    // Keep a phone's terminal stable when the keyboard opens. A change in
+    // width still needs a layout pass even while the input has focus.
+    if (runtime.state.commandFocused && lastViewportWidth === viewportWidth &&
+        window.matchMedia("(pointer: coarse)").matches) return;
+    lastViewportWidth = viewportWidth;
+    const layout = viewportLayout();
+    runtime.resize(layout);
+    const { cols, rows } = layout;
     const insets = getComputedStyle(document.body);
     const insetX = (Number.parseFloat(insets.paddingLeft) || 0) + (Number.parseFloat(insets.paddingRight) || 0);
     const insetY = (Number.parseFloat(insets.paddingTop) || 0) + (Number.parseFloat(insets.paddingBottom) || 0);
-    const availableWidth = Math.max(1, innerWidth - insetX);
-    const viewportHeight = window.visualViewport?.height ?? innerHeight;
+    const availableWidth = Math.max(1, viewportWidth - insetX);
+    const viewportHeight = Math.min(root.clientHeight, window.visualViewport?.height ?? root.clientHeight);
     const availableHeight = Math.max(1, viewportHeight - insetY);
     const margin = availableWidth < 650 ? 8 : 30;
     const scale = Math.min(
@@ -369,21 +374,18 @@
       (availableHeight - margin) / (rows * CELL_HEIGHT),
       1.72,
     );
-    hostSize = {
-      width: Math.floor(cols * CELL_WIDTH * scale),
-      height: Math.floor(rows * CELL_HEIGHT * scale),
-    };
+    const width = Math.max(1, Math.floor(cols * CELL_WIDTH * scale));
+    const height = Math.max(1, Math.floor(rows * CELL_HEIGHT * scale));
+    if (width !== hostSize.width || height !== hostSize.height) hostSize = { width, height };
   }
 
-  /** Debounced resize settling at 100ms while preserving mobile IME focus.
-   * @returns void
-   */
+  /** Coalesce viewport and browser chrome events into a single layout per frame. */
   function scheduleResize(): void {
-    clearTimeout(resizeTimer);
-    resizeTimer = setTimeout(() => {
-      if (runtime?.state.commandFocused && innerWidth < 700) return;
+    if (resizeFrame) return;
+    resizeFrame = requestAnimationFrame(() => {
+      resizeFrame = 0;
       resize();
-    }, 100);
+    });
   }
 
   /** Applies terminal accessibility attributes and binds pointer/wheel listeners onto the stage canvas.
@@ -405,24 +407,12 @@
         "Enter or Escape skips the introduction.",
     );
     instance.bindCanvas(canvas);
-  }
-
-  /** Connects the newly mounted graphics stage handle and canvas to the runtime.
-   * @param view SceneView handle exposed by the active graphics stage
-   * @param canvas HTMLCanvasElement active rendering surface
-   * @returns void
-   */
-  function handleSceneReady(view: SceneView, canvas: HTMLCanvasElement): void {
-    runtime?.setSceneView(view);
-    prepareCanvas(canvas);
-    // Start the welcome clock only once the first frame can receive input.
-    runtime?.start();
+    instance.start();
   }
 
   onMount(() => {
     let alive = true;
-    const motionQuery = window.matchMedia("(prefers-reduced-motion: reduce)");
-    const instance = new TerminalRuntime({ reduced: motionQuery.matches });
+    const instance = new TerminalRuntime({ reduced: prefersReducedMotion.current, layout: viewportLayout() });
     runtime = instance;
     instance.setCommandFocus(() => commandInput?.focus());
     // The canvas caches its glyph atlas on first paint. Load the embedded
@@ -443,17 +433,13 @@
       },
     );
 
-    const onMotionChange = (event: MediaQueryListEvent): void => {
-      instance.setReduced(event.matches);
-    };
-    motionQuery.addEventListener("change", onMotionChange);
     const observer = new ResizeObserver(scheduleResize);
     observer.observe(document.documentElement);
     window.visualViewport?.addEventListener("resize", scheduleResize);
     return () => {
       alive = false;
-      clearTimeout(resizeTimer);
-      motionQuery.removeEventListener("change", onMotionChange);
+      loadToken++;
+      cancelAnimationFrame(resizeFrame);
       window.visualViewport?.removeEventListener("resize", scheduleResize);
       observer.disconnect();
       instance.dispose();
@@ -461,9 +447,22 @@
   });
 
   $effect(() => {
+    const instance = runtime;
+    const reduced = prefersReducedMotion.current;
+    // Only changes to the media preference should interrupt an active animation.
+    untrack(() => instance?.setReduced(reduced));
+  });
+
+  $effect(() => {
+    // Reduced motion starts in the ready phase while the stage is still loading.
+    document.body.dataset.ready = String(!!runtime?.state.ready && runtime.regions.length > 0);
+  });
+
+  $effect(() => {
     if (!failed || !runtime || !plainHost) return;
-    plainHost.replaceChildren(runtime.grid.canvas);
-    runtime.start();
+    const canvas = runtime.grid.canvas;
+    plainHost.replaceChildren(canvas);
+    untrack(() => prepareCanvas(canvas));
   });
 </script>
 
@@ -482,36 +481,20 @@
     style:width={`${hostSize.width}px`}
     style:height={`${hostSize.height}px`}
   >
-    {#if runtime && !failed && loadedStage && mountedTier}
-      {@const ActiveStage = loadedStage}
-      {@const stageProps =
-        mountedTier === "webgpu" || mountedTier === "webgl2"
-          ? { preferredBackend: mountedTier, onBackendReady: handleBackendReady }
-          : {}}
-      <svelte:boundary onerror={(err) => handleStageError(err instanceof Error ? err.message : String(err))}>
-        {#key `${mountedTier}:${runtime.gridGeneration}`}
+    {#if runtime && !failed && stage}
+      {@const ActiveStage = stage.component}
+      {#key stage.backend}
+        <svelte:boundary onerror={(err) => handleStageError(err instanceof Error ? err.message : String(err))}>
           <ActiveStage
-            {...stageProps}
+            backend={stage.backend}
             grid={runtime.grid}
-            mode={runtime.state.mode}
-            palette={runtime.state.palette}
-            auto={runtime.state.auto}
-            reduced={runtime.reduced}
-            rotation={runtime.state.rotation}
-            curvature={runtime.state.lens}
-            glow={runtime.state.glow}
-            gain={runtime.state.gain}
-            crt={runtime.state.crt}
-            boot={runtime.state.boot}
-            worldVisibility={runtime.state.worldVisibility}
-            mosaic={runtime.state.mosaic ? 1 : 0}
-            scan={runtime.state.scanning ? runtime.state.scanProgress : -1}
-            worldRect={runtime.worldRect}
-            onReady={handleSceneReady}
+            screen={runtime.state}
+            onReady={prepareCanvas}
+            onBackendReady={handleBackendReady}
             onError={handleStageError}
           />
-        {/key}
-      </svelte:boundary>
+        </svelte:boundary>
+      {/key}
     {/if}
   </div>
   <div class="accessible" role="document" aria-label="Current product content">
@@ -589,6 +572,7 @@
     }}
     onblur={() => {
       if (runtime) runtime.state.commandFocused = false;
+      scheduleResize();
     }}
   />
   {#if failed}
