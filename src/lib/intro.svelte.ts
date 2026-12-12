@@ -1,5 +1,5 @@
 import { ACCENT } from "./glyphs.svelte";
-import { BANNER, BANNER_WIDTH, PROMPT } from "./banner";
+import { OWL, WORD, WORD_WIDTH, PROMPT } from "./banner";
 
 const SKIP_DURATION = 130;
 const COMMAND = PROMPT + "./sovexa --ascii";
@@ -55,17 +55,26 @@ export class IntroSequence {
   ) {
     const elapsed = this.elapsed(now);
     const { cols, rows } = grid;
-    const x = Math.floor((cols - BANNER_WIDTH) / 2);
-    const y = Math.floor((rows - BANNER.length) / 2);
+    const x = Math.floor((cols - WORD_WIDTH) / 2);
+    const y = Math.floor((rows - OWL.length - WORD.length - 1) / 2) - 1;
     const typed = Math.min(COMMAND.length, PROMPT.length + Math.floor(elapsed / 25));
-    grid.text(x, y - 4, COMMAND.slice(0, typed) + (typed < COMMAND.length ? "_" : ""), 1);
-    BANNER.forEach((line, row) => {
-      const end = Math.max(0, Math.floor((elapsed - 410 - row * 78) / 6));
-      grid.text(x, y + row, line.slice(0, end), ACCENT);
+    grid.text(x, y - 3, COMMAND.slice(0, typed) + (typed < COMMAND.length ? "_" : ""), 1);
+
+    // Unfold both wings from the center, then print the name a row at a time.
+    const center = OWL[0].length / 2;
+    const span = Math.min(center, Math.floor(Math.max(0, elapsed - 400) / 23));
+    OWL.forEach((line, row) => {
+      grid.text(Math.floor(cols / 2) - span, y + row, line.slice(center - span, center + span), ACCENT);
     });
-    if (elapsed > 1080) grid.text(x, y + 7, "[ok] ASCII renderer", 2);
-    if (elapsed > 1280) grid.text(x, y + 8, "[ok] Cyber AI lab", 2);
-    if (elapsed > 1480) grid.text(x, y + 10, PROMPT + "_", ACCENT);
+    const wordY = y + OWL.length + 1;
+    WORD.forEach((line, row) => {
+      const end = Math.max(0, Math.floor((elapsed - 640 - row * 58) / 6));
+      grid.text(x, wordY + row, line.slice(0, end), 1);
+    });
+    const logY = wordY + WORD.length + 2;
+    if (elapsed > 1080) grid.text(x, logY, "[ok] ASCII renderer", 2);
+    if (elapsed > 1280) grid.text(x, logY + 1, "[ok] Cyber AI lab", 2);
+    if (elapsed > 1480) grid.text(x, logY + 3, PROMPT + "_", ACCENT);
     const hint = "[ ENTER / ESC ] SKIP SEQUENCE";
     grid.text(Math.floor((cols - hint.length) / 2), rows - 3, hint, 2);
     return {

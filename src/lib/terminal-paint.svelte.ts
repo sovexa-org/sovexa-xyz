@@ -21,7 +21,7 @@ import {
   type Story,
 } from "./content.svelte";
 import { tools } from "./tools";
-import { BANNER, BANNER_WIDTH, PROMPT } from "./banner";
+import { headerBrand, WORD, PROMPT } from "./banner";
 import { ACCENT, SHADE, TRACE } from "./glyphs.svelte";
 import { paintLattice } from "./lattice.svelte";
 import { stationsFor, worldFor } from "./stations";
@@ -470,18 +470,21 @@ function sessionBytes(row: number, _now: number): string {
 function paintStatus(deps: PaintDeps, out: Region[]): void {
   const { grid, state } = deps;
   const { mobile } = state;
-  const top = stationsFor(mobile).status.y - 1;
-  const x = mobile ? Math.floor((grid.cols - BANNER_WIDTH) / 2) : 5;
+  const top = stationsFor(mobile).status.y;
+  const { owl, offset, width } = headerBrand(mobile);
+  const x = mobile ? Math.floor((grid.cols - width) / 2) : 3;
   const hot = state.focus === "brand" || state.hover === "brand";
-  BANNER.forEach((line, row) => grid.text(x, top + row, line, hot ? 3 : ACCENT));
+  owl.forEach((line, row) => grid.text(x, top + row, line, hot ? 3 : ACCENT));
+  WORD.forEach((line, row) => grid.text(x + offset, top + row, line, hot ? ACCENT : 1));
   out.push({
-    id: "brand", x, y: top, w: BANNER_WIDTH, h: BANNER.length,
+    id: "brand", x, y: top, w: width, h: WORD.length,
     label: "Sovexa. Open the lab overview.", callback: () => deps.open("overview"),
   });
   if (mobile) return;
-  grid.text(58, top + 1, "[+] SESSION ACTIVE", ACCENT);
-  grid.text(58, top + 2, "CYBER AI LAB", 1);
-  out.push(linkControl(deps, "source", 58, top + 4, 10, "GITHUB ↗", "start"));
+  const right = x + width + 2;
+  grid.text(right, top, "[+] ONLINE", ACCENT);
+  grid.text(right, top + 1, "CYBER AI LAB", 1);
+  out.push(linkControl(deps, "source", right, top + 3, 10, "GITHUB ↗", "start"));
 }
 
 /** Use two rows with larger touch targets on phones. */
