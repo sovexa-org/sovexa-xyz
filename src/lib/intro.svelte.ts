@@ -2,7 +2,7 @@ import { ACCENT } from "./glyphs.svelte";
 import { OWL, WORD, WORD_WIDTH, PROMPT } from "./banner";
 
 const SKIP_DURATION = 130;
-const COMMAND = PROMPT + "./sovexa --ascii";
+const COMMAND = PROMPT + "./sovexa --unicode";
 
 /** Replayable shell startup driven by the same clock as the terminal. */
 export class IntroSequence {
@@ -72,7 +72,7 @@ export class IntroSequence {
       grid.text(x, wordY + row, line.slice(0, end), 1);
     });
     const logY = wordY + WORD.length + 2;
-    if (elapsed > 1080) grid.text(x, logY, "[ok] ASCII renderer", 2);
+    if (elapsed > 1080) grid.text(x, logY, "[ok] Unicode block renderer", 2);
     if (elapsed > 1280) grid.text(x, logY + 1, "[ok] Cyber AI lab", 2);
     if (elapsed > 1480) grid.text(x, logY + 3, PROMPT + "_", ACCENT);
     const hint = "[ ENTER / ESC ] SKIP SEQUENCE";

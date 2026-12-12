@@ -721,7 +721,7 @@ export class TerminalRuntime {
    */
   toggleMosaic = (): void => {
     this.state.mosaic = !this.state.mosaic;
-    this.setStatus(`Raster: ${this.state.mosaic ? "character blocks" : "ASCII characters"}.`);
+    this.setStatus(`Raster: ${this.state.mosaic ? "Unicode blocks" : "ASCII characters"}.`);
     this.audio.tick();
   };
 
@@ -772,7 +772,7 @@ export class TerminalRuntime {
     this.state.lens = DEFAULT_LENS;
     this.state.glow = DEFAULT_GLOW;
     this.state.crt = true;
-    this.state.mosaic = false;
+    this.state.mosaic = true;
     this.state.auto = !this.reduced;
     this.restoreCamera();
     // setColor already announces the palette and ticks; this overrides that
@@ -804,7 +804,7 @@ export class TerminalRuntime {
     this.setStatus(
       this.reduced
         ? "Introduction is skipped because reduced motion is enabled."
-        : "Starting the ASCII terminal. Enter or Escape skips the introduction.",
+        : "Starting the terminal. Enter or Escape skips the introduction.",
     );
   };
 
@@ -1231,13 +1231,10 @@ export class TerminalRuntime {
     else if (word === "GRAPH" || word === "3D") {
       if ((word === "GRAPH") !== this.state.diagram) this.toggleDiagram();
     } else if (word === "CLEAR") this.setStatus("Open a binary. Ask the database.");
-    else if (word === "ASCII") {
+    else if (["ASCII", "UNICODE", "MOSAIC", "BLOCKS"].includes(word)) {
       if (this.state.diagram) this.toggleDiagram();
-      this.state.mosaic = false;
-      this.setStatus("ASCII 3D view on.");
-    } else if (word === "MOSAIC") {
-      this.state.mosaic = true;
-      this.setStatus("Character block raster on.");
+      this.state.mosaic = word !== "ASCII";
+      this.setStatus(this.state.mosaic ? "Unicode 3D view on." : "ASCII 3D view on.");
     } else if (["GPU", "GRAPHICS", "RENDER", "BACKEND"].includes(word)) {
       const requested = argument ? normalizeBackendId(argument) : null;
       const available = formatSupportedGraphicsList(this.graphicsSupported);
@@ -1596,7 +1593,7 @@ export class TerminalRuntime {
         `Phosphor gain ${Math.round(state.gain * 100)} percent.`,
         `Lens curvature ${Math.round(state.lens * 1000)}.`,
         `Glyph glow ${Math.round(state.glow * 100)} percent.`,
-        `Raster ${state.mosaic ? "character blocks" : "ASCII characters"}.`,
+        `Raster ${state.mosaic ? "Unicode blocks" : "ASCII characters"}.`,
         `Scanlines ${state.crt ? "on" : "off"}.`,
         `Graphics backend ${state.graphicsLabel}.`,
         `Motion ${state.auto ? "on" : "off"}.`,

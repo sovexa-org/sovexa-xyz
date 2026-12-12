@@ -112,23 +112,31 @@ function model(mode: ModeId): Float32Array {
 }
 
 const ramp = ".,:;!~=+x*ok%#@";
-const blocks = ".:+#";
+// Light, medium and dark shades, then a solid highlight. Half blocks resolve silhouettes.
+const blocks = "\u2591\u2592\u2593\u2588";
+const topHalf = "\u2580", bottomHalf = "\u2584";
+const blockGlyphs = blocks + topHalf + bottomHalf;
+const firstBlock = 95; // columns 0..94 hold printable ASCII
+
 const shades = 16;
 
 /** A z-buffer with exactly one printable character and one ink per terminal cell. */
-export class AsciiVolume {
-  readonly glyphs: Uint8Array;
+export class GlyphVolume {
+  readonly glyphs: Uint16Array;
+  private readonly coverage: Uint8Array;
   readonly inks: Uint8Array;
   private readonly depth: Float32Array;
 
   constructor(readonly cols: number, readonly rows: number) {
     this.depth = new Float32Array(cols * rows);
-    this.glyphs = new Uint8Array(cols * rows);
+    this.glyphs = new Uint16Array(cols * rows);
+    this.coverage = new Uint8Array(cols * rows);
     this.inks = new Uint8Array(cols * rows);
   }
 
   project(frame: LabFrame): void {
     this.depth.fill(-Infinity);
+    this.coverage.fill(0);
     this.glyphs.fill(32);
     this.inks.fill(0);
     const { mode, time, zoom, yaw, pitch, reveal, scan } = frame;
@@ -153,9 +161,11 @@ export class AsciiVolume {
       const depth = d * cx + y * sx;
       const lens = scale / (1 - depth * 0.14);
       const col = Math.floor(this.cols / 2 + (x * cy + z * sy) * lens * aspect);
-      const row = Math.floor(this.rows / 2 + (y * cx - d * sx) * lens);
+      const projectedY = this.rows / 2 + (y * cx - d * sx) * lens;
+      const row = Math.floor(projectedY);
       if (col < 0 || col >= this.cols || row < 0 || row >= this.rows) continue;
       const index = row * this.cols + col;
+      if (frame.mosaic) this.coverage[index] |= projectedY - row < 0.5 ? 1 : 2;
       if (depth <= this.depth[index]) continue;
       this.depth[index] = depth;
       const diffuse = -0.46 * (nx * cy + nz * sy) - 0.72 * (ny * cx - n * sx) + 0.52 * front;
@@ -166,9 +176,16 @@ export class AsciiVolume {
       const shade = cube ? 0.4 + 0.5 * diffuse + 0.19 * depth
         : 0.27 + 0.62 * diffuse + 0.26 * depth + 0.17 * rim;
       const light = clamp01((recessed ? shade * 0.14 : shade) + sweep);
-      const level = Math.round(light * (chars.length - 1));
+      const level = frame.mosaic ? Math.min(3, Math.floor(light * 4)) : Math.round(light * (chars.length - 1));
       this.glyphs[index] = chars.charCodeAt(level);
       this.inks[index] = 3 + Math.round(light * (shades - 4));
+    }
+
+    if (frame.mosaic) {
+      for (let i = 0; i < this.coverage.length; i++) {
+        if (this.coverage[i] === 1) this.glyphs[i] = topHalf.charCodeAt(0);
+        if (this.coverage[i] === 2) this.glyphs[i] = bottomHalf.charCodeAt(0);
+      }
     }
 
     // Keep a fixed frame of reference as the model moves underneath the reticle.
@@ -199,10 +216,26 @@ export class AsciiVolume {
 
 const W = 7, H = 11;
 
-/** Cache printable ASCII as a fixed-pitch font strip for the CRT compositor. */
+/** Render Unicode block elements on a fixed grid, independent of OS font support. */
+function stampBlock(ctx: CanvasRenderingContext2D, glyph: string, x: number, y: number): void {
+  const w = W - 1, h = H - 1;
+  if (glyph === topHalf || glyph === bottomHalf) {
+    ctx.fillRect(x, y + (glyph === topHalf ? 0 : h / 2), w, h / 2);
+    return;
+  }
+  const density = blocks.indexOf(glyph) + 1;
+  const order = [0, 2, 3, 1];
+  for (let row = 0; row < h; row++) {
+    for (let col = 0; col < w; col++) {
+      if (order[(row % 2) * 2 + col % 2] < density) ctx.fillRect(x + col, y + row, 1, 1);
+    }
+  }
+}
+
+/** Cache ASCII and Unicode blocks as a fixed-pitch font strip for the CRT compositor. */
 function atlas(silver: boolean): HTMLCanvasElement {
   const sheet = document.createElement("canvas");
-  sheet.width = W * 95;
+  sheet.width = W * (firstBlock + blockGlyphs.length);
   sheet.height = H * shades;
   const ctx = sheet.getContext("2d")!;
   ctx.textBaseline = "middle";
@@ -214,8 +247,11 @@ function atlas(silver: boolean): HTMLCanvasElement {
     const red = Math.round(38 * t + 211 * t ** 3);
     ctx.fillStyle = silver ? `rgb(${red},${green},${Math.round(green * 0.82)})`
       : `rgb(${green},${green},${green})`;
-    for (let i = 0; i < 95; i++) {
+    for (let i = 0; i < firstBlock; i++) {
       ctx.fillText(String.fromCharCode(32 + i), (i + 0.5) * W, (ink + 0.5) * H);
+    }
+    for (let i = 0; i < blockGlyphs.length; i++) {
+      stampBlock(ctx, blockGlyphs[i], (firstBlock + i) * W, ink * H);
     }
   }
   return sheet;
@@ -225,13 +261,13 @@ export class LabSurface {
   readonly canvas = document.createElement("canvas");
   private readonly ctx = this.canvas.getContext("2d", { alpha: false })!;
   private readonly sheets = new Map<boolean, HTMLCanvasElement>();
-  private volume?: AsciiVolume;
+  private volume?: GlyphVolume;
 
   render(width: number, height: number, frame: LabFrame): HTMLCanvasElement {
     if (!this.volume || this.canvas.width !== width || this.canvas.height !== height) {
       this.canvas.width = width;
       this.canvas.height = height;
-      this.volume = new AsciiVolume(Math.floor(width / W), Math.floor(height / H));
+      this.volume = new GlyphVolume(Math.floor(width / W), Math.floor(height / H));
     }
     const volume = this.volume;
     volume.project(frame);
@@ -245,8 +281,9 @@ export class LabSurface {
     this.ctx.fillStyle = "#000";
     this.ctx.fillRect(0, 0, width, height);
     for (let i = 0; i < volume.glyphs.length; i++) {
-      const glyph = volume.glyphs[i] - 32;
-      if (!glyph) continue;
+      const code = volume.glyphs[i];
+      if (code === 32) continue;
+      const glyph = code < 127 ? code - 32 : firstBlock + blockGlyphs.indexOf(String.fromCharCode(code));
       const x = left + (i % volume.cols) * W, y = top + Math.floor(i / volume.cols) * H;
       this.ctx.drawImage(sheet, glyph * W, volume.inks[i] * H, W, H, x, y, W, H);
     }

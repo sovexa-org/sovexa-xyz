@@ -54,7 +54,7 @@ export class TerminalState {
   colorPreview = $state<PaletteId | null>(null);
   palette = $state<Phosphor>(phosphors[0]);
   auto = $state(true);
-  mosaic = $state(false);
+  mosaic = $state(true);
   graphicsLabel = $state("AUTO");
   crt = $state(true);
   gain = $state(1);
@@ -623,7 +623,7 @@ function paintSession(deps: PaintDeps, out: Region[], address: string): void {
   const bytesX = mobile ? left + 23 : left;
   const bytesY = mobile ? top : top + 9;
   if (!state.diagram) {
-    grid.text(bytesX, bytesY, "ASCII 3D", ACCENT);
+    grid.text(bytesX, bytesY, state.mosaic ? "UNICODE 3D" : "ASCII 3D", ACCENT);
     grid.text(bytesX, bytesY + 1, "DRAG TO ROTATE", 2);
     const motion = plain(deps, "motion", bytesX, bytesY + 3, 19,
       deps.reduced ? "MOTION REDUCED" : state.auto ? "[P] PAUSE MOTION" : "[P] PLAY MOTION", deps.toggleAuto);
@@ -1003,7 +1003,7 @@ function paintConfig(deps: PaintDeps, out: Region[], x: number, y: number, w: nu
       left,
       y + 18,
       width,
-      `RASTER: ${state.mosaic ? "CHARACTER BLOCKS" : "ASCII CHARACTERS"} \u21B5`,
+      `RASTER: ${state.mosaic ? "UNICODE BLOCKS" : "ASCII CHARACTERS"} \u21B5`,
       deps.toggleMosaic,
     ),
   );
