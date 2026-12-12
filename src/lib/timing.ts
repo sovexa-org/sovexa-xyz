@@ -12,8 +12,8 @@ export const TIMING = {
   SHIMMER_REVEAL: 430,
   /** Blink period of a caret. One value for every caret on screen. */
   CARET_BLINK: 650,
-  /** Idle stepped animation cadence (emblem rotation step). */
-  EMBLEM_STEP: 100,
+  /** Idle stepped animation cadence. */
+  IDLE_STEP: 100,
   /** Dwell and travel time for one step in the control flow diagram. */
   FLOW_STEP: 1250,
   /** One character of the command log's type-out. */

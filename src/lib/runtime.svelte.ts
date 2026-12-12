@@ -1,4 +1,3 @@
-import { EmblemMarkFrames } from "./emblem-mark.svelte";
 import { AmbientAudio } from "./audio.svelte";
 import {
   categories,
@@ -131,7 +130,6 @@ function modeForFragment(fragment: string): ModeId | null {
 export class TerminalRuntime {
   readonly state: TerminalState;
   reduced = $state(false);
-  readonly mark = new EmblemMarkFrames();
   readonly signal: SignalPlayer;
   readonly audio = new AmbientAudio();
   /** The opening sequence: a byte field resolving into the lockup, drawn before the terminal. */
@@ -193,7 +191,6 @@ export class TerminalRuntime {
       state: this.state,
       grid: this.grid,
       reduced: this.reduced,
-      mark: this.mark,
       signal: this.signal,
       open: this.open,
       close: () => this.close(),
@@ -807,7 +804,7 @@ export class TerminalRuntime {
     this.setStatus(
       this.reduced
         ? "Introduction is skipped because reduced motion is enabled."
-        : "Resolving the mark. Enter or Escape skips the introduction.",
+        : "Starting the ASCII terminal. Enter or Escape skips the introduction.",
     );
   };
 
@@ -1235,8 +1232,9 @@ export class TerminalRuntime {
       if ((word === "GRAPH") !== this.state.diagram) this.toggleDiagram();
     } else if (word === "CLEAR") this.setStatus("Open a binary. Ask the database.");
     else if (word === "ASCII") {
+      if (this.state.diagram) this.toggleDiagram();
       this.state.mosaic = false;
-      this.setStatus("ASCII character raster on.");
+      this.setStatus("ASCII 3D view on.");
     } else if (word === "MOSAIC") {
       this.state.mosaic = true;
       this.setStatus("Character block raster on.");
@@ -1415,10 +1413,6 @@ export class TerminalRuntime {
       if (this.needsPaint(now)) this.paint();
     };
     this.lastTime = performance.now();
-    // The header mark's rotation runs from boot and is never rewound, so a
-    // world switch cannot restart it mid-cycle. The reference anchors this on
-    // its scene's own start time rather than on the page-change timestamp.
-    this.state.started = this.lastTime;
     this.frame = requestAnimationFrame(tick);
   }
 
@@ -1451,7 +1445,7 @@ export class TerminalRuntime {
    *
    * Two classes of motion exist: windowed animations (intro, reveals, shimmer,
    * dialog open/close, the signal, a scan) which need every frame while they
-   * run, and stepped ones (emblem, graph trace and carets). Input sets
+   * run, and stepped ones (graph trace and carets). Input sets
    * `dirty`. Under reduced motion only `dirty` and
    * manual signal playback trigger repaints.
    * @param now number current frame timestamp
@@ -1478,9 +1472,8 @@ export class TerminalRuntime {
     ) {
       return true;
     }
-    // Idle: the emblem steps every 100ms and is the fastest stepped change.
-    // Carets (650ms) land on this cadence too.
-    const step = Math.floor(now / TIMING.EMBLEM_STEP);
+    // Step the graph and command caret while the model is paused or hidden.
+    const step = Math.floor(now / TIMING.IDLE_STEP);
     if (step !== this.lastIdleStep) {
       this.lastIdleStep = step;
       return true;

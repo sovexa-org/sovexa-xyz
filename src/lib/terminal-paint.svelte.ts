@@ -20,9 +20,8 @@ import {
   type Phosphor,
   type Story,
 } from "./content.svelte";
-import { EmblemMarkFrames, MARK_COLS, MARK_ROWS } from "./emblem-mark.svelte";
 import { tools } from "./tools";
-import { WORDMARK_ROWS_ART } from "./wordmark";
+import { BANNER, BANNER_WIDTH, PROMPT } from "./banner";
 import { ACCENT, SHADE, TRACE } from "./glyphs.svelte";
 import { paintLattice } from "./lattice.svelte";
 import { stationsFor, worldFor } from "./stations";
@@ -87,9 +86,6 @@ export class TerminalState {
   focus = $state<string | null>(null);
   hoverStart = 0;
   pageStart = 0;
-  /** When the terminal first booted. The header mark's rotation runs from here
-   * and never restarts, so switching worlds does not rewind the animation. */
-  started = 0;
   now = 0;
   ready = $state(false);
   commandFocused = $state(false);
@@ -158,7 +154,6 @@ export interface PaintDeps {
   state: TerminalState;
   grid: GlyphMatrix;
   reduced: boolean;
-  mark: EmblemMarkFrames;
   signal: SignalPlayer;
   open: (dialog: DialogId, message?: Story | null) => void;
   close: () => void;
@@ -424,45 +419,6 @@ function track(
   };
 }
 
-/** Paints the animated Sovexa emblem from sampled SVG frames.
- * @param deps PaintDeps paint context
- * @param x number zero-based column
- * @param y number zero-based row
- * @returns Region the interactive region covering the mark
- */
-function brandMark(deps: PaintDeps, x: number, y: number): Region {
-  const { grid, state, mark, reduced } = deps;
-  // The reference samples the mark from a single clock that starts when the
-  // terminal boots, so a world switch never rewinds it. It also drives two
-  // independent cycles off that clock: the rotation completes in 8 seconds, and
-  // a brighter band sweeps the glyphs every 3.4 seconds.
-  const seconds = Math.max(0, (state.now - state.started) / 1000);
-  const step = reduced
-    ? 0
-    : Math.min(mark.length - 1, Math.floor(((seconds % 8) / 8) * mark.length));
-  // The lit band travels across the emblem's own footprint, so it starts off the
-  // left edge and leaves past the right one whatever the mark width is.
-  const sweep = reduced ? -20 : ((seconds % 3.4) / 3.4) * (MARK_COLS + 6) - 3;
-  const glyphs = mark.frame(step);
-  for (let index = 0; index < glyphs.length; index += 1) {
-    const glyph = glyphs[index];
-    if (glyph === " ") continue;
-    const column = index % MARK_COLS;
-    const row = Math.floor(index / MARK_COLS);
-    const lit = Math.abs(column * 0.72 + row - sweep) < 0.9;
-    grid.put(x + column, y + row, glyph, lit ? 3 : ACCENT);
-  }
-  return {
-    id: "brand",
-    x,
-    y,
-    w: MARK_COLS,
-    h: MARK_ROWS / 2,
-    label: "Animated Sovexa emblem. Open the lab overview.",
-    callback: () => deps.open("overview"),
-  };
-}
-
 export type { Region };
 
 /** Real x64 prologue bytes for the session readout.
@@ -510,24 +466,22 @@ function sessionBytes(row: number, _now: number): string {
   return `${address.toString(16).toUpperCase().slice(-9)}  ${pairs}`;
 }
 
-/** Keep an empty row between the four-row wordmark and the segment strip. */
+/** The boot banner doubles as a link to the lab overview. */
 function paintStatus(deps: PaintDeps, out: Region[]): void {
   const { grid, state } = deps;
   const { mobile } = state;
-  const top = stationsFor(mobile).status.y;
-  const x = mobile ? Math.floor((grid.cols - WORDMARK_ROWS_ART[0].length) / 2) : 19;
-  WORDMARK_ROWS_ART.forEach((line, row) => grid.text(x, top + row, line, 1));
-  if (mobile) {
-    out.push({
-      id: "brand", x, y: top, w: WORDMARK_ROWS_ART[0].length, h: WORDMARK_ROWS_ART.length,
-      label: "Sovexa. Open the lab overview.", callback: () => deps.open("overview"),
-    });
-    return;
-  }
-  out.push(brandMark(deps, 3, top));
-  grid.text(59, top, "■ SESSION ACTIVE", ACCENT);
-  grid.text(59, top + 1, "SOVEXA / CYBER AI LAB", 2);
-  out.push(linkControl(deps, "source", 59, top + 3, 10, "GITHUB ↗", "start"));
+  const top = stationsFor(mobile).status.y - 1;
+  const x = mobile ? Math.floor((grid.cols - BANNER_WIDTH) / 2) : 5;
+  const hot = state.focus === "brand" || state.hover === "brand";
+  BANNER.forEach((line, row) => grid.text(x, top + row, line, hot ? 3 : ACCENT));
+  out.push({
+    id: "brand", x, y: top, w: BANNER_WIDTH, h: BANNER.length,
+    label: "Sovexa. Open the lab overview.", callback: () => deps.open("overview"),
+  });
+  if (mobile) return;
+  grid.text(58, top + 1, "[+] SESSION ACTIVE", ACCENT);
+  grid.text(58, top + 2, "CYBER AI LAB", 1);
+  out.push(linkControl(deps, "source", 58, top + 4, 10, "GITHUB ↗", "start"));
 }
 
 /** Use two rows with larger touch targets on phones. */
@@ -610,7 +564,7 @@ function paintLab(deps: PaintDeps, out: Region[]): void {
   const x = bay.x + 2;
   const width = expanded ? grid.cols - x * 2 : bay.w - 4;
   const title = expanded ? (mobile ? 3 : 2) : bay.y;
-  const label = `0${modes[mode].number} / ${specimens[mode]}`;
+  const label = `~/scene/0${modes[mode].number}  ${specimens[mode]}`;
   grid.text(x, title, shimmer(label, state.pageStart, state.now, deps.reduced), ACCENT);
   if (expanded) {
     grid.text(x + width - 12, title, "CYBER AI LAB", 2);
@@ -666,7 +620,7 @@ function paintSession(deps: PaintDeps, out: Region[], address: string): void {
   const bytesX = mobile ? left + 23 : left;
   const bytesY = mobile ? top : top + 9;
   if (!state.diagram) {
-    grid.text(bytesX, bytesY, "3D VIEW", ACCENT);
+    grid.text(bytesX, bytesY, "ASCII 3D", ACCENT);
     grid.text(bytesX, bytesY + 1, "DRAG TO ROTATE", 2);
     const motion = plain(deps, "motion", bytesX, bytesY + 3, 19,
       deps.reduced ? "MOTION REDUCED" : state.auto ? "[P] PAUSE MOTION" : "[P] PLAY MOTION", deps.toggleAuto);
@@ -739,9 +693,10 @@ function paintDock(deps: PaintDeps, out: Region[]): void {
 
   // Then the prompt, on its own row, spanning the dock.
   const promptRow = bay.y + 4;
-  grid.text(left, promptRow, "idb> ", ACCENT, 0, 5);
-  const fieldX = left + 5;
-  const fieldWidth = width - 5 - 12;
+  const prompt = state.mobile ? "lab:~$ " : PROMPT;
+  grid.text(left, promptRow, prompt, ACCENT);
+  const fieldX = left + prompt.length;
+  const fieldWidth = width - prompt.length - 12;
   const typed = state.command.toUpperCase();
   const visible = (typed.slice(Math.max(0, typed.length - fieldWidth + 1)) + "\u00B7".repeat(fieldWidth)).slice(0, fieldWidth);
   grid.text(fieldX, promptRow, visible, state.commandFocused ? 3 : 2, 0, fieldWidth);

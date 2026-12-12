@@ -1,11 +1,10 @@
-import emblem from "../../../glyphs/logos/emblem-silver.svg?raw";
 import type { ModeId } from "../content.svelte";
 import type { WorldRect } from "../stations";
-import { easeOutCubic } from "../easing";
+import { clamp01, easeOutCubic } from "../easing";
 
 export const specimens = {
-  cloud: "NEURAL IRIS",
-  team: "COMPUTE STACK",
+  cloud: "TREFOIL KNOT",
+  team: "MENGER SPONGE",
   apps: "SIGNAL HELIX",
 } as const;
 
@@ -28,287 +27,229 @@ export interface LabFrame {
   mosaic: boolean;
 }
 
-type Point = [x: number, y: number, z: number];
-type Pen = CanvasRenderingContext2D;
-const TAU = Math.PI * 2;
-const { sin, cos } = Math;
-const mark = new Path2D(emblem.match(/ d="([^"]+)"/)?.[1] ?? "");
+const { sin, cos, hypot, PI } = Math;
+const TAU = PI * 2;
+type Vec = [number, number, number];
+type Curve = (t: number) => Vec;
+const models = new Map<ModeId, Float32Array>();
 
-/** Perspective in the terminal's pixel plane, before the glass and phosphor passes.
- * Positive z points toward the viewer. Depth controls both scale and light falloff.
- */
-class Projector {
-  readonly mint: string;
-  readonly ice: string;
-  readonly violet: string;
-  readonly white = "#f5ffff";
-  readonly scale: number;
-  private readonly cy: number;
-  private readonly sy: number;
-  private readonly cx: number;
-  private readonly sx: number;
-
-  constructor(readonly ctx: Pen, frame: LabFrame, span: number) {
-    const { time, mode, silver, yaw, pitch, zoom, reveal } = frame;
-    const turn = yaw + (mode === "team" ? 0.62 + time * 0.23 : 0.24 * cos(time * 0.54));
-    const tilt = pitch + (mode === "team" ? -0.37 : 0.12 * sin(time * 0.8) - 0.11);
-    this.cy = cos(turn);
-    this.sy = sin(turn);
-    this.cx = cos(tilt);
-    this.sx = sin(tilt);
-    this.scale = span * zoom * (0.72 + 0.28 * easeOutCubic(reveal));
-    this.mint = silver ? "#50ffc6" : "#ffffff";
-    this.ice = silver ? "#60cfff" : "#bbbbbb";
-    this.violet = silver ? "#8b86ff" : "#999999";
-  }
-
-  at(x: number, y: number, z: number): Point {
-    const depth = z * this.cy - x * this.sy;
-    const distance = depth * this.cx + y * this.sx;
-    const scale = this.scale / (1 - distance / 6);
-    return [(x * this.cy + z * this.sy) * scale, (y * this.cx - depth * this.sx) * scale, distance];
-  }
-
-  path(points: Point[], color: string, alpha: number, width = 1, fill?: string): void {
-    const ctx = this.ctx;
-    ctx.beginPath();
-    for (const [x, y] of points) ctx.lineTo(x, y);
-    ctx.globalAlpha = alpha;
-    if (fill) {
-      ctx.closePath();
-      ctx.fillStyle = fill;
-      ctx.fill();
-    }
-    ctx.strokeStyle = color;
-    ctx.lineWidth = width;
-    ctx.stroke();
-  }
-
-  node([x, y, z]: Point, color: string, r: number, alpha = 1): void {
-    const ctx = this.ctx;
-    const size = r * Math.max(0.5, 1 + z * 0.21);
-    ctx.fillStyle = color;
-    ctx.globalAlpha = alpha;
-    ctx.fillRect(x - size, y - size, size * 2, size * 2);
-  }
-
-  glow([x, y]: Point, radius: number, color: string, alpha: number): void {
-    const ctx = this.ctx;
-    const halo = ctx.createRadialGradient(x, y, 0, x, y, radius);
-    halo.addColorStop(0, color);
-    halo.addColorStop(1, color + "00");
-    ctx.globalAlpha = alpha;
-    ctx.fillStyle = halo;
-    ctx.fillRect(x - radius, y - radius, radius * 2, radius * 2);
-  }
-}
-
-function arc(p: Projector, r: number, z: number, start = 0, length = TAU): Point[] {
-  const steps = Math.ceil(18 * length);
-  return Array.from({ length: steps + 1 }, (_, i) => {
-    const angle = start + length * i / steps;
-    return p.at(r * cos(angle), r * sin(angle), z);
-  });
-}
-
-/** The wings split into fine filaments at the sides of the lens. */
-function filaments(p: Projector, time: number): void {
-  for (const side of [-1, 1]) {
-    for (let lane = 0; lane < 18; lane++) {
-      const phase = lane / 18 * TAU + time * 0.42;
-      const strand: Point[] = [];
-      for (let i = 0; i <= 48; i++) {
-        const t = i / 48;
-        const a = phase + t * 3.6;
-        const spread = 0.08 + sin(t * Math.PI) * 0.25;
-        const y = sin(a) * spread + sin(t * 5 - time * 0.64) * 0.16 - t * 0.29;
-        strand.push(p.at(side * (0.55 + t * 1.83), y, cos(a) * spread));
-      }
-      const color = lane % 3 === 0 ? p.mint : p.ice;
-      p.path(strand, color, 0.13 + 0.09 * cos(phase), 0.9);
-      const packet = Math.floor(48 * ((time * 0.26 + lane * 0.618) % 1));
-      p.node(strand[packet], color, 1.35, 0.85);
-      if (lane % 3 === 0) p.glow(strand[packet], 8, color, 0.55);
+/** Sweep a circle along a space curve. Each sample stores position and outward normal. */
+function tube(points: number[], curve: Curve, radius: number, steps: number, sides: number): void {
+  for (let i = 0; i <= steps; i++) {
+    const t = i / steps;
+    const [x, y, z] = curve(t);
+    const [x1, y1, z1] = curve(t + 0.0001);
+    const length = hypot(x1 - x, y1 - y, z1 - z);
+    const dx = (x1 - x) / length, dy = (y1 - y) / length, dz = (z1 - z) / length;
+    const d = hypot(dx, dy);
+    for (let j = 0; j < sides; j++) {
+      const a = TAU * j / sides;
+      const u = cos(a), v = sin(a);
+      const nx = d ? (-dy * u - dx * dz * v) / d : u;
+      const ny = d ? (dx * u - dy * dz * v) / d : v;
+      const nz = d * v;
+      points.push(x + radius * nx, y + radius * ny, z + radius * nz, nx, ny, nz);
     }
   }
 }
 
-function iris(p: Projector, time: number): void {
-  filaments(p, time);
-  const ctx = p.ctx;
-  const front = p.at(0, 0, 1)[2] >= 0 ? 1 : -1;
-  // A deep lens barrel with independently turning segmented races.
-  for (let layer = -3; layer <= 3; layer++) {
-    const z = layer * front * 0.119;
-    const r = 0.99 - Math.abs(layer) * 0.062;
-    p.path(arc(p, r, z), layer === 0 ? p.mint : p.ice, 0.48, 1, "#03111b");
-    if (layer < 0) continue;
-    const count = layer === 1 ? 96 : 36;
-    const direction = layer % 2 === 0 ? 1 : -1;
-    for (let i = 0; i < count; i++) {
-      const angle = TAU * i / count + time * 0.22 * direction;
-      const lit = (i + layer) % 9 < 3;
-      const color = lit ? p.mint : layer % 2 ? p.ice : p.violet;
-      const span = TAU * (lit ? 0.86 : 0.65) / count;
-      const a = p.at(r * cos(angle), r * sin(angle), z);
-      const b = p.at((r - 0.035) * cos(angle), (r - 0.035) * sin(angle), z + front * 0.097);
-      p.path([a, b], color, 0.36);
-      p.path(arc(p, r - 0.019, z, angle, span), color, lit ? 0.94 : 0.52, lit ? 2.6 : 1.3);
-      if (i % 9 === 0) {
-        p.glow(a, 11, color, 0.6);
-        p.node(a, p.white, 1.5);
-      }
+/** Remove the center and the six face centers at each subdivision. */
+function sponge(points: number[]): void {
+  const solid = (x: number, y: number, z: number): boolean => {
+    if (x < 0 || y < 0 || z < 0 || x >= 9 || y >= 9 || z >= 9) return false;
+    for (const size of [1, 3]) {
+      const middle = (n: number) => Number(Math.floor(n / size) % 3 === 1);
+      if (middle(x) + middle(y) + middle(z) > 1) return false;
     }
-  }
-
-  // Two nested sets of vanes open and close around the etched face.
-  for (let i = 0; i < 72; i++) {
-    const a = TAU * i / 72 - time * 0.17;
-    const twist = 0.28 + sin(time * 1.25) * 0.1;
-    const spoke = [p.at(0.78 * cos(a), 0.78 * sin(a), 0.35 * front),
-      p.at(0.55 * cos(a + twist), 0.55 * sin(a + twist), 0.55 * front)];
-    p.path(spoke, i % 3 ? p.ice : p.mint, i % 3 ? 0.33 : 0.88, i % 3 ? 1 : 2);
-  }
-  const z = front * 0.55;
-  p.path(arc(p, 0.55, z), p.mint, 0.95, 1.5, "#020910");
-  p.path(arc(p, 0.51, z), p.ice, 0.56);
-  const origin = p.at(0, 0, z);
-  p.glow(origin, p.scale * 0.53, p.mint, 0.23);
-  const right = p.at(0.46 * front, 0, z);
-  const down = p.at(0, 0.46, z);
-  ctx.save();
-  ctx.transform((right[0] - origin[0]) / 500, (right[1] - origin[1]) / 500,
-    (down[0] - origin[0]) / 500, (down[1] - origin[1]) / 500, origin[0], origin[1]);
-  ctx.translate(-500, -155);
-  ctx.globalAlpha = 1;
-  ctx.fillStyle = p.white;
-  ctx.shadowColor = p.mint;
-  ctx.shadowBlur = 9;
-  ctx.fill(mark);
-  ctx.restore();
-}
-
-/** A separated die, interposer and routing planes with moving vertical connections. */
-function stack(p: Projector, time: number): void {
-  const gap = 0.26 + sin(time * 1.15) * 0.043;
-  const direction = p.at(0, 1, 0)[2] > 0 ? 1 : -1;
-  for (let index = -2; index <= 2; index++) {
-    const y = index * direction * gap;
-    const r = 0.89 - (Math.abs(index) === 2 ? 0.16 : 0);
-    const color = index === 0 ? p.white : index % 2 ? p.mint : p.ice;
-    const square = (size: number, level: number) =>
-      [p.at(-size, level, -size), p.at(size, level, -size), p.at(size, level, size), p.at(-size, level, size)];
-    p.path(square(r, y), color, 0.8, 1.4, "#081426");
-    p.path(square(r - 0.04, y), color, 0.55, 0.8, "#031015");
-    const corners = square(r, y);
-    for (const point of corners) {
-      p.glow(point, 12, color, 0.65);
-      p.node(point, p.white, 1.7);
-    }
-    for (let i = -6; i <= 6; i++) {
-      const offset = i * r / 8;
-      for (const side of [-1, 1]) {
-        const outer = p.at(offset, y, side * r);
-        const tip = p.at(side * r, y, offset);
-        const inner = side * (0.39 + Math.abs(i) * 0.02);
-        p.path([outer, p.at(offset, y, inner), p.at(offset * 0.56, y, side * 0.28)], color, 0.53);
-        p.path([tip, p.at(inner, y, offset), p.at(side * 0.28, y, offset * 0.56)], color, 0.53);
-        if (index < 2 && i % 3 === 0) {
-          p.path([outer, p.at(offset, y + direction * gap, side * r)], color, 0.5);
-          const t = (time * 0.85 + (i + 6) * 0.14) % 1;
-          p.node(p.at(offset, y + t * direction * gap, side * r), p.white, 1.4);
+    return true;
+  };
+  for (let x = 0; x < 9; x++) {
+    for (let y = 0; y < 9; y++) {
+      for (let z = 0; z < 9; z++) {
+        if (!solid(x, y, z)) continue;
+        for (const sign of [-1, 1]) {
+          const drawX = !solid(x + sign, y, z);
+          const drawY = !solid(x, y + sign, z);
+          const drawZ = !solid(x, y, z + sign);
+          const f = 0.5 * sign;
+          for (let i = 0; i <= 8; i++) {
+            const a = i / 8 - 0.5;
+            for (let j = 0; j <= 8; j++) {
+              const b = j / 8 - 0.5;
+              if (drawX) points.push(x - 4 + f, y - 4 + a, z - 4 + b, sign, 0, 0);
+              if (drawY) points.push(x - 4 + a, y - 4 + f, z - 4 + b, 0, sign, 0);
+              if (drawZ) points.push(x - 4 + a, y - 4 + b, z - 4 + f, 0, 0, sign);
+            }
+          }
         }
       }
     }
-    p.path(square(0.31, y), p.mint, 1, 2, "#153935");
-    for (let i = -3; i <= 3; i++) {
-      for (let j = -3; j <= 3; j++) {
-        const light = 0.6 + 0.4 * cos(i - j - time * 3);
-        p.node(p.at(i * 0.075, y, j * 0.075), p.mint, 2.8, light);
+  }
+}
+
+function model(mode: ModeId): Float32Array {
+  const cached = models.get(mode);
+  if (cached) return cached;
+  const points: number[] = [];
+  if (mode === "cloud") {
+    tube(points, (t) => {
+      const a = t * TAU;
+      return [sin(a) + 2 * sin(2 * a), cos(a) - 2 * cos(2 * a) + 0.36, -sin(3 * a)];
+    }, 0.58, 720, 72);
+  } else if (mode === "team") {
+    sponge(points);
+  } else {
+    const strand = (t: number, r: number): Vec =>
+      [6.2 * (t - 0.5), r * sin(1.65 * TAU * t), r * cos(1.65 * TAU * t)];
+    for (const side of [-1, 1]) tube(points, t => strand(t, side), 0.245, 450, 44);
+    for (let i = 0; i <= 24; i++) {
+      tube(points, t => strand(i / 24, t * 2 - 1), 0.052, 42, 10);
+    }
+  }
+  const samples = new Float32Array(points);
+  models.set(mode, samples);
+  return samples;
+}
+
+const ramp = ".,:;!~=+x*ok%#@";
+const blocks = ".:+#";
+const shades = 16;
+
+/** A z-buffer with exactly one printable character and one ink per terminal cell. */
+export class AsciiVolume {
+  readonly glyphs: Uint8Array;
+  readonly inks: Uint8Array;
+  private readonly depth: Float32Array;
+
+  constructor(readonly cols: number, readonly rows: number) {
+    this.depth = new Float32Array(cols * rows);
+    this.glyphs = new Uint8Array(cols * rows);
+    this.inks = new Uint8Array(cols * rows);
+  }
+
+  project(frame: LabFrame): void {
+    this.depth.fill(-Infinity);
+    this.glyphs.fill(32);
+    this.inks.fill(0);
+    const { mode, time, zoom, yaw, pitch, reveal, scan } = frame;
+    const cube = mode === "team", helix = mode === "apps";
+    const turn = yaw + (cube ? 0.54 + time * 0.32 : helix ? 0.12 * sin(time * 0.5) : 0.66 * sin(time * 0.57));
+    const tilt = pitch + (cube ? -0.39 : helix ? time * 0.84 + 0.28 : 0.24 * sin(time * 0.82));
+    const cy = cos(turn), sy = sin(turn), cx = cos(tilt), sx = sin(tilt);
+    const unit = cube ? 8.1 : helix ? 1.5 : 3.65;
+    const aspect = helix ? 1.60 : cube ? 2.12 : 2.34;
+    const scale = Math.min(this.rows * 0.5, this.cols / (helix ? 8.6 : 4.9))
+      * zoom * (0.75 + 0.25 * easeOutCubic(reveal));
+    const samples = model(mode);
+    const chars = frame.mosaic ? blocks : ramp;
+    const cursor = scan === null ? -20 : scan * this.cols;
+    for (let i = 0; i < samples.length; i += 6) {
+      const nx = samples[i + 3], ny = samples[i + 4], nz = samples[i + 5];
+      const n = nz * cy - nx * sy;
+      const front = n * cx + ny * sx;
+      if (front < -0.15) continue;
+      const x = samples[i] / unit, y = samples[i + 1] / unit, z = samples[i + 2] / unit;
+      const d = z * cy - x * sy;
+      const depth = d * cx + y * sx;
+      const lens = scale / (1 - depth * 0.14);
+      const col = Math.floor(this.cols / 2 + (x * cy + z * sy) * lens * aspect);
+      const row = Math.floor(this.rows / 2 + (y * cx - d * sx) * lens);
+      if (col < 0 || col >= this.cols || row < 0 || row >= this.rows) continue;
+      const index = row * this.cols + col;
+      if (depth <= this.depth[index]) continue;
+      this.depth[index] = depth;
+      const diffuse = -0.46 * (nx * cy + nz * sy) - 0.72 * (ny * cx - n * sx) + 0.52 * front;
+      const rim = Math.max(0, 1 - 4 * front);
+      const sweep = Math.max(0, 1 - Math.abs(col - cursor) / 5);
+      // Recessed faces of the sponge receive very little direct light.
+      const recessed = cube && Math.abs(nx * samples[i] + ny * samples[i + 1] + nz * samples[i + 2]) < 4.5;
+      const shade = cube ? 0.4 + 0.5 * diffuse + 0.19 * depth
+        : 0.27 + 0.62 * diffuse + 0.26 * depth + 0.17 * rim;
+      const light = clamp01((recessed ? shade * 0.14 : shade) + sweep);
+      const level = Math.round(light * (chars.length - 1));
+      this.glyphs[index] = chars.charCodeAt(level);
+      this.inks[index] = 3 + Math.round(light * (shades - 4));
+    }
+
+    // Keep a fixed frame of reference as the model moves underneath the reticle.
+    const label = (col: number, row: number, text: string, ink: number) => {
+      for (let i = 0; i < text.length; i++) {
+        const cell = row * this.cols + col + i;
+        if (this.glyphs[cell] !== 32) continue;
+        this.glyphs[cell] = text.charCodeAt(i);
+        this.inks[cell] = ink;
       }
+    };
+    for (const y of [0, this.rows - 1]) {
+      label(0, y, "+--", 6);
+      label(this.cols - 3, y, "--+", 6);
+    }
+    const mid = Math.floor(this.rows / 2);
+    label(0, mid, "-->", 8);
+    label(this.cols - 3, mid, "<--", 8);
+    if (scan !== null) {
+      const x = Math.min(this.cols - 1, Math.floor(cursor));
+      for (let y = 0; y < this.rows; y++) label(x, y, "|", 13);
+    }
+    for (let y = 1; y < this.rows; y += 3) {
+      for (let x = 1; x < this.cols; x += 6) label(x, y, ".", 1);
     }
   }
 }
 
-/** A pair of counterposed helical cables linked by transmitting crossbars. */
-function helix(p: Projector, time: number): void {
-  const point = (t: number, phase: number, radius: number): Point => {
-    const angle = TAU * 1.72 * t + time * 0.78 + phase;
-    return p.at((t - 0.5) * 3.4, radius * sin(angle) - (t - 0.5) * 0.42, radius * cos(angle));
-  };
-  for (let i = 0; i <= 42; i++) {
-    const t = i / 42;
-    const a = point(t, 0, 0.61);
-    const b = point(t, Math.PI, 0.61);
-    p.path([a, b], p.ice, 0.42, 1.4);
-    const phase = (time * 0.56 + t * 1.8) % 1;
-    p.node(point(t, 0, (phase - 0.5) * 1.22), p.white, 1.2, 0.8);
-  }
-  for (const lane of [0, Math.PI]) {
-    const color = lane === 0 ? p.mint : p.violet;
-    for (let band = -5; band <= 5; band++) {
-      const points = Array.from({ length: 145 }, (_, i) =>
-        point(i / 144, lane + band * 0.033, 0.64 + 0.11 * cos(band * 0.63)));
-      p.path(points, color, band === 0 ? 1 : 0.43, band === 0 ? 2 : 1.1);
-    }
-    for (let i = 0; i <= 42; i++) {
-      const node = point(i / 42, lane, 0.75);
-      p.node(node, p.white, 1.65);
-      if (i % 6 === 0) p.glow(node, 12, color, 0.87);
+const W = 7, H = 11;
+
+/** Cache printable ASCII as a fixed-pitch font strip for the CRT compositor. */
+function atlas(silver: boolean): HTMLCanvasElement {
+  const sheet = document.createElement("canvas");
+  sheet.width = W * 95;
+  sheet.height = H * shades;
+  const ctx = sheet.getContext("2d")!;
+  ctx.textBaseline = "middle";
+  ctx.textAlign = "center";
+  ctx.font = "bold 11px monospace";
+  for (let ink = 1; ink < shades; ink++) {
+    const t = ink / (shades - 1);
+    const green = Math.round(255 * Math.sqrt(t));
+    const red = Math.round(38 * t + 211 * t ** 3);
+    ctx.fillStyle = silver ? `rgb(${red},${green},${Math.round(green * 0.82)})`
+      : `rgb(${green},${green},${green})`;
+    for (let i = 0; i < 95; i++) {
+      ctx.fillText(String.fromCharCode(32 + i), (i + 0.5) * W, (ink + 0.5) * H);
     }
   }
+  return sheet;
 }
 
-function drawLab(ctx: Pen, width: number, height: number, frame: LabFrame): void {
-  // Leave room for near-side perspective, including the outer glow at full tilt.
-  const span = Math.min(width / (frame.mode === "apps" ? 4.48 : 3.15),
-    height / (frame.mode === "cloud" ? 2.25 : 2.4));
-  const p = new Projector(ctx, frame, span);
-  ctx.fillStyle = "#000";
-  ctx.fillRect(0, 0, width, height);
-  ctx.translate(width / 2, height / 2);
-  ctx.scale(1.08, 1);
-  ctx.lineJoin = "round";
-  p.glow([0, 0, 0], span * 1.6, p.ice, 0.09);
-  for (let i = -12; i <= 12; i++) {
-    for (let j = -10; j <= 10; j++) {
-      p.node([i * width / 27, j * 24, 0], p.ice, 0.85, 0.29);
-    }
-  }
-  const scene = { cloud: iris, team: stack, apps: helix }[frame.mode];
-  scene(p, frame.time);
-  if (frame.scan !== null) {
-    const x = (frame.scan - 0.5) * width;
-    const sweep = ctx.createLinearGradient(x - 60, 0, x, 0);
-    sweep.addColorStop(0, p.mint + "00");
-    sweep.addColorStop(1, p.mint);
-    ctx.globalCompositeOperation = "lighter";
-    ctx.globalAlpha = 0.32;
-    ctx.fillStyle = sweep;
-    ctx.fillRect(x - 60, -height / 2, 60, height);
-    ctx.globalAlpha = 0.96;
-    ctx.fillStyle = p.mint;
-    ctx.fillRect(x, -height / 2, 1.6, height);
-  }
-}
-
-/** Reuse one drawing surface for each runtime across resizes and scene changes. */
 export class LabSurface {
   readonly canvas = document.createElement("canvas");
   private readonly ctx = this.canvas.getContext("2d", { alpha: false })!;
+  private readonly sheets = new Map<boolean, HTMLCanvasElement>();
+  private volume?: AsciiVolume;
 
   render(width: number, height: number, frame: LabFrame): HTMLCanvasElement {
-    const factor = frame.mosaic ? 4 : 1;
-    const w = Math.ceil(width / factor);
-    const h = Math.ceil(height / factor);
-    if (this.canvas.width !== w || this.canvas.height !== h) {
-      this.canvas.width = w;
-      this.canvas.height = h;
+    if (!this.volume || this.canvas.width !== width || this.canvas.height !== height) {
+      this.canvas.width = width;
+      this.canvas.height = height;
+      this.volume = new AsciiVolume(Math.floor(width / W), Math.floor(height / H));
     }
-    this.ctx.save();
-    this.ctx.scale(w / width, h / height);
-    drawLab(this.ctx, width, height, frame);
-    this.ctx.restore();
+    const volume = this.volume;
+    volume.project(frame);
+    let sheet = this.sheets.get(frame.silver);
+    if (!sheet) {
+      sheet = atlas(frame.silver);
+      this.sheets.set(frame.silver, sheet);
+    }
+    const left = Math.floor((width - volume.cols * W) / 2);
+    const top = Math.floor((height - volume.rows * H) / 2);
+    this.ctx.fillStyle = "#000";
+    this.ctx.fillRect(0, 0, width, height);
+    for (let i = 0; i < volume.glyphs.length; i++) {
+      const glyph = volume.glyphs[i] - 32;
+      if (!glyph) continue;
+      const x = left + (i % volume.cols) * W, y = top + Math.floor(i / volume.cols) * H;
+      this.ctx.drawImage(sheet, glyph * W, volume.inks[i] * H, W, H, x, y, W, H);
+    }
     return this.canvas;
   }
 }
