@@ -86,11 +86,8 @@ export const modes: Record<ModeId, TerminalMode> = {
     slug: "overview",
     name: "A SMALL LAB. REAL TOOLS.",
     menu: "[1] OVERVIEW",
-    // Fifty columns is the viewport bay's text width on desktop; the previous
-    // wording ran to fifty-three and clipped "REVERSING." to "REVERSI", visible on
-    // the opening segment every load. Forty-four leaves slack for edits.
-    field: "A LAB FOR DEVELOPERS IN CYBER AND REVERSING.",
-    shortField: "A LAB FOR CYBER AND REVERSING.",
+    field: "TOOLS FOR REVERSE ENGINEERING AND BINARY ANALYSIS.",
+    shortField: "TOOLS FOR REVERSE ENGINEERING.",
     projection: "SITE / LAB / TOOL",
     mobileProjection: "LAB -> TOOL",
     // Each segment names the category whose own description names it back. The three
@@ -100,14 +97,10 @@ export const modes: Record<ModeId, TerminalMode> = {
     // LAB METHOD / OUTPUT, and picking one answered with the other's cases.
     category: "devs",
     lines: [
-      // The viewport bay paints these two lines at the foot of the graph; its text
-      // width on desktop is fifty columns, which the earlier wording overran by two,
-      // so "SUITE." got clipped to "SUIT". And "TWO LINES SHIPPED" contradicted the
-      // modified-weights card on the same screen, which reads ANNOUNCED.
-      "ONE TOOL SHIPPED. ONE ANNOUNCED. MORE TO COME.",
-      "EACH TOOL ITS OWN RELEASE. NONE A SUITE.",
+      "IDAMCP CONNECTS AI AGENTS TO IDA PRO.",
+      "MODIFIED WEIGHTS ARE TUNED FOR REVERSING.",
     ],
-    mobile: ["ONE SHIPPED. ONE ANNOUNCED.", "EACH TOOL ITS OWN RELEASE."],
+    mobile: ["IDAMCP CONNECTS AI AGENTS TO IDA PRO.", "MODIFIED WEIGHTS ARE TUNED FOR REVERSING."],
     story: {
       id: "usp-cloud",
       title: "A LAB. NOT A SUITE.",

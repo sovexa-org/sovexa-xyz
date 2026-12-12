@@ -30,7 +30,7 @@ function sampleMarkFrames(): string[][] {
     const cosine = Math.cos(angle);
     // Never fully edge-on: at zero width the mark would vanish for several
     // frames, which reads as a flicker rather than a rotation.
-    const squeeze = Math.sign(cosine) * Math.max(0.2, Math.abs(cosine));
+    const squeeze = Math.max(0.35, Math.abs(cosine));
     const span = Math.max(1, Math.round(glyphsPerRow * squeeze));
     const offset = Math.floor((glyphsPerRow - span) / 2);
     const glyphs: string[] = [];
@@ -40,8 +40,8 @@ function sampleMarkFrames(): string[][] {
       for (let column = 0; column < glyphsPerRow; column += 1) {
         // Each output cell takes the ink of the cell it compressed from, so a
         // half block stays a half block and the silhouette survives the squeeze.
-        const from = Math.min(glyphsPerRow - 1, Math.round((column / span) * glyphsPerRow));
-        sampled.push(source[from] ?? " ");
+        const from = Math.min(glyphsPerRow - 1, Math.floor(((column + 0.5) / span) * glyphsPerRow));
+        sampled.push(source[cosine < 0 ? glyphsPerRow - 1 - from : from] ?? " ");
       }
       for (let column = 0; column < glyphsPerRow; column += 1) {
         glyphs.push(column >= offset && column < offset + span ? sampled[column - offset] : " ");

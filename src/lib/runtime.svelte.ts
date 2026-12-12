@@ -32,6 +32,8 @@ import { regionAt, type Region } from "./regions.svelte";
 import { SignalPlayer } from "./signal.svelte";
 import type { SceneView } from "./scene-view.svelte";
 import {
+  DEFAULT_LENS,
+  DEFAULT_GLOW,
   paintTerminal,
   TerminalState,
   wrapText,
@@ -195,6 +197,8 @@ export class TerminalRuntime {
       setColor: this.setColor,
       previewColor: this.previewColor,
       toggleAuto: this.toggleAuto,
+      startScan: this.startScan,
+      endCoach: this.endCoach,
       toggleMosaic: this.toggleMosaic,
       toggleCrt: this.toggleCrt,
       cycleGraphics: () => this.graphicsSelector?.(),
@@ -272,6 +276,7 @@ export class TerminalRuntime {
       this.dirty = true;
       // The reference recentres the lens when the cursor leaves the canvas, so
       // the glass settles instead of holding its last offset.
+      this.hoverRegion(null);
       this.targetPointerX = 0;
       this.targetPointerY = 0;
     };
@@ -416,6 +421,7 @@ export class TerminalRuntime {
    * @returns void
    */
   setStatus(message: string): void {
+    this.dirty = true;
     this.state.log = message.toUpperCase();
     this.state.logAt = performance.now();
     this.state.statusText = message;
@@ -436,6 +442,7 @@ export class TerminalRuntime {
     const now = performance.now();
     this.state.dialogFrom =
       this.state.dialogClosing > 0 && !this.reduced ? Math.max(1, this.state.dialogShown) : 1;
+    this.state.hover = null;
     this.state.dialog = dialog;
     this.state.message = message;
     this.state.dialogStart = now;
@@ -481,6 +488,7 @@ export class TerminalRuntime {
    * @returns void
    */
   close = (then: (() => void) | null = null): void => {
+    this.state.hover = null;
     const closing = this.state.dialog;
     if (!closing) return;
     this.dirty = true;
@@ -542,7 +550,7 @@ export class TerminalRuntime {
     } catch {
       /* file:// and sandboxed frames reject replaceState; the fragment is cosmetic. */
     }
-    this.setStatus(`${modes[mode].name}. ${modes[mode].field}`);
+    this.setStatus(`${modes[mode].menu} / ${modes[mode].name}`);
     this.advanceCoach("mode-change");
   };
 
@@ -682,11 +690,15 @@ export class TerminalRuntime {
    * @returns void
    */
   toggleAuto = (): void => {
+    if (this.reduced) {
+      this.setStatus("Graph animation is off while reduced motion is enabled.");
+      return;
+    }
     this.state.auto = !this.state.auto;
     this.setStatus(
       this.state.auto
-        ? "Continuous Y rotation on."
-        : "Y rotation paused. Drag the 3D field to explore.",
+        ? "Graph animation on."
+        : "Graph animation paused.",
     );
     this.audio.tick();
   };
@@ -744,8 +756,8 @@ export class TerminalRuntime {
    */
   resetConfig = (): void => {
     this.state.gain = 1;
-    this.state.lens = 0.085;
-    this.state.glow = 0.9;
+    this.state.lens = DEFAULT_LENS;
+    this.state.glow = DEFAULT_GLOW;
     this.state.crt = true;
     this.state.mosaic = false;
     this.state.auto = !this.reduced;
@@ -809,6 +821,7 @@ export class TerminalRuntime {
   endCoach = (): void => {
     if (!this.state.coachActive) return;
     this.state.coachActive = false;
+    if (this.state.focus === "coach-dismiss") this.focusRegion(this.state.mode);
     this.markTourSeen();
     this.setStatus("Sova dismissed. Press H anytime to replay.");
   };
@@ -898,7 +911,7 @@ export class TerminalRuntime {
    */
   setGain = (value: number): void => {
     this.state.gain = 0.6 + value * 1.2;
-
+    this.dirty = true;
   };
 
   /** Sets lens curvature.
@@ -907,7 +920,7 @@ export class TerminalRuntime {
    */
   setLens = (value: number): void => {
     this.state.lens = value * 0.18;
-
+    this.dirty = true;
   };
 
   /** Sets glyph glow.
@@ -916,7 +929,7 @@ export class TerminalRuntime {
    */
   setGlow = (value: number): void => {
     this.state.glow = value * 1.4;
-
+    this.dirty = true;
   };
 
   /** Pages the detail dialog.
@@ -1057,6 +1070,9 @@ export class TerminalRuntime {
     const r = 1 - (clientY - bounds.top) / bounds.height;
     const a = s * 2 - 1;
     const o = r * 2 - 1;
+    if (this.state.graphicsLabel === formatBackendLabel("canvas2d")) {
+      return { x: s * this.grid.cols, y: (1 - r) * this.grid.rows, u: a, v: o };
+    }
     const l = a * (1 + o * o * this.state.lens);
     const c = o * (1 + a * a * this.state.lens * 0.72);
     const u = 1 - Math.min((a * a + o * o) * 0.45, 1);
@@ -1227,7 +1243,7 @@ export class TerminalRuntime {
     if (this.state.scanning) return;
     if (this.reduced) {
       this.view?.setScan(-1);
-      this.setStatus("Field sweep complete. Database read.");
+      this.setStatus("Graph scan complete.");
       this.audio.tick("scan");
       this.dirty = true;
       return;
@@ -1235,7 +1251,7 @@ export class TerminalRuntime {
     this.state.scanning = true;
     this.state.scanProgress = 0;
     this.scanStartedAt = performance.now();
-    this.setStatus("Sweeping the visual field. Press E for the example set.");
+    this.setStatus("Scanning the graph. Press [E] for examples.");
     this.audio.tick("scan");
   };
 
@@ -1253,6 +1269,7 @@ export class TerminalRuntime {
   paint = (): void => {
     // During the introduction the reference draws its own projected field rather
     // than the terminal, and hands over when the sequence finishes.
+    this.grid.silver = this.state.palette.id === "silver";
     if (this.state.phase === "intro") {
       this.grid.clear();
       const skip = this.intro.draw(this.grid, this.state.now);
@@ -1371,10 +1388,9 @@ export class TerminalRuntime {
    *
    * Two classes of motion exist: windowed animations (intro, reveals, shimmer,
    * dialog open/close, the signal, a scan) which need every frame while they
-   * run, and stepped ones (the emblem's 100ms rotation step, carets at 650ms,
-   * the call counter at 4s) which only change on their own cadence. Input sets
-   * `dirty`. Under reduced motion only `dirty`, the brief dialog hold, manual
-   * signal playback, and the 4s call counter trigger repaints.
+   * run, and stepped ones (emblem, graph trace and carets). Input sets
+   * `dirty`. Under reduced motion only `dirty` and
+   * manual signal playback trigger repaints.
    * @param now number current frame timestamp
    * @returns boolean true when the frame should be painted
    */
@@ -1384,20 +1400,7 @@ export class TerminalRuntime {
       return true;
     }
     const state = this.state;
-    if (this.reduced) {
-      if (
-        (state.dialog !== null && now - state.dialogStart < TIMING.REDUCED_DIALOG_HOLD + 30) ||
-        this.signal.playing
-      ) {
-        return true;
-      }
-      const step = Math.floor(now / TIMING.CALL_TICK);
-      if (step !== this.lastIdleStep) {
-        this.lastIdleStep = step;
-        return true;
-      }
-      return false;
-    }
+    if (this.reduced) return this.signal.playing;
     if (
       state.phase !== "ready" ||
       now - state.dialogStart < TIMING.DIALOG_OPEN ||
@@ -1411,7 +1414,7 @@ export class TerminalRuntime {
       return true;
     }
     // Idle: the emblem steps every 100ms and is the fastest stepped change.
-    // Carets (650ms) and the call counter (4s) land on this cadence too.
+    // Carets (650ms) land on this cadence too.
     const step = Math.floor(now / TIMING.EMBLEM_STEP);
     if (step !== this.lastIdleStep) {
       this.lastIdleStep = step;
@@ -1441,7 +1444,8 @@ export class TerminalRuntime {
       state.worldVisibility = 0;
       if (this.intro.remaining(now) <= 0) {
         state.phase = "reveal";
-        this.state.revealAt = now;
+        this.state.revealAt = this.intro.skipped ? now - TIMING.REVEAL_DURATION : now;
+        state.boot = 1;
         state.pageStart = now;
       }
       return;
@@ -1460,14 +1464,13 @@ export class TerminalRuntime {
       this.scheduleFirstVisitTour(now);
     }
     if (state.scanning) {
-      const progress = this.scanStartedAt
-        ? Math.min(1, (now - this.scanStartedAt) / TIMING.SCAN_DURATION)
-        : -1;
-      if (progress < 0 || progress >= 1) {
+      // A queued animation frame can predate the key or tap that started the scan.
+      const progress = Math.max(0, (now - this.scanStartedAt) / TIMING.SCAN_DURATION);
+      if (progress >= 1) {
         state.scanning = false;
         // Park the band off-screen so the lit band stops sweeping world space.
         this.view?.setScan(-1);
-        this.setStatus("Field sweep complete. Database read.");
+        this.setStatus("Graph scan complete.");
         this.audio.tick("scan");
       } else {
         state.scanProgress = progress;
@@ -1494,6 +1497,7 @@ export class TerminalRuntime {
               : state.pendingFocus;
       if (id && this.regions.some((region) => region.id === id)) {
         state.focus = id;
+        this.dirty = true;
         state.pendingFocus = null;
       }
       // A deferred focus is kept until the control it names has been painted.
@@ -1507,7 +1511,7 @@ export class TerminalRuntime {
     // finished frame (the boot intro still plays it in). The world scene still
     // mounts so the shader pipeline is warm and so the compositor's sampler path
     // stays on - a visibility of exactly zero short-circuits the pass.
-    state.worldVisibility = state.dialog ? 0 : reveal < 1 ? reveal : 0;
+    state.worldVisibility = state.dialog ? 0 : 0.35 * Math.sin(Math.PI * reveal) * (1 - reveal);
   }
 
   /** Describes the current screen for assistive technology.
@@ -1541,7 +1545,7 @@ export class TerminalRuntime {
         `Raster ${state.mosaic ? "character blocks" : "ASCII characters"}.`,
         `Scanlines ${state.crt ? "on" : "off"}.`,
         `Graphics backend ${state.graphicsLabel}.`,
-        `Y rotation ${state.auto ? "on" : "off"}.`,
+        `Graph animation ${state.auto ? "on" : "off"}.`,
         `Ambient audio ${this.audio.active ? "on" : "off"}.`,
       ].join(" ");
     }

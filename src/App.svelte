@@ -410,11 +410,17 @@
     const instance = new TerminalRuntime({ reduced: motionQuery.matches });
     runtime = instance;
     instance.setCommandFocus(() => commandInput?.focus());
-    instance.start();
+    // The canvas caches its glyph atlas on first paint. Load the embedded
+    // face before either the painter or a graphics stage can build an atlas.
+    const font = document.fonts.load("500 17px Terminal").catch(() => []);
+    void font.then(() => {
+      if (alive) instance.start();
+    });
     resize();
 
-    void detectGraphicsCapabilities(parseRequestedBackend(window.location.search)).then(
-      (probed) => {
+    const graphics = detectGraphicsCapabilities(parseRequestedBackend(window.location.search));
+    void Promise.all([graphics, font]).then(
+      ([probed]) => {
         if (!alive) return;
         capabilities = probed;
         if (probed.supported.length === 0) {
@@ -431,8 +437,6 @@
     motionQuery.addEventListener("change", onMotionChange);
     const observer = new ResizeObserver(scheduleResize);
     observer.observe(document.documentElement);
-    void document.fonts.load("24px Terminal");
-    void document.fonts.ready.then(resize);
     return () => {
       alive = false;
       clearTimeout(resizeTimer);
@@ -458,6 +462,7 @@
   <div
     bind:this={host}
     class="crt-host"
+    style:cursor={runtime?.state.hover === "command" ? "text" : runtime?.state.hover ? "pointer" : "default"}
     style:width={`${hostSize.width}px`}
     style:height={`${hostSize.height}px`}
   >

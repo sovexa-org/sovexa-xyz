@@ -21,7 +21,9 @@ import {
   type Story,
 } from "./content.svelte";
 import { EmblemMarkFrames, MARK_COLS, MARK_ROWS } from "./emblem-mark.svelte";
+import { tools } from "./tools";
 import { WORDMARK_ROWS_ART } from "./wordmark";
+import { ACCENT, SHADE, TRACE } from "./glyphs.svelte";
 import { paintLattice } from "./lattice.svelte";
 import { stationsFor, worldFor } from "./stations";
 import { easeOutCubic } from "./easing";
@@ -31,6 +33,9 @@ import { paintAsciiGraph, asciiGraphCounts } from "./world/ascii-graph";
 import type { GlyphMatrix } from "./glyph-matrix.svelte";
 import type { Region } from "./regions.svelte";
 import { SignalPlayer } from "./signal.svelte";
+
+export const DEFAULT_LENS = 0.052;
+export const DEFAULT_GLOW = 0.72;
 
 /** Everything the terminal paints from and the scene renders with.
  *
@@ -53,11 +58,8 @@ export class TerminalState {
   graphicsLabel = $state("AUTO");
   crt = $state(true);
   gain = $state(1);
-  // Default was 0.11; the CRT shader's barrel warp and vignette interact enough at
-  // that strength that the top row's center sits inside the dim-edge falloff. 0.085
-  // keeps a clear curve without clipping readable content at the top.
-  lens = $state(0.085);
-  glow = $state(0.9);
+  lens = $state(DEFAULT_LENS);
+  glow = $state(DEFAULT_GLOW);
   scanning = $state(false);
   scanProgress = $state(0);
   dialog = $state<DialogId>(null);
@@ -96,10 +98,7 @@ export class TerminalState {
   pendingFocus = $state<string | null>(null);
   modalOrigin = "cloud";
   colorReturn = $state<DialogId>(null);
-  // Was "OPEN A BINARY. ASK THE DATABASE." but the header four rows up already
-  // reports IDB OPEN, so the CTA restated something already true. The log now
-  // reads as an idamcp hint grounded in the loaded binary.
-  log = $state("ASK PY_EXEC. THE DATABASE ANSWERS.");
+  log = $state("PRESS [S] TO SCAN THE GRAPH OR [E] TO EXPLORE EXAMPLES.");
   logAt = 0;
   statusText = $state("");
   command = $state("");
@@ -161,6 +160,8 @@ export interface PaintDeps {
   setColor: (id: PaletteId) => void;
   previewColor: (id: string | null) => void;
   toggleAuto: () => void;
+  startScan: () => void;
+  endCoach: () => void;
   toggleMosaic: () => void;
   toggleCrt: () => void;
   cycleGraphics: () => void;
@@ -244,12 +245,6 @@ function shimmer(text: string, since: number, now: number, reduced: boolean): st
 
 /** Paints a selectable row.
  *
- * Selection is a leading marker and brighter ink, not a filled block. The filled
- * block was inherited from the layout this replaced, and at a glance it read as a
- * bright rectangle - which is the visual language of a dashboard card, and the
- * single most conspicuous thing left from that genre. A marker glyph is how a
- * terminal and a disassembler both show a cursor.
- *
  * @param deps PaintDeps paint context
  * @param id string region identifier
  * @param x number zero-based column
@@ -274,14 +269,11 @@ function bar(
   const invoke = callback ?? (() => deps.focusRegion(id));
   const hot = state.hover === id || state.focus === id;
 
-  // Three states, three inks: the active row is a filled caret, the row under the
-  // pointer or focus ring is a hollow one, everything else is plain.
-  const marker = selected ? "\u25B8" : hot ? "\u25B9" : " ";
-  const tone = selected ? 3 : hot ? 2 : 1;
-  const text = (marker + label).padEnd(width, " ").slice(0, width);
-  for (let index = 0; index < width; index += 1) {
-    grid.put(x + index, y, text[index], index === 0 ? 3 : tone, 0);
-  }
+  const marker = hot && (state.keyboard || selected) ? "▸" : " ";
+  const tone = selected ? 5 : hot ? ACCENT : 1;
+  const background = selected ? ACCENT : hot ? SHADE : 0;
+  const inset = id === "send" ? " ".repeat(Math.floor((width - label.length - 1) / 2)) : "";
+  grid.text(x, y, (marker + inset + label).padEnd(width), tone, background, width);
   return { id, x, y, w: width, h: 1, label, callback: invoke };
 }
 
@@ -340,7 +332,8 @@ function plain(
   const { state, grid } = deps;
   const focused = state.focus === id;
   if (focused) grid.fill(x, y, width, 1, " ", 5, 4);
-  grid.text(x, y, label, focused ? 5 : state.hover === id ? 3 : 2, focused ? 4 : 0, width);
+  const hovered = state.hover === id;
+  grid.text(x, y, label, focused ? 5 : hovered ? ACCENT : 1, focused ? 4 : hovered ? SHADE : 0, width);
   return { id, x, y, w: width, h: 1, label, callback };
 }
 
@@ -445,7 +438,7 @@ function brandMark(deps: PaintDeps, x: number, y: number): Region {
     const column = index % MARK_COLS;
     const row = Math.floor(index / MARK_COLS);
     const lit = Math.abs(column * 0.72 + row - sweep) < 0.9;
-    grid.put(x + column, y + row, glyph, lit ? 3 : 1);
+    grid.put(x + column, y + row, glyph, lit ? 3 : ACCENT);
   }
   return {
     id: "brand",
@@ -505,315 +498,127 @@ function sessionBytes(row: number, _now: number): string {
   return `${address.toString(16).toUpperCase().slice(-9)}  ${pairs}`;
 }
 
-/** Paints the status station: the identity lockup, the session readout and the
- * site link, across the top of the grid.
- *
- * This is a status bar, not a hero. It carries the mark, what database is open and
- * at which tier, and where the project lives - the four facts an operator wants
- * before touching anything. The marketing copy the previous band carried is gone
- * because it was describing a product to a visitor rather than reporting a session
- * to an operator, and that was most of what made the screen read as a landing page.
- *
- * @param deps PaintDeps paint context
- * @param out Region[] region accumulator
- * @returns void
- */
+/** Keep an empty row between the four-row wordmark and the segment strip. */
 function paintStatus(deps: PaintDeps, out: Region[]): void {
-  const { state, grid, reduced } = deps;
-  const mobile = state.mobile;
-  const cols = grid.cols;
-  const bay = stationsFor(state.mobile).status;
-
-  // The mark sits on the bar's own baseline, joined to the wordmark by a rule so
-  // the two read as one lockup rather than as neighbours. markTop derives from the
-  // station rather than being hardcoded; the station's y moved down to clear the
-  // barrel-warped shader's top edge and the bar needs to follow.
-  const markTop = bay.y + 1;
-  out.push(brandMark(deps, 3, markTop));
-  const ruleX = 3 + MARK_COLS + 1;
-  for (let row = markTop; row < markTop + 3; row += 1) grid.put(ruleX, row, "\u2502", 7, 0);
-
-  const lockupX = ruleX + 2;
-  if (!mobile) {
-    WORDMARK_ROWS_ART.forEach((line, row) => grid.text(lockupX, markTop + row, line, 2, 0, line.length));
-  } else {
-    grid.text(lockupX, markTop, "SOVEXA", 2, 0, 8);
-    grid.text(lockupX, markTop + 1, "LAB TERMINAL", 2, 0, 14);
-  }
-
-  // The session readout: what is open, at which tier, and what the surface is.
-  //
-  // It used to be a 30-column block gated on `readoutX < cols - 26`, which is false
-  // at the 84-column desktop grid - the lockup ends at column 55 and the block would
-  // start at 59 - so it never painted once. There is no 30-column gap anywhere in the
-  // bar: the wordmark ends at 55 and the link starts at 70, leaving fourteen columns.
-  // So the readout is set to that width and stacked, which is the only shape the
-  // space it has can hold.
-  const linkWidth = 12;
-  const linkX = cols - linkWidth - 2;
-  const readoutX = lockupX + WORDMARK_ROWS_ART[0].length + 1;
-  const readoutWidth = linkX - 1 - readoutX;
-  if (!mobile && readoutWidth >= 12) {
-    grid.text(readoutX, markTop, "IDB OPEN", 2, 0, readoutWidth);
-    // "+3" alone was cryptic (3 what?); idamcp advertises py_exec plus three
-    // session helpers. The readout column is 12 chars wide so "PY_EXEC +3 HELPERS"
-    // (18 chars) clipped; dropped PY_EXEC from this line (the panel below still
-    // names it) and kept the count + label.
-    grid.text(readoutX, markTop + 1, "+3 HELPERS", 2, 0, readoutWidth);
-  }
-  out.push(
-    linkControl(
-      deps,
-      "source",
-      cols - linkWidth - 2,
-      mobile ? markTop + 2 : markTop,
-      linkWidth,
-      // The bar used to offer this site's own domain, which on this site is a link
-      // that goes nowhere the reader has not already been. The org on GitHub is a
-      // real destination and the one a lab's bar should carry.
-      mobile ? "ORG \u2197" : "GITHUB \u2197",
-      "start",
-    ),
-  );
-  // The live caret. Its row is the one above the mark's first row: the mark is six
-  // rows tall from `markTop`, and every row from `markTop` down is ink on the left,
-  // so the row above it is the only clear line in the bar. An earlier version painted
-  // the caret at row 5, inside the segment strip, which covered it every frame.
-  const caretRow = markTop - 1;
-  const caret = `${reduced || Math.floor(state.now / TIMING.CARET_BLINK) % 2 ? ">" : "#"} SESSION ACTIVE`;
-  grid.text(3, caretRow, caret, 2, 0, caret.length);
-
-  if (!mobile) {
-    const calls = 2 + (Math.floor(state.now / TIMING.CALL_TICK) % 90);
-    const uptime = Math.floor((state.now - state.started) / 60000);
-    // One line on the same row as the caret, right-aligned. The stacked version this
-    // replaced right-aligned into the fourteen columns between the wordmark and the
-    // link, which is not enough room, so its first row started inside the wordmark.
-    const telemetry = `TIER READONLY / CALLS ${String(calls).padStart(2, "0")} / UPTIME ${String(uptime).padStart(2, "0")}M`;
-    const x = cols - linkWidth - 4 - telemetry.length;
-    if (x > 3 + caret.length + 2) grid.text(x, caretRow, telemetry, 1, 0, telemetry.length);
-  }
-}
-
-/** Paints the segment strip: one horizontal row of choices above the graph.
- *
- * This was a left-hand column, which gave it the same weight as the graph and made
- * the screen three equal panels of text with nowhere for the eye to land. As a strip
- * it becomes navigation - subordinate to what it navigates - and the graph gets the
- * width and the height it needs to be the one thing on screen.
- *
- * @param deps PaintDeps paint context
- * @param out Region[] region accumulator
- * @returns void
- */
-function paintIdentity(deps: PaintDeps, out: Region[]): void {
-  const { state } = deps;
-  const bay = stationsFor(state.mobile).identity;
-
-  if (state.mobile) {
-    // Narrow screens have no room for a row, so the strip stays a stacked list.
-    const left = bay.x + 2;
-    const width = Math.max(8, bay.w - 4);
-    let row = bay.y;
-    (["cloud", "team", "apps"] as ModeId[]).forEach((id) => {
-      out.push(bar(deps, id, left, row, width, modes[id].menu, state.mode === id, () => deps.setMode(id)));
-      row += 1;
+  const { grid, state } = deps;
+  const { mobile } = state;
+  const top = stationsFor(mobile).status.y;
+  const x = mobile ? Math.floor((grid.cols - WORDMARK_ROWS_ART[0].length) / 2) : 19;
+  WORDMARK_ROWS_ART.forEach((line, row) => grid.text(x, top + row, line, 1));
+  if (mobile) {
+    out.push({
+      id: "brand", x, y: top, w: WORDMARK_ROWS_ART[0].length, h: WORDMARK_ROWS_ART.length,
+      label: "Sovexa. Open the lab overview.", callback: () => deps.open("overview"),
     });
-    out.push(bar(deps, "free", left, row, width, "[4] ACCESS", false, () => deps.open("free", freePlan)));
-    out.push(bar(deps, "config", left, row + 1, width, "[5] DISPLAY", false, () => deps.open("config")));
     return;
   }
-
-  // Desktop: three segments, then the two views, laid across one row. Each chip
-  // is sized to its own label plus two columns of padding so the leading focus
-  // marker has room; the row then reads tight rather than as five labels drifting
-  // around their own whitespace. The chips used to be a flat 18 columns wide for
-  // every label, so a nine-character label trailed nine cells of empty highlight
-  // before the next one began and the row looked like it was falling apart.
-  const left = bay.x + 1;
-  let cursor = left;
-  const GAP = 2;
-  const SEGMENT_GAP = 3; // one cell wider than GAP - enough to read as a break
-  // between the three segments and the two views, but not so wide that the strip
-  // looks accidentally split.
-  const chipWidth = (label: string): number => label.length + 2;
-  (["cloud", "team", "apps"] as ModeId[]).forEach((id) => {
-    const label = modes[id].menu;
-    const width = chipWidth(label);
-    out.push(bar(deps, id, cursor, bay.y, width, label, state.mode === id, () => deps.setMode(id)));
-    cursor += width + GAP;
-  });
-  cursor += SEGMENT_GAP - GAP;
-  const accessLabel = "[4] ACCESS";
-  out.push(bar(deps, "free", cursor, bay.y, chipWidth(accessLabel), accessLabel, false, () => deps.open("free", freePlan)));
-  cursor += chipWidth(accessLabel) + GAP;
-  const displayLabel = "[5] DISPLAY";
-  out.push(bar(deps, "config", cursor, bay.y, chipWidth(displayLabel), displayLabel, false, () => deps.open("config")));
-
-  // The segment's own claim used to sit at the right end of this row, gated on
-  // `claimX > cursor + 1`. With five chips and an 82-column bay that test is false
-  // for every mode, so the claim never painted once. The strip row genuinely has no
-  // room left for it, so the claim is painted by paintGraph on the graph's caption
-  // row instead, where the width exists. Its content is not lost; it moved.
+  out.push(brandMark(deps, 3, top));
+  grid.text(59, top, "■ SESSION ACTIVE", ACCENT);
+  grid.text(59, top + 1, "SOVEXA / LAB TERMINAL", 2);
+  out.push(linkControl(deps, "source", 59, top + 3, 10, "GITHUB ↗", "start"));
 }
 
-/** Paints the graph station's text furniture.
- *
- * The plot is composited by the shader into the world rectangle, so this bay holds
- * no glyphs where the drawing is. Without a caption and a readout the bay reads as
- * a hole in the middle of the screen, so it carries the four facts a disassembler
- * puts around a graph view: what is drawn, which function, how big, and at what
- * scale.
- *
- * @param deps PaintDeps paint context
- * @param out Region[] region accumulator
- * @returns void
- */
-function paintGraph(deps: PaintDeps): void {
-  const { state, grid } = deps;
+/** Use two rows with larger touch targets on phones. */
+function paintIdentity(deps: PaintDeps, out: Region[]): void {
+  const { state } = deps;
+  const { y } = stationsFor(state.mobile).identity;
+  const controls: Array<[string, string, () => void]> = (["cloud", "team", "apps"] as const)
+    .map((id) => [id, modes[id].menu, () => deps.setMode(id)]);
+  controls.push(["free", "[4] ACCESS", () => deps.open("free", freePlan)]);
+  controls.push(["config", "[5] DISPLAY", () => deps.open("config")]);
+  const xs = state.mobile ? [3, 19, 35, 3, 19] : [3, 20, 36, 53, 68];
+  controls.forEach(([id, label, apply], index) => {
+    const row = state.mobile && index >= 3 ? y + 3 : y;
+    const region = bar(deps, id, xs[index], row, label.length + 2, label, state.mode === id, apply);
+    out.push(state.mobile ? { ...region, y: row - 1, h: 3 } : region);
+  });
+  if (state.mobile) {
+    const source = linkControl(deps, "source", 36, y + 3, 12, "GITHUB ↗", "start");
+    out.push({ ...source, y: y + 2, h: 3 });
+  }
+}
+
+/** The active address follows the highlight, including on the compact diagram. */
+function paintGraph(deps: PaintDeps, out: Region[]): string {
+  const { state, grid, reduced } = deps;
   const bay = stationsFor(state.mobile).viewport;
   const world = worldFor(state.mobile);
   const left = bay.x + 2;
-  const width = Math.max(10, bay.w - 4);
-
-  const caption = "CONTROL FLOW";
-  grid.text(left, bay.y + 1, caption, 3, 0, width);
-  // The selected segment's claim. It used to sit at the right end of the segment
-  // strip, where five chips left no room and it never painted once; it belongs on the
-  // caption row, where it reads as the subtitle of what is drawn.
-  //
-  // The gap test is `>=`, not `>`. The claim is exactly as wide as the space left
-  // over, so a strict comparison rejected it by one column and it stayed invisible.
-  // If the bay ever narrows past the point where both fit, the claim is dropped
-  // rather than drawn over the caption.
+  const width = bay.w - 4;
   const mode = modes[state.mode];
-  const claim = `[ ${mode.number} / ${mode.projection} ]`;
-  const claimX = left + width - claim.length;
-  if (claimX >= left + caption.length + 2) {
-    grid.text(claimX, bay.y + 1, shimmer(claim, state.pageStart, state.now, deps.reduced), 2, 0, claim.length);
+  const claim = state.mobile ? mode.mobileProjection : mode.projection;
+  grid.text(left, bay.y, "CONTROL FLOW", ACCENT);
+  grid.text(left + width - claim.length, bay.y, shimmer(claim, state.pageStart, state.now, reduced), 2);
+  grid.text(left, bay.y + 1, state.mobile ? mode.shortField : mode.field, 1, 0, width);
+
+  const variant = WORLD_GRAPHS[state.mode];
+  const elapsed = Math.max(0, state.now - state.pageStart);
+  const animate = !reduced && state.auto && state.phase === "ready";
+  const sweep = state.scanning ? state.scanProgress
+    : animate && elapsed < TIMING.SHIMMER_REVEAL ? elapsed / TIMING.SHIMMER_REVEAL : null;
+  const address = paintAsciiGraph(grid, world, variant, state.mobile, animate ? elapsed : 0, sweep);
+  const { blocks, edges } = asciiGraphCounts(variant, state.mobile);
+  const row = world.y + world.h + (state.mobile ? 1 : 0);
+  const counts = `BLOCKS 0${blocks} / EDGES 0${edges}`;
+  grid.text(left, row, `PC  ${address}`, ACCENT);
+  grid.text(left + width - counts.length, row, counts, 2);
+  const scan = plain(deps, "scan", left + Math.floor((width - 14) / 2), row, 8, "[S] SCAN", deps.startScan);
+  out.push({ ...scan, y: row - 1, h: 3 });
+  if (state.scanning) {
+    const fill = Math.round((width - 11) * state.scanProgress);
+    const meter = "█".repeat(fill) + "░".repeat(width - 11 - fill);
+    grid.text(left, row + 1, `SCAN ${meter} ${Math.floor(state.scanProgress * 100)}%`, ACCENT);
   }
-  // The field is the segment's one-line claim under the CONTROL FLOW caption.
-  // Mobile's viewport is only 32 columns wide; the desktop field runs to 44 on the
-  // opening segment and clipped to "CYBER AN". Each mode ships a shortField for
-  // this case.
-  grid.text(left, bay.y + 2, state.mobile ? mode.shortField : mode.field, 2, 0, width);
-  // The graph is drawn directly into the character grid as box-drawing cards and
-  // arrows. The 3D render below the grid still animates behind, but a vector-level
-  // pass over the top gives the reader a readable structure rather than the density
-  // dither the compositor turns solid 3D faces into.
-  paintAsciiGraph(grid, world, WORLD_GRAPHS[state.mode], state.mobile);
-  const footTop = world.y + world.h;
-  if (footTop + 3 <= bay.y + bay.h) {
-    // Counts are read from the ASCII graph the terminal draws, not from the 3D
-    // graph data the readout used to cite. Those were five blocks and four edges
-    // on every variant, which disagreed with the branch's four blocks and the
-    // loop's five edges once the ASCII layout replaced the 3D view.
-    const counts = asciiGraphCounts(WORLD_GRAPHS[state.mode], state.mobile);
-    grid.text(left, footTop, "sub_140001000", 1, 0, width);
-    grid.text(left, footTop + 1, `BLOCKS ${String(counts.blocks).padStart(2, "0")} / EDGES ${String(counts.edges).padStart(2, "0")}`, 2, 0, width);
-    // The VIEW/GRID readout costs a row the mobile viewport bay cannot afford
-    // without overlapping the tagline below. Zoom is a desktop concept (mouse
-    // wheel over the graph), so dropping it on mobile also removes a readout
-    // that never changes there.
-    if (!state.mobile) {
-      // The bay's own interior size, which is the grid the view is actually drawn on.
-      grid.text(left, footTop + 2, `VIEW ${state.zoom}% / GRID ${world.w}x${world.h}`, 2, 0, width);
-    }
-  }
-  // The segment's two claims fill the last rows of the bay, so it ends on content.
-  // The segment's tagline closes the bay, dimmer than the stats above so the
-  // graph stats and the segment claim do not read as one text block. Was both
-  // lines of mode.lines painted contiguous with the readout; shrunk to the
-  // second (the stronger of the two) so the bay ends on breathing room above
-  // and the one strong line below.
-  // mode.mobile holds the segment's tagline rewritten for the narrow viewport
-  // (where mode.lines is the desktop-length copy and clips mid-word on mobile).
-  // Prefer the second mobile line when present, which mirrors how the desktop
-  // path picks mode.lines[1].
-  const tagline = state.mobile
-    ? (mode.mobile[1] ?? mode.mobile[0])
-    : (mode.lines[1] ?? mode.lines[0]);
-  // Tone 2, not 7: tone 7 (same as the footer's MIT LICENSE) was almost
-  // unreadable through the bloom. The blank row above the tagline carries the
-  // "separate from stats" signal; the tone stays normal so the line is legible.
-  if (tagline) grid.text(left, bay.y + bay.h - 1, tagline, 2, 0, width);
+  const lines = state.mobile ? mode.mobile : mode.lines;
+  lines.forEach((line, index) => grid.text(left, row + 2 + index, line, index ? 2 : 1, 0, width));
+  return address;
 }
 
-/** Paints the session station: the operation catalog, a live byte readout and the
- * display controls.
- *
- * This bay is the right-hand column of a workstation, so it carries telemetry: the
- * operations the agent can reach, real prologue bytes advancing at an address, and
- * the switches that change how the terminal itself behaves.
- *
- * @param deps PaintDeps paint context
- * @param out Region[] region accumulator
- * @returns void
- */
-function paintSession(deps: PaintDeps, out: Region[]): void {
+/** Share the byte readout with the trace so the active instruction lights both. */
+function paintSession(deps: PaintDeps, out: Region[], address: string): void {
   const { state, grid } = deps;
-  const bay = stationsFor(state.mobile).session;
+  const { mobile } = state;
+  const bay = stationsFor(mobile).session;
   const left = bay.x + 2;
-  const width = Math.max(8, bay.w - 4);
-  let row = bay.y + 1;
-
-  // Titled EXAMPLES, which is what the dock calls this same set. It was CATALOG, a
-  // word the copy above already uses for idamcp's ninety-nine operations - a
-  // different thing - so the most prominent label pointed at something else.
-  grid.text(left, row, "EXAMPLES", 3, 0, width);
-  row += 1;
-  // The examples filed under the active segment, each one opening. Before this it was
-  // a hardcoded array of eight names with no callback, so none of it could be
-  // clicked; four of those names (DISASM, CALLGRAPH, TYPES, DATAFLOW) named
-  // operations no case exists for.
-  //
-  // The row count is derived from the bay rather than fixed. Everything below the
-  // list costs fourteen rows, so it may claim whatever is left; a hardcoded six
-  // fitted the desktop rail but pushed SIGNAL one row past the bottom of the mobile
-  // bay, where it painted into the dock.
-  // The catalog used to reserve six rows regardless of how many operations fit the
-  // active segment's category. The opening segment (devs) only has two tool cases,
-  // and the fixed six left four phantom blank rows between WEIGHTS and PY_EXEC that
-  // read as the session bay had lost something.
-  //
-  // The reservation now matches what is drawn, with a two-row floor so a sparse
-  // segment does not slam PY_EXEC directly against the heading. PY_EXEC moves up a
-  // few rows on segments that carry fewer examples, which is cheaper than painting
-  // four blank rows.
-  const RESERVED_BELOW = 14;
-  const maxRows = Math.max(2, Math.min(6, bay.h - RESERVED_BELOW));
+  const width = mobile ? 18 : bay.w - 4;
   const operations = cases.filter((entry) => entry.category === modes[state.mode].category);
-  const visible = operations.slice(0, maxRows);
-  visible.forEach((operation, index) => {
-    const label = `\u00b7 ${operation.id.toUpperCase()}`;
-    const id = `catalog-${operation.id}`;
-    out.push(plain(deps, id, left, row + index, width, label, () => deps.selectCase(operation)));
+  const top = bay.y;
+  grid.text(left, top, state.mode === "cloud" ? "LAB TOOLS" : "EXAMPLES", ACCENT);
+  operations.slice(0, mobile ? 5 : 6).forEach((operation, index) => {
+    const tool = tools.find((entry) => entry.id === operation.id);
+    const row = top + 2 + index * (tool ? 3 : mobile ? 2 : 1);
+    const label = `▸ ${tool?.name ?? operation.id.toUpperCase()}`;
+    const control = plain(deps, `catalog-${operation.id}`, left, row, width, label, () => deps.selectCase(operation));
+    if (tool) {
+      grid.text(left + 2, row + 1, tool.status, 2);
+      out.push({ ...control, h: 2 });
+    } else {
+      out.push(mobile ? { ...control, y: row - 0.5, h: 2 } : control);
+    }
   });
-  row += Math.max(2, visible.length) + 1;
 
-  grid.text(left, row, "PY_EXEC", 3, 0, width);
-  row += 1;
-  for (let index = 0; index < 3; index += 1) {
-    grid.text(left, row + index, sessionBytes(index, state.now), 2, 0, width);
-  }
-  row += 4;
+  const bytesX = mobile ? left + 23 : left;
+  const bytesY = mobile ? top : top + 9;
+  grid.text(bytesX, bytesY, "PY_EXEC", ACCENT);
+  HEX_ROWS.forEach((_, index) => {
+    const line = sessionBytes(index, state.now);
+    const highlight = state.mode === "cloud" && line.startsWith(address);
+    grid.text(bytesX, bytesY + 2 + index, line, highlight ? ACCENT : 2, highlight ? SHADE : 0);
+  });
 
-  // Was a two-row label/value pair: "PHOSPHOR" title, then the colour indented
-  // beneath it. Reads as an orphan when the value row is one column off the
-  // title's left edge. Collapsed into one row where the colour is the control's
-  // own label after a colon, so the pair reads as one setting.
-  out.push(plain(deps, "color", left, row, width, `PHOSPHOR: ${activeColor(deps).toUpperCase()}`, deps.openColors));
-  row += 2;
-  // The three nav rows share the dock's shortcut grammar: [KEY] LABEL. Putting the
-  // key first lines every [ up under one column and matches the dock action row,
-  // so a reader does not have to learn two shortcut formats on the same screen.
-  // Labels: W opens the team dialog whose title reads THE LAB / PEOPLE, so the
-  // rail reads THE PEOPLE here rather than THE LAB (which would collide with the
-  // dock's [A] ABOUT THE LAB).
-  out.push(plain(deps, "people", left, row, width, "[W] THE PEOPLE", () => deps.open("team")));
-  row += 1;
-  out.push(plain(deps, "help", left, row, width, "[?] ALL KEYS", () => deps.open("help")));
-  out.push(plain(deps, "secret-signal", left, row + 1, width, "[K] SIGNAL", () => deps.open("signal")));
+  const color = plain(deps, "color", bytesX, bytesY + 7, 21, `PHOSPHOR: ${activeColor(deps).toUpperCase()}`, deps.openColors);
+  out.push(mobile ? { ...color, y: color.y - 1, h: 3 } : color);
+  const actions: Array<[string, string, () => void]> = [
+    ["people", "[W] THE PEOPLE", () => deps.open("team")],
+    ["help", "[?] ALL KEYS", () => deps.open("help")],
+    ["secret-signal", "[K] SIGNAL", () => deps.open("signal")],
+  ];
+  actions.forEach(([id, label, action], index) => {
+    const x = left + (mobile ? [0, 17, 33][index] : 0);
+    const y = top + (mobile ? 13 : 19 + index);
+    const control = plain(deps, id, x, y, mobile ? label.length : width, label, action);
+    out.push(mobile ? { ...control, y: y - 1, h: 3 } : control);
+  });
 }
 
 /** Paints the command dock: the log, the prompt and the action row.
@@ -838,7 +643,7 @@ function paintDock(deps: PaintDeps, out: Region[]): void {
   // row the reader already looks at for status; the log channel is paused
   // for the duration of the tour.
   if (state.coachActive) {
-    paintCoachBanner(deps, left, bay.y + 1, width);
+    paintCoachBanner(deps, out, left, bay.y + 1, width);
   } else {
     const logLines = wrapText(state.log, Math.max(8, width - 2));
     const logReveal = reduced ? Infinity : Math.floor((state.now - state.logAt) / TIMING.LOG_CHAR);
@@ -857,8 +662,8 @@ function paintDock(deps: PaintDeps, out: Region[]): void {
   }
 
   // Then the prompt, on its own row, spanning the dock.
-  const promptRow = bay.y + 3;
-  grid.text(left, promptRow, "idb> ", 1, 0, 5);
+  const promptRow = bay.y + 4;
+  grid.text(left, promptRow, "idb> ", ACCENT, 0, 5);
   const fieldX = left + 5;
   const fieldWidth = width - 5 - 12;
   const typed = state.command.toUpperCase();
@@ -870,88 +675,34 @@ function paintDock(deps: PaintDeps, out: Region[]): void {
   out.push({
     id: "command",
     x: fieldX,
-    y: promptRow,
+    y: promptRow - 1,
     w: fieldWidth,
-    h: 1,
+    h: 3,
     label: "Enter a session command. Type HELP for the command list.",
     callback: () => deps.focusCommand(),
   });
-  out.push(bar(deps, "send", left + width - 11, promptRow, 11, "RUN \u21B5", true, () => deps.submitCommand()));
+  const send = bar(deps, "send", left + width - 11, promptRow, 11, "RUN ↵", true, () => deps.submitCommand());
+  out.push({ ...send, y: promptRow - 1, h: 3 });
 
-  // Actions run in a row rather than down a column with leaders: at the foot of a
-  // dock they are keys, not calls to action.
-  // Was bay.y + 4, which sits directly under the prompt row (bay.y + 3). A one-
-  // row gap stops the action bar reading as a continuation of the prompt.
-  const actionRow = bay.y + 5;
-  // Three items do not fit a narrow dock at full length, so the labels shorten
-  // rather than the last one being clipped off the right edge.
   const compact = state.mobile;
-  const actions: Array<[string, string, () => void]> = [
-    ["examples", compact ? "[E] LIST" : "[E] EXAMPLES", () => deps.open("list")],
-    ["overview", compact ? "[A] ABOUT" : "[A] ABOUT THE LAB", () => deps.open("overview")],
+  const row = bay.y + (compact ? 7 : 6);
+  const actions = [
+    plain(deps, "examples", left, row, compact ? 12 : 14, "[E] EXAMPLES", () => deps.open("list")),
+    plain(deps, "overview", left + (compact ? 17 : 20), row, compact ? 10 : 18,
+      compact ? "[A] ABOUT" : "[A] ABOUT THE LAB", () => deps.open("overview")),
+    linkControl(deps, "start", left + (compact ? 33 : 44), row, 11, "[G] GITHUB", "start"),
   ];
-  let cursor = left;
-  actions.forEach(([id, label, action]) => {
-    out.push(plain(deps, id, cursor, actionRow, label.length + 1, label, action));
-    cursor += label.length + 3;
-  });
-  out.push(
-    linkControl(deps, "start", cursor, actionRow, compact ? 9 : 12, compact ? "[G] ORG" : "[G] THE ORG", "start"),
-  );
-  // Removed: generic ARROWS MOVE hint (lives in the ALL KEYS dialog) and two
-  // PY_EXEC doc lines (duplicate the segment copy). The dock reads cleaner with
-  // breathing room between log, prompt, actions, rule and stamp.
+  for (const action of actions) out.push(compact ? { ...action, y: row - 1, h: 3 } : action);
 
-  // The dock closes on a build stamp, which is what a terminal signs off with.
-  // Without it the last four rows were empty and the screen appeared cut short.
-  // The stamp reports the tool's real version and platform. idamcp's pyproject says
-  // 2.0.0 and the README targets IDA Pro 9.5 on Python 3.11-3.14, so those are the
-  // figures printed here; the version used to read 1.0, which was the site's own
-  // invention rather than anything the project states.
-  const stamp = state.mobile ? "IDAMCP 2.0" : `IDAMCP 2.0 / IDA 9.5 / PYTHON 3.14`;
-  const stampRow = bay.y + bay.h - 2;
-  for (let column = left; column < left + width; column += 1) grid.put(column, stampRow - 1, "\u2500", 7, 0);
-  grid.text(left, stampRow, stamp, 2, 0, width);
-  // Was tone 7 (#494949) which rendered at 2.33:1 against the #000 ground - a
-  // contrast review flagged this as failing WCAG AA (needs 4.5:1 for body, 3:1
-  // for large). Bumped to tone 2 (#a8a8a8) to reach 8.83:1 and match the dock
-  // stamp beside it. The rule divider on line 866 keeps tone 7 because it is
-  // decorative, not semantic text.
-  if (!state.mobile) grid.text(left + width - 10, stampRow, "MIT LICENSE", 2, 0, 11);
-  // Removed PINNED/OPS counters - the examples list and the ALL KEYS dialog
-  // surface the same information where a user who cares about it will look.
+  const stamp = compact ? "IDAMCP 2.0" : "IDAMCP 2.0 / IDA 9.5 / PYTHON 3.14";
+  const stampRow = bay.y + bay.h - (compact ? 3 : 2);
+  grid.rule(left, stampRow - 1, width, 7);
+  grid.text(left, stampRow, stamp, 2);
+  grid.text(left + width - 11, stampRow, "MIT LICENSE", 2);
 }
 
-/** Resolves the colour currently displayed, honouring a live preview.
- * @param deps PaintDeps paint context
- * @returns string active palette id
- */
 function activeColor(deps: PaintDeps): string {
   return deps.state.colorPreview ?? deps.state.color;
-}
-
-/** Paints the running visual field sweep indicator over the 3D viewport.
- * @param deps PaintDeps paint context
- * @param rect {x,y,w,h} world viewport in grid cells
- * @returns void
- */
-function paintScan(deps: PaintDeps, rect: { x: number; y: number; w: number; h: number }): void {
-  const { state, grid } = deps;
-  if (!state.scanning) return;
-  const fill = Math.round((rect.w - 10) * state.scanProgress);
-  grid.fill(rect.x, rect.y + rect.h - 3, rect.w, 3, " ", 1, 0);
-  grid.text(rect.x + 1, rect.y + rect.h - 3, "VISUAL FIELD SWEEP", 3);
-  grid.text(
-    rect.x + 1,
-    rect.y + rect.h - 1,
-    "[" +
-      "\u2588".repeat(fill) +
-      "\u2591".repeat(rect.w - 10 - fill) +
-      "] " +
-      String(Math.floor(state.scanProgress * 100)).padStart(2, "0") +
-      "%",
-    1,
-  );
 }
 
 const DIALOG_TITLES: Record<string, string> = {
@@ -1222,7 +973,7 @@ function paintConfig(deps: PaintDeps, out: Region[], x: number, y: number, w: nu
       deps.toggleMosaic,
     ),
   );
-  out.push(marked(deps, "config-orbit", left, y + 20, width, `Y ROTATION: ${state.auto ? "ON" : "OFF"} \u21B5`, deps.toggleAuto));
+  out.push(marked(deps, "config-orbit", left, y + 20, width, `GRAPH ANIMATION: ${state.auto ? "ON" : "OFF"} \u21B5`, deps.toggleAuto));
   out.push(marked(deps, "config-crt", left, y + 22, width, `SCANLINES: ${state.crt ? "ON" : "OFF"} \u21B5`, deps.toggleCrt));
   out.push(
     marked(deps, "config-sound", left, y + 24, width, `AMBIENT AUDIO: ${deps.audio.active ? "ON" : "OFF"} \u21B5`, deps.toggleSound),
@@ -1512,38 +1263,15 @@ function dialogRect(
               ? 39
               : 30;
   const x = Math.floor((grid.cols - width) / 2);
-  const y = isSignal
-    ? Math.max(6, Math.floor((grid.rows - height) / 2))
-    : isColors
-      ? Math.max(9, Math.floor((grid.rows - height) / 2))
-      : mobile
-        ? 9
-        : 10;
+  const y = Math.floor((grid.rows - height) / 2);
   return { x, y, w: width, h: height };
 }
 
-/** Paints the dialog chrome, dimming the terminal behind it.
- * @param deps PaintDeps paint context
- * @param out Region[] region accumulator
- * @returns void
- */
+/** Clip content to the opening and closing frame, keeping the text stationary. */
 function paintDialog(deps: PaintDeps, out: Region[]): void {
   const { state, grid, reduced } = deps;
   if (!state.dialog) return;
-  out.length = 0;
-  // One source for the dialog's geometry: the dim pass reads the same rectangle, so
-  // the two cannot drift apart.
-  const { x, y, width, height } = (() => {
-    const rect = dialogRect(state, grid, deps.signal);
-    return { x: rect.x, y: rect.y, width: rect.w, height: rect.h };
-  })();
-  // The reference draws the dialog over the live screen instead of blanking
-  // the field behind it, so the base layout stays visible around the box.
-  // Was linear: the box grew at constant speed over 230ms, which reads as
-  // mechanical for a shape morph. Curving the progress through easeOutCubic
-  // is the canvas equivalent of the CSS ease-out a dialog entrance is
-  // documented to take - fast departure, slow arrival, so the box settles
-  // into place rather than crawling.
+  const { x, y, w: width, h: height } = dialogRect(state, grid, deps.signal);
   const rawProgress = reduced ? 1 : Math.min(1, (state.now - state.dialogStart) / TIMING.DIALOG_OPEN);
   const progress = rawProgress === 1 ? 1 : easeOutCubic(rawProgress);
   const closing = state.dialogClosing > 0 && !reduced;
@@ -1555,17 +1283,17 @@ function paintDialog(deps: PaintDeps, out: Region[]): void {
     state.dialogShown = shown;
   }
   const boxTop = y + Math.floor((height - shown) / 2);
-  grid.box(x, boxTop, width, shown, 1, 0);
-  if (!closing && progress < 1) return;
-  if (closing && shown < 3) return;
-  // Under reduced motion the frame is instant; hold the content briefly so the
-  // cut is gentler without adding movement.
-  if (reduced && state.now - state.dialogStart < TIMING.REDUCED_DIALOG_HOLD) return;
-  if (closing) {
-    grid.setClip({ x: x + 1, y: boxTop + 1, w: Math.max(0, width - 2), h: Math.max(0, shown - 2) });
+  if (shown < 2) {
+    grid.rule(x, boxTop, width, ACCENT);
+    return;
   }
+  grid.box(x, boxTop, width, shown, 2);
+  grid.rule(x + 1, boxTop, 4, ACCENT);
+  if (shown < 3) return;
+  const clipped = shown < height;
+  if (clipped) grid.setClip({ x: x + 1, y: boxTop + 1, w: width - 2, h: shown - 2 });
   try {
-    grid.text(x + 2, y + 1, DIALOG_TITLES[state.dialog] ?? "", 2, 0, width - 7);
+    grid.text(x + 2, y + 1, DIALOG_TITLES[state.dialog] ?? "", ACCENT, 0, width - 7);
     paintCloseButton(deps, out, x + width - 5, y + 1);
     grid.rule(x + 1, y + 3, width - 2, 7);
     if (state.dialog === "config") paintConfig(deps, out, x, y, width, height);
@@ -1581,7 +1309,8 @@ function paintDialog(deps: PaintDeps, out: Region[]): void {
       paintDetail(deps, out, x, y, width, height, story, state.dialog !== "message");
     }
   } finally {
-    if (closing) grid.setClip(null);
+    if (clipped) grid.setClip(null);
+    if (clipped || closing) out.length = 0;
   }
 }
 
@@ -1625,7 +1354,7 @@ function paintCloseButton(deps: PaintDeps, out: Region[], x: number, y: number):
  * @param width number banner width in cells
  * @returns void
  */
-function paintCoachBanner(deps: PaintDeps, left: number, row: number, width: number): void {
+function paintCoachBanner(deps: PaintDeps, out: Region[], left: number, row: number, width: number): void {
   const { state, grid } = deps;
   const step = coachSteps[Math.max(0, Math.min(coachSteps.length - 1, state.coachStep))];
   if (!step) return;
@@ -1635,7 +1364,7 @@ function paintCoachBanner(deps: PaintDeps, left: number, row: number, width: num
   const skip = "[ESC] SKIP";
   grid.fill(left, row, width, 1, " ", 0, 0);
   grid.fill(left, row + 1, width, 1, " ", 0, 0);
-  grid.text(left, row, face, 3, 0, face.length);
+  grid.text(left, row, face, ACCENT, 0, face.length);
   // Wrap the hint into whatever horizontal budget remains right of the mascot.
   // If the hint needs both rows, the skip label pins the second row's right
   // edge; if it fits on one row, the skip label sits on the first row's right
@@ -1648,10 +1377,10 @@ function paintCoachBanner(deps: PaintDeps, left: number, row: number, width: num
     const continuation = lines.slice(1).join(" ");
     const skipLeft = left + width - skip.length;
     grid.text(hintLeft, row + 1, continuation, 3, 0, skipLeft - hintLeft - 1);
-    grid.text(skipLeft, row + 1, skip, 2, 0, skip.length);
-  } else {
-    grid.text(left + width - skip.length, row, skip, 2, 0, skip.length);
   }
+  const dismiss = plain(deps, "coach-dismiss", left + width - skip.length,
+    lines.length > 1 ? row + 1 : row, skip.length, skip, deps.endCoach);
+  out.push({ ...dismiss, y: row, h: 2 });
 }
 /** Paints the whole terminal for one frame and returns its interactive regions.
  * @param deps PaintDeps paint context
@@ -1661,57 +1390,30 @@ export function paintTerminal(deps: PaintDeps): Region[] {
   const out: Region[] = [];
   const { grid } = deps;
   grid.clear();
+  if (deps.state.dialog) {
+    paintDialog(deps, out);
+    return out;
+  }
   paintFrame(deps);
   paintStatus(deps, out);
   paintIdentity(deps, out);
-  paintGraph(deps);
-  paintSession(deps, out);
+  const address = paintGraph(deps, out);
+  paintSession(deps, out, address);
   paintDock(deps, out);
-  paintScan(deps, deps.state.mobile ? worldFor(true) : worldFor(false));
-
-  // A dialog is modal: the screen behind it drops one tone step so the two are
-  // not competing at equal brightness, then the dialog paints over it undimmed.
-  if (deps.state.dialog) {
-    const box = dialogRect(deps.state, grid, deps.signal);
-    grid.clearOutside(box);
-  }
-  paintDialog(deps, out);
   return out;
 }
 
-/** Mounts the whole screen on one lattice.
- *
- * The layout this replaces was four full-width bands stacked down the page with
- * panels pinned to the edges, which is the shape of a marketing page: each band
- * stood alone. Here every region is a bay in a single mesh, so the identity, the
- * graph, the session panel and the command line read as parts of one instrument.
- *
- * The mesh is drawn only in the chassis between bays. A rail crossing a paragraph
- * makes it unreadable, and a lattice that eats its own content is decoration. The
- * world viewport is deliberately left open so the graph reads as plotted on the
- * instrument's own grid.
- *
- * Drawn before any content so the mesh sits underneath rather than over it, and
- * dimmed while a dialog is open so it stays present without competing.
- *
- * @param deps PaintDeps paint context
- * @returns void
- */
-function paintFrame(deps: PaintDeps): void {
-  const { grid, state, reduced } = deps;
-  const stations = stationsFor(state.mobile);
-  const dim = state.dialog ? 0.34 : 1;
-  const all = [stations.status, stations.identity, stations.viewport, stations.session, stations.dock];
-
-  // No frames at all. Boxes, rails and rules are the grammar of a dashboard: they
-  // say "this is a container, and this is another container". A page that reads as
-  // designed instead separates its regions with space, alignment and type weight,
-  // which is what this does now. The mesh is the only structure on screen, and it
-  // is faint enough to read as texture rather than as a table.
-  paintLattice(
-    grid,
-    { x: 0, y: 0, w: grid.cols, h: grid.rows, visibility: dim * 0.5, animate: !reduced, bays: all },
-    state.now,
-  );
+/** Separate the work area from the prompt with a single ruled baseline. */
+function paintFrame({ grid, state }: PaintDeps): void {
+  const { dock, session } = stationsFor(state.mobile);
+  const world = worldFor(state.mobile);
+  const top = world.y + (state.mobile ? 0 : 2);
+  paintLattice(grid, world.x, top, world.w, state.mobile ? 11 : 15);
+  grid.rule(dock.x + 2, dock.y - 1, dock.w - 4, 7);
+  grid.rule(dock.x + 2, dock.y - 1, 4, TRACE);
+  if (state.mobile) {
+    grid.rule(session.x + 2, session.y - 2, session.w - 4, 7);
+  } else {
+    grid.fill(session.x, session.y, 1, 23, "│", 7);
+  }
 }
-

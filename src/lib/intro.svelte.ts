@@ -20,11 +20,13 @@
  * seed would make the same moment different on every visit.
  */
 
+import { ACCENT } from "./glyphs.svelte";
 import { clamp01, easeOutCubic, smoothstep } from "./easing";
 import { LOCKUP_EMBLEM_ART, WORDMARK_ROWS_ART } from "./wordmark";
 
 /** How long the sequence runs before handing over to the terminal. */
-const DURATION = 2600;
+const DURATION = 2050;
+const SKIP_DURATION = 130;
 
 /** Where the raster begins, and how much of the timeline it takes to cross.
  *
@@ -110,12 +112,19 @@ export class IntroSequence {
   private started: number | null = null;
   private skipAt: number | null = null;
   private phase = 0;
+  private lockup?: LockupTarget;
+  private cols = 0;
+  private rows = 0;
 
   /** Restarts the sequence from its first frame. */
   reset(): void {
     this.started = null;
     this.skipAt = null;
     this.phase = 0;
+  }
+
+  get skipped(): boolean {
+    return this.skipAt !== null;
   }
 
   /** Begins the closing fade. Ignored once already skipping.
@@ -140,7 +149,7 @@ export class IntroSequence {
    */
   remaining(now: number): number {
     if (this.skipAt === null) return this.duration - this.elapsed(now);
-    return Math.max(0, 280 - (now - this.skipAt));
+    return Math.max(0, SKIP_DURATION - (now - this.skipAt));
   }
 
   /** Draws one frame of the introduction into a grid.
@@ -165,7 +174,12 @@ export class IntroSequence {
     const elapsed = this.elapsed(now);
     const progress = Math.min(1, elapsed / this.duration);
     const { cols, rows } = draw;
-    const lockup = lockupTargets(cols, rows);
+    if (!this.lockup || this.cols !== cols || this.rows !== rows) {
+      this.lockup = lockupTargets(cols, rows);
+      this.cols = cols;
+      this.rows = rows;
+    }
+    const lockup = this.lockup;
 
     // The raster front, measured in lockup rows. It begins one row above the block
     // and finishes one row below it, eased at both ends so the decode starts and
@@ -268,7 +282,7 @@ export class IntroSequence {
       // Settled cells are drawn at full readability in the middle tone; the pulse
       // lifts the band to the brightest tone for a moment as it passes.
       const lit = progress >= landAt && Math.abs(column - lockup.left - pulseX) < 3;
-      const tone = lit ? 3 : solid[cell] > 0.9 ? 2 : 1;
+      const tone = lit ? ACCENT : solid[cell] > 0.9 ? 1 : 2;
       draw.put(column, row, glyph, tone);
     }
 
@@ -311,6 +325,6 @@ export class IntroSequence {
    * @returns number 0-1 opacity
    */
   opacity(now: number): number {
-    return this.skipAt === null ? 1 : Math.max(0, 1 - (now - this.skipAt) / 280);
+    return this.skipAt === null ? 1 : Math.max(0, 1 - (now - this.skipAt) / SKIP_DURATION);
   }
 }

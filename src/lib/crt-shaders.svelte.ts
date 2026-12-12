@@ -246,7 +246,8 @@ export function createGlassMaterial(terminal: Texture): GlassMaterialHandle {
     .add(mid.mul(uBleed).mul(0.72));
   const haze = far.mul(uHaze).mul(0.6);
 
-  const primary = core.mul(uPhosphor).mul(float(1.0).add(uGlow.mul(0.3)));
+  // Keep the ink's chroma through the monochrome bloom pass.
+  const primary = sampledCore.sub(sampledCore.r).add(core).mul(uPhosphor).mul(float(1.0).add(uGlow.mul(0.3)));
   const bleedAdded = primary.add(
     bleed.mul(uGlow).mul(float(1.0).sub(smoothstep(0.0, 0.8, core).mul(0.2))),
   );
@@ -264,8 +265,8 @@ export function createGlassMaterial(terminal: Texture): GlassMaterialHandle {
   const stale = mod(floor(lineY).add(field), 2.0);
   const beam = sin(fract(lineY).mul(Math.PI));
   const scanFactor = float(1.0)
-    .sub(uCRT.mul(float(0.2).mul(float(1.0).sub(beam)).add(stale.mul(0.24))))
-    .mul(float(1.0).add(uCRT.mul(0.19)));
+    .sub(uCRT.mul(float(0.16).mul(float(1.0).sub(beam)).add(stale.mul(0.08))))
+    .mul(float(1.0).add(uCRT.mul(0.12)));
 
   const grainSeed = dot(floor(uv.mul(uResolution)), vec2(12.9898, 78.233)).add(
     floor(uTime.mul(12.0)),

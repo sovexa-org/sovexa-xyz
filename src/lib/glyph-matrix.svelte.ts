@@ -1,4 +1,7 @@
 import {
+  ACCENT,
+  SHADE,
+  TRACE,
   CELL_HEIGHT,
   CELL_WIDTH,
   GLYPH_INDEX,
@@ -13,6 +16,7 @@ const TONE_MASK = 0x0f;
 const BACKDROP_MASK = 0x0f;
 const GLYPH_MASK = 0x03ff;
 const EMPTY_CELL = 0;
+const MONO_INKS: Record<number, number> = { [ACCENT]: 3, [SHADE]: 11, [TRACE]: 2 };
 
 /** Maintains the terminal's character grid and repaints only dirty cells.
  * A cell packs the glyph id, its phosphor tone, and its backdrop tone so the
@@ -26,6 +30,7 @@ const EMPTY_CELL = 0;
  * written in a per-frame loop and never read through Svelte.
  */
 export class GlyphMatrix {
+  silver = true;
   readonly cols: number;
   readonly rows: number;
   readonly canvas: HTMLCanvasElement;
@@ -93,14 +98,18 @@ export class GlyphMatrix {
    * @param x number zero-based column
    * @param y number zero-based row
    * @param glyph string single character to place
-   * @param tone number phosphor tone index (0-7)
-   * @param backdrop number backdrop tone index (0-7)
+   * @param tone number phosphor tone index (0-15)
+   * @param backdrop number backdrop tone index (0-15)
    * @returns void
    */
   put(x: number, y: number, glyph: string, tone = 1, backdrop = 0): void {
     if (x < 0 || y < 0 || x >= this.cols || y >= this.rows) return;
     const clip = this.clipRect;
     if (clip && (x < clip.x || y < clip.y || x >= clip.x + clip.w || y >= clip.y + clip.h)) return;
+    if (!this.silver) {
+      tone = MONO_INKS[tone] ?? tone;
+      backdrop = MONO_INKS[backdrop] ?? backdrop;
+    }
     const id = GLYPH_INDEX.get(glyph) ?? GLYPH_INDEX.get("?") ?? 0;
     this.current[y * this.cols + x] = id | (tone << TONE_SHIFT) | (backdrop << BACKDROP_SHIFT);
   }
@@ -185,27 +194,15 @@ export class GlyphMatrix {
     this.put(x + width - 1, y + height - 1, "\u2518", tone, backdrop);
   }
 
-  /** Blanks every cell outside a rectangle.
-   *
-   * A dialog has to be modal: the screen behind it must stop competing. Ghosting the
-   * stations to the dimmest ink was not enough - on a phosphor display the dim text
-   * still bleeds, and the result reads as clipped fragments of another screen
-   * crowding the dialog ("OG", "OMPILE", "· RUN"). Blanking is what a modal does, and
-   * it makes the dialog the only thing on the glass.
-   *
-   * @param keep {x,y,w,h} rectangle left untouched
-   * @returns void
-   */
-  clearOutside(keep: { x: number; y: number; w: number; h: number }): void {
-    for (let index = 0; index < this.current.length; index += 1) {
-      const column = index % this.cols;
-      const row = Math.floor(index / this.cols);
-      const inside =
-        column >= keep.x && column < keep.x + keep.w && row >= keep.y && row < keep.y + keep.h;
-      if (inside) continue;
-      if (this.current[index] !== EMPTY_CELL) this.current[index] = EMPTY_CELL;
+  /** Sweep across the diagram while leaving its text and inverted labels intact. */
+  highlightColumn(x: number, y: number, height: number): void {
+    const glow = this.silver ? SHADE : MONO_INKS[SHADE];
+    for (let row = y; row < y + height; row += 1) {
+      const index = row * this.cols + x;
+      const cell = this.current[index];
+      if (cell >> BACKDROP_SHIFT) continue;
+      this.current[index] = (cell & GLYPH_MASK) | (3 << TONE_SHIFT) | (glow << BACKDROP_SHIFT);
     }
-    this.dirty = true;
   }
 
   /** Returns a row rendered as plain text, for accessibility mirrors and tests.
@@ -241,7 +238,10 @@ export class GlyphMatrix {
           Math.hypot(offsetX, offsetY) * 0.47 +
           (row / this.rows) * 0.12 +
           (((column * 17 + row * 31) % 29) / 29) * 0.13;
-        cell = reveal > threshold ? this.current[index] : EMPTY_CELL;
+        // Keep the previous lockup in place ahead of the reveal front.
+        // Clearing it here produced a black frame between the two screens.
+        if (reveal <= threshold) continue;
+        cell = this.current[index];
         if (cell && reveal - threshold < 0.075) {
           cell = (GLYPH_INDEX.get("\u2592") ?? 0) | (2 << TONE_SHIFT);
         }

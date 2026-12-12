@@ -14,8 +14,8 @@ export const TIMING = {
   CARET_BLINK: 650,
   /** Idle stepped animation cadence (emblem rotation step). */
   EMBLEM_STEP: 100,
-  /** Fake call counter tick in the session header. */
-  CALL_TICK: 4000,
+  /** Dwell and travel time for one step in the control flow diagram. */
+  FLOW_STEP: 1250,
   /** One character of the command log's type-out. */
   LOG_CHAR: 12,
   /** Delay before a detail body starts revealing after its dialog opens. */
@@ -28,10 +28,8 @@ export const TIMING = {
   DIALOG_OPEN: 230,
   /** Dialog frame closing. */
   DIALOG_CLOSE: 180,
-  /** Reduced-motion content hold inside an instant dialog frame. */
-  REDUCED_DIALOG_HOLD: 120,
   /** Radial terminal reveal after the intro lockup finishes. */
-  REVEAL_DURATION: 1050,
+  REVEAL_DURATION: 720,
   /** Visual field sweep duration. */
   SCAN_DURATION: 3000,
 } as const;

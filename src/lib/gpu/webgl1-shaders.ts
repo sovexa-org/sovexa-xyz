@@ -179,7 +179,7 @@ void main() {
   float core = mix(sampled.r, soft, 0.2 * min(uGlow, 1.0));
   vec3 bleed = near * mix(uPhosphor, uBleed, 0.5) * 0.38 + mid * uBleed * 0.72;
   vec3 haze = far * uHaze * 0.6;
-  vec3 c = core * uPhosphor * (1.0 + 0.3 * uGlow);
+  vec3 c = (sampled - sampled.r + core) * uPhosphor * (1.0 + 0.3 * uGlow);
   c += bleed * uGlow * (1.0 - smoothstep(0.0, 0.8, core) * 0.2);
   c += haze * uGlow * (1.0 - smoothstep(0.0, 0.8, core) * 0.9);
   c = shoulder(c);
@@ -187,7 +187,7 @@ void main() {
   float field = mod(floor(uTime * 30.0), 2.0);
   float stale = mod(floor(lineY) + field, 2.0);
   float beam = sin(fract(lineY) * 3.14159265);
-  float scan = (1.0 - uCRT * (0.2 * (1.0 - beam) + 0.24 * stale)) * (1.0 + 0.19 * uCRT);
+  float scan = (1.0 - uCRT * (0.16 * (1.0 - beam) + 0.08 * stale)) * (1.0 + 0.12 * uCRT);
   float grain = fract(sin(dot(floor(uv * uResolution), vec2(12.9898, 78.233)) + floor(uTime * 12.0)) * 43758.5453);
   c *= scan;
   c *= 1.0 + (grain - 0.5) * 0.04 * uCRT;

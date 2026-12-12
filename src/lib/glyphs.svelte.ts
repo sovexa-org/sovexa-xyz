@@ -9,6 +9,10 @@ const ATLAS_GLYPH_COUNT = 16;
 const ATLAS_FONT_SIZE = 17;
 const ATLAS_CONDENSE = 0.9;
 
+// Extra inks for the silver screen. Other phosphors use the same luminance hierarchy.
+export const ACCENT = 8;
+export const SHADE = 9;
+export const TRACE = 10;
 export const TONE_COLORS = [
   "#000000",
   "#dedede",
@@ -18,6 +22,10 @@ export const TONE_COLORS = [
   "#000000",
   "#ededed",
   "#494949",
+  "#5affc3",
+  "#122a28",
+  "#388f7b",
+  "#272727",
 ];
 
 const EXTENDED_GLYPHS =
@@ -81,11 +89,15 @@ function buildGlyphAtlas(color: string, fontFamily: string): HTMLCanvasElement {
     else if (glyph === "\u258C") context.fillRect(left, 0, CELL_WIDTH / 2, CELL_HEIGHT);
     else if (glyph === "\u2590")
       context.fillRect(left + CELL_WIDTH / 2, 0, CELL_WIDTH / 2, CELL_HEIGHT);
-    else if (glyph === "\u2500")
-      context.fillRect(left, CELL_HEIGHT * 0.51, CELL_WIDTH, 1);
-    else if (glyph === "\u2502")
-      context.fillRect(left + CELL_WIDTH / 2, 0, 1, CELL_HEIGHT);
-    else if ("\u2591\u2592\u2593".includes(glyph)) {
+    else if ("─│┌┐└┘├┤┬┴┼".includes(glyph)) {
+      // Draw to the cell boundaries. Font fallback otherwise leaves gaps at every elbow.
+      const cx = left + Math.floor(CELL_WIDTH / 2);
+      const cy = Math.floor(CELL_HEIGHT / 2);
+      if ("─┐┘┤┬┴┼".includes(glyph)) context.fillRect(left, cy, cx - left + 1, 1);
+      if ("─┌└├┬┴┼".includes(glyph)) context.fillRect(cx, cy, left + CELL_WIDTH - cx, 1);
+      if ("│└┘├┤┴┼".includes(glyph)) context.fillRect(cx, 0, 1, cy + 1);
+      if ("│┌┐├┤┬┼".includes(glyph)) context.fillRect(cx, cy, 1, CELL_HEIGHT - cy);
+    } else if ("\u2591\u2592\u2593".includes(glyph)) {
       const density = glyph === "\u2591" ? 1 : glyph === "\u2592" ? 2 : 3;
       for (let y = 0; y < CELL_HEIGHT; y += 2) {
         for (let x = 0; x < CELL_WIDTH; x += 2) {
