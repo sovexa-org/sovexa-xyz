@@ -1,3 +1,4 @@
+import type { Stamp } from "./intro.svelte";
 import type { WorldRect } from "./stations";
 import {
   ACCENT,
@@ -252,34 +253,44 @@ export class GlyphMatrix {
     this.paintCount++;
   }
 
-  /** Repaints cells that changed since the previous flush.
-   * @param reveal number 0-1 radial reveal progress applied across the grid
-   * @param animateReveal boolean whether the reveal mask is active
-   * @returns boolean whether any cell changed
-   */
-  flush(reveal = 1, animateReveal = false): boolean {
+  /** The opening uses the terminal's own glyphs at sub-cell positions.
+   * Invalidate the cell cache so the next regular frame restores every pixel. */
+  animate(draw: (stamp: Stamp) => void): void {
+    const { ctx, cols, rows } = this;
+    const atlases = this.toneAtlases();
+    this.previous.fill(0xffff_ffff);
+    ctx.save();
+    ctx.fillStyle = "#000";
+    ctx.fillRect(0, 0, this.canvas.width, this.canvas.height);
+    ctx.imageSmoothingEnabled = false;
+    draw((x, y, glyph, tone, size, alpha) => {
+      if (alpha <= 0 || x >= cols || y >= rows || x + size <= 0 || y + size <= 0) return;
+      const id = GLYPH_INDEX.get(glyph);
+      if (id === undefined) return;
+      const left = Math.round(x * CELL_WIDTH), top = Math.round(y * CELL_HEIGHT);
+      const width = Math.round((x + size) * CELL_WIDTH) - left;
+      const height = Math.round((y + size) * CELL_HEIGHT) - top;
+      ctx.globalAlpha = Math.min(alpha, 1);
+      ctx.drawImage(atlases[this.silver ? tone : MONO_INKS[tone] ?? tone],
+        id * CELL_WIDTH, 0, CELL_WIDTH, CELL_HEIGHT, left, top, width, height);
+    });
+    ctx.restore();
+    this.paintCount++;
+  }
+
+  /** Reveal rows below the stationary header, then update changed cells only. */
+  flush(reveal = 1): boolean {
     const ctx = this.ctx;
     const total = this.current.length;
-    const limit = reveal < 1 ? Math.floor(total * reveal) : total;
+    const front = 7 + reveal * (this.rows - 6);
     let changed = false;
-    for (let index = 0; index < total; index += 1) {
-      let cell = index < limit ? this.current[index] : EMPTY_CELL;
-      if (animateReveal && reveal < 1) {
-        const column = index % this.cols;
+    for (let index = 0; index < total; index++) {
+      let cell = this.current[index];
+      if (reveal < 1 && index >= this.cols * 7) {
         const row = Math.floor(index / this.cols);
-        const offsetX = (column / this.cols - 0.5) * 2;
-        const offsetY = (row / this.rows - 0.45) * 1.7;
-        const threshold =
-          Math.hypot(offsetX, offsetY) * 0.47 +
-          (row / this.rows) * 0.12 +
-          (((column * 17 + row * 31) % 29) / 29) * 0.13;
-        // Keep the previous lockup in place ahead of the reveal front.
-        // Clearing it here produced a black frame between the two screens.
-        if (reveal <= threshold) continue;
-        cell = this.current[index];
-        if (cell && reveal - threshold < 0.075) {
-          cell = (GLYPH_INDEX.get("\u2592") ?? 0) | (2 << TONE_SHIFT);
-        }
+        const age = front - row - (index % this.cols) / this.cols;
+        if (age <= 0) cell = EMPTY_CELL;
+        else if (age < 1 && cell) cell = (GLYPH_INDEX.get("\u2592") ?? 0) | (TRACE << TONE_SHIFT);
       }
       if (this.previous[index] === cell) continue;
       changed = true;

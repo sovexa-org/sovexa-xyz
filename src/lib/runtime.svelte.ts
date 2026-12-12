@@ -794,6 +794,7 @@ export class TerminalRuntime {
     this.state.expanded = false;
     this.state.phase = this.reduced ? "ready" : "intro";
     this.state.ready = this.reduced;
+    document.body.dataset.ready = String(this.state.ready);
     this.state.boot = this.reduced ? 1 : 0;
     this.state.revealAt = 0;
     this.state.focus = null;
@@ -801,11 +802,7 @@ export class TerminalRuntime {
     this.intro.reset();
     this.state.worldVisibility = 0;
     this.dirty = true;
-    this.setStatus(
-      this.reduced
-        ? "Introduction is skipped because reduced motion is enabled."
-        : "Starting the terminal. Enter or Escape skips the introduction.",
-    );
+    if (this.reduced) this.setStatus("Introduction is skipped because reduced motion is enabled.");
   };
 
   /** Starts the four-step SOVA coach - a non-blocking banner at the top of
@@ -915,7 +912,10 @@ export class TerminalRuntime {
    */
   skipIntro = (): void => {
     if (this.state.phase === "intro") this.intro.skip(performance.now());
-    else if (this.state.phase === "reveal") this.state.revealAt = performance.now() - TIMING.REVEAL_DURATION;
+    else if (this.state.phase === "reveal") {
+      this.state.revealAt = performance.now() - TIMING.REVEAL_DURATION;
+      this.state.sceneStart = this.state.revealAt;
+    }
     this.dirty = true;
   };
 
@@ -1305,25 +1305,25 @@ export class TerminalRuntime {
    * @returns void
    */
   paint = (): void => {
-    // During the introduction the reference draws its own projected field rather
-    // than the terminal, and hands over when the sequence finishes.
-    const { state } = this;
-    const layer = state.phase === "ready" && !state.dialog && !state.diagram
-      ? sceneRect(state.mobile, state.expanded) : null;
-    this.grid.setLayer(layer);
-    this.grid.silver = state.palette.id === "silver";
-    if (this.state.phase === "intro") {
-      this.grid.clear();
-      const skip = this.intro.draw(this.grid, this.state.now);
-      // The intro owns its own skip control, so the region comes from the same
-      // call that painted the hint rather than being re-derived here.
-      this.syncRegions([{ ...skip, callback: () => this.skipIntro() }]);
-      this.grid.flush(1, false);
-      return;
-    }
+    const { state, grid } = this;
     const reveal = this.reveal();
-    this.syncRegions(paintTerminal(this.deps));
-    this.grid.flush(reveal, reveal < 1);
+    const layer = state.phase !== "intro" && !state.dialog && !state.diagram && reveal > 0.35
+      ? sceneRect(state.mobile, state.expanded) : null;
+    grid.setLayer(layer);
+    grid.silver = state.palette.id === "silver";
+    if (state.phase === "intro") {
+      grid.animate(stamp => this.intro.draw(grid.cols, grid.rows, state.mobile, state.now, stamp));
+    } else {
+      const controls = paintTerminal(this.deps);
+      if (state.ready) this.syncRegions(controls);
+      grid.flush(reveal);
+    }
+    if (!state.ready) {
+      this.syncRegions([{
+        id: "boot-skip", x: 0, y: 0, w: grid.cols, h: grid.rows,
+        label: "Skip the introduction. Enter or Escape.", callback: this.skipIntro,
+      }]);
+    }
     if (layer) {
       const entrance = this.reduced ? 1 : Math.min(1, Math.max(0, (state.now - state.sceneStart) / 420));
       const image = this.lab.render(layer.w * CELL_WIDTH, layer.h * CELL_HEIGHT, {
@@ -1336,7 +1336,7 @@ export class TerminalRuntime {
     }
   };
 
-  /** Radial reveal progress for the current phase.
+  /** Terminal reveal progress for the current phase.
    * @returns number 0-1 reveal amount
    */
   private reveal(): number {
@@ -1356,6 +1356,8 @@ export class TerminalRuntime {
    * @returns void
    */
   start(): void {
+    // Resizing or changing renderers can attach a fresh canvas to the same runtime.
+    if (this.windowDetach) return;
     installDebugHook("runtime", this);
     installDebugHook("state", this.state);
     this.resize();
@@ -1493,14 +1495,13 @@ export class TerminalRuntime {
       then?.();
     }
     if (state.phase === "intro") {
-      // The sequence owns its own clock, including the short fade it plays
-      // after a skip, so nothing here duplicates its timing.
       state.boot = Math.min(1, (this.intro.elapsed(now) + 60) / 480);
       state.worldVisibility = 0;
       if (this.intro.remaining(now) <= 0) {
         state.phase = "reveal";
         this.state.revealAt = this.intro.skipped ? now - TIMING.REVEAL_DURATION : now;
         state.boot = 1;
+        state.sceneStart = state.revealAt + TIMING.REVEAL_DURATION * 0.35;
         state.pageStart = now;
       }
       return;
@@ -1513,8 +1514,6 @@ export class TerminalRuntime {
       state.ready = true;
       state.phase = "ready";
       this.dirty = true;
-      state.pageStart = now;
-      state.sceneStart = now;
       state.pendingFocus = state.mode;
       document.body.dataset.ready = "true";
       this.scheduleFirstVisitTour(now);
@@ -1561,8 +1560,7 @@ export class TerminalRuntime {
       // not exist on the first frame; dropping the request then would leave
       // the dialog with no focused control and no marker.
     }
-    // The boot world dissolves before the interactive model takes over the CRT.
-    state.worldVisibility = state.dialog ? 0 : 0.35 * Math.sin(Math.PI * reveal) * (1 - reveal);
+    state.worldVisibility = 0;
   }
 
   /** Describes the current screen for assistive technology.
@@ -1576,7 +1574,7 @@ export class TerminalRuntime {
   private describeScreen(): string {
     const state = this.state;
     if (!state.ready) {
-      return "Opening sequence: a field of hex bytes resolving into the Sovexa lockup. Press Enter or Escape to skip.";
+      return "Unicode blocks assemble into the Sovexa owl and name. Tap or press Enter or Escape to skip.";
     }
     const dialog = state.dialog;
     if (dialog === "message" || dialog === "usp" || dialog === "free") {

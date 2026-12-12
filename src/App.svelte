@@ -192,10 +192,12 @@
       return;
     }
     if (event.metaKey || event.ctrlKey || event.altKey) return;
-    if (state.phase !== "ready" && ["Enter", " ", "Escape"].includes(event.key)) {
-      event.preventDefault();
-      state.keyboard = true;
-      instance.skipIntro();
+    if (state.phase !== "ready") {
+      if (["Enter", " ", "Escape"].includes(event.key)) {
+        event.preventDefault();
+        state.keyboard = true;
+        instance.skipIntro();
+      }
       return;
     }
     if (event.key === "Escape") {
@@ -406,6 +408,8 @@
   function handleSceneReady(view: SceneView, canvas: HTMLCanvasElement): void {
     runtime?.setSceneView(view);
     prepareCanvas(canvas);
+    // Start the welcome clock only once the first frame can receive input.
+    runtime?.start();
   }
 
   onMount(() => {
@@ -417,9 +421,6 @@
     // The canvas caches its glyph atlas on first paint. Load the embedded
     // face before either the painter or a graphics stage can build an atlas.
     const font = document.fonts.load("500 17px Terminal").catch(() => []);
-    void font.then(() => {
-      if (alive) instance.start();
-    });
     resize();
 
     const graphics = detectGraphicsCapabilities(parseRequestedBackend(window.location.search));
@@ -453,6 +454,7 @@
   $effect(() => {
     if (!failed || !runtime || !plainHost) return;
     plainHost.replaceChildren(runtime.grid.canvas);
+    runtime.start();
   });
 </script>
 

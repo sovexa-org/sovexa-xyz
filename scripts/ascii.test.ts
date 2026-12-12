@@ -4,8 +4,9 @@ import { test } from "node:test";
 import { GlyphVolume, sceneRect, specimens, type LabFrame } from "../src/lib/world/lab-scene";
 import { headerBrand } from "../src/lib/banner";
 import { LOCKUP_EMBLEM_ART, WORDMARK_ROWS_ART } from "../src/lib/wordmark";
-import { CELL_WIDTH, CELL_HEIGHT } from "../src/lib/glyphs.svelte";
-import { IntroSequence } from "../src/lib/intro.svelte";
+import { resolveLayout } from "../src/lib/layout.svelte";
+import { ACCENT, CELL_WIDTH, CELL_HEIGHT, GLYPH_INDEX } from "../src/lib/glyphs.svelte";
+import { IntroSequence, type Stamp } from "../src/lib/intro.svelte";
 
 for (const mode of Object.keys(specimens) as LabFrame["mode"][]) {
   test(`${specimens[mode]} renders ASCII and Unicode blocks with stable depth and motion`, () => {
@@ -43,32 +44,64 @@ for (const mode of Object.keys(specimens) as LabFrame["mode"][]) {
   });
 }
 
-test("the full Unicode owl and wordmark appear during boot at both widths", () => {
-  for (const cols of [52, 84]) {
+for (const width of [390, 1200]) {
+  const { cols, rows, mobile } = resolveLayout(width);
+  const brand = headerBrand(mobile, cols);
+  test(`Unicode boot assembles the full logo and lands on the ${cols}-column header`, () => {
     const intro = new IntroSequence();
-    const printed: string[] = [];
-    const grid = {
-      cols, rows: 46,
-      text(x: number, _y: number, value: string) {
-        assert.ok(x >= 0 && x + value.length <= cols);
-        assert.match(value, /^[ -~▀▄█]*$/);
-        printed.push(value);
-      },
+    const frame = (now: number) => {
+      const cells: Parameters<Stamp>[] = [];
+      intro.draw(cols, rows, mobile, now, (...cell) => {
+        assert.ok(GLYPH_INDEX.has(cell[2]));
+        if (cell[5] > 0) cells.push(cell);
+      });
+      return cells;
     };
-    intro.draw(grid, 0);
-    intro.draw(grid, intro.duration - 1);
-    for (const line of [...LOCKUP_EMBLEM_ART, ...WORDMARK_ROWS_ART]) {
-      if (line.trim()) assert.ok(printed.includes(line));
-    }
-  }
-});
+    frame(0);
+    const title = frame(2050).filter(([, , glyph, , , alpha]) =>
+      alpha === 1 && /[\u2580\u2584\u2588]/.test(glyph));
+    const ink = (art: readonly string[]) => art.join("").replaceAll(" ", "");
+    assert.equal(title.map(cell => cell[2]).join(""), ink(LOCKUP_EMBLEM_ART) + ink(WORDMARK_ROWS_ART));
 
-test("the owl and SOVEXA share a header without colliding with navigation", () => {
-  for (const mobile of [false, true]) {
-    const { owl, offset, width } = headerBrand(mobile);
-    assert.ok(owl.length > 0 && owl.length <= WORDMARK_ROWS_ART.length);
-    assert.ok(owl.every(line => /^[ ▀▄█]+$/.test(line) && line.length < offset));
-    assert.ok(WORDMARK_ROWS_ART.every(line => offset + line.length <= width));
-    assert.ok(width <= (mobile ? 48 : 63));
-  }
+    // Keep the two marks apart as the stacked logo becomes a single row.
+    for (let t = 2240; t < intro.duration; t += 10) {
+      const cells = frame(t).filter(([, , glyph, , , alpha]) =>
+        alpha > 0.4 && /[\u2580\u2584\u2588]/.test(glyph));
+      const word = cells.filter(cell => cell[3] === 1);
+      const owl = cells.filter(cell => cell[3] === ACCENT);
+      assert.ok(word.length && owl.length);
+      const right = Math.max(...owl.map(([x, , , , size]) => x + size));
+      const bottom = Math.max(...owl.map(([, y, , , size]) => y + size));
+      assert.ok(word.every(([x, y]) => x >= right || y >= bottom), `collision at ${t}ms`);
+    }
+
+    const landed = frame(intro.duration - 1);
+    const expected = new Map<string, string>();
+    for (const [art, x] of [[brand.owl, brand.x], [WORDMARK_ROWS_ART, brand.x + brand.offset]] as const) {
+      art.forEach((line, row) => [...line].forEach((glyph, col) => {
+        if (glyph !== " ") expected.set(`${x + col},${brand.top + row}`, glyph);
+      }));
+    }
+    assert.equal(landed.length, expected.size);
+    for (const [x, y, glyph, , size, alpha] of landed) {
+      assert.equal(size, 1);
+      assert.equal(alpha, 1);
+      assert.equal(expected.get(`${Math.round(x)},${Math.round(y)}`), glyph);
+    }
+    assert.ok(brand.owl.every(line => line.length < brand.offset));
+    assert.ok(brand.width <= (mobile ? 48 : 63));
+  });
+}
+
+test("skip does not extend the intro or carry over to replay", () => {
+  const intro = new IntroSequence();
+  assert.equal(intro.remaining(500), intro.duration);
+  intro.skip(800);
+  intro.skip(870);
+  assert.ok(intro.remaining(900) <= 0);
+  intro.reset();
+  assert.equal(intro.skipped, false);
+  assert.equal(intro.remaining(2000), intro.duration);
+  intro.skip(2000 + intro.duration - 1);
+  assert.equal(intro.remaining(2000 + intro.duration), 0);
 });

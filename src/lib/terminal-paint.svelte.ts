@@ -470,9 +470,7 @@ function sessionBytes(row: number, _now: number): string {
 function paintStatus(deps: PaintDeps, out: Region[]): void {
   const { grid, state } = deps;
   const { mobile } = state;
-  const top = stationsFor(mobile).status.y;
-  const { owl, offset, width } = headerBrand(mobile);
-  const x = mobile ? Math.floor((grid.cols - width) / 2) : 3;
+  const { owl, offset, width, top, x } = headerBrand(mobile, grid.cols);
   const hot = state.focus === "brand" || state.hover === "brand";
   owl.forEach((line, row) => grid.text(x, top + row, line, hot ? 3 : ACCENT));
   WORD.forEach((line, row) => grid.text(x + offset, top + row, line, hot ? ACCENT : 1));

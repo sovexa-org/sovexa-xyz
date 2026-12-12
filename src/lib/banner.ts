@@ -1,3 +1,4 @@
+import { stationsFor } from "./stations";
 import { EMBLEM_CELLS } from "./emblem";
 import { LOCKUP_EMBLEM_ART, WORDMARK_ROWS_ART } from "./wordmark";
 
@@ -9,8 +10,11 @@ export const WORD_WIDTH = WORD[0].length;
 export const OWL = LOCKUP_EMBLEM_ART.filter(row => row.trim().length > 0);
 const compactOwl = EMBLEM_CELLS.map(row => row.slice(2, -2));
 
-export function headerBrand(mobile: boolean) {
+export function headerBrand(mobile: boolean, cols: number) {
   const owl = mobile ? compactOwl : OWL;
   const offset = owl[0].length + (mobile ? 2 : 1);
-  return { owl, offset, width: offset + WORD_WIDTH };
+  const width = offset + WORD_WIDTH;
+  const station = stationsFor(mobile).status;
+  const x = mobile ? Math.floor((cols - width) / 2) : station.x;
+  return { owl, offset, width, x, top: station.y };
 }

@@ -28,8 +28,8 @@ export const TIMING = {
   DIALOG_OPEN: 230,
   /** Dialog frame closing. */
   DIALOG_CLOSE: 180,
-  /** Radial terminal reveal after the intro lockup finishes. */
-  REVEAL_DURATION: 720,
+  /** Terminal rows appear below the settled header. */
+  REVEAL_DURATION: 520,
   /** Visual field sweep duration. */
   SCAN_DURATION: 3000,
 } as const;
