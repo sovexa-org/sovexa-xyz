@@ -357,10 +357,16 @@
     if (!runtime) return;
     const cols = runtime.grid.cols;
     const rows = runtime.grid.rows;
-    const margin = innerWidth < 650 ? 8 : 30;
+    const insets = getComputedStyle(document.body);
+    const insetX = (Number.parseFloat(insets.paddingLeft) || 0) + (Number.parseFloat(insets.paddingRight) || 0);
+    const insetY = (Number.parseFloat(insets.paddingTop) || 0) + (Number.parseFloat(insets.paddingBottom) || 0);
+    const availableWidth = Math.max(1, innerWidth - insetX);
+    const viewportHeight = window.visualViewport?.height ?? innerHeight;
+    const availableHeight = Math.max(1, viewportHeight - insetY);
+    const margin = availableWidth < 650 ? 8 : 30;
     const scale = Math.min(
-      (innerWidth - margin) / (cols * CELL_WIDTH),
-      (innerHeight - margin) / (rows * CELL_HEIGHT),
+      (availableWidth - margin) / (cols * CELL_WIDTH),
+      (availableHeight - margin) / (rows * CELL_HEIGHT),
       1.72,
     );
     hostSize = {
@@ -395,7 +401,8 @@
         "Keys 1, 2 and 3 explore the lab overview, the library and the method. " +
         "C chooses a color. U opens the current story. K opens a secret ASCII " +
         "signal. Shift with arrow keys rotates the 3D image. Press question mark for " +
-        "all shortcuts. Enter or Escape skips the introduction.",
+        "all shortcuts. Touch drag rotates the 3D model and pinch zooms. " +
+        "Enter or Escape skips the introduction.",
     );
     instance.bindCanvas(canvas);
   }
@@ -442,10 +449,12 @@
     motionQuery.addEventListener("change", onMotionChange);
     const observer = new ResizeObserver(scheduleResize);
     observer.observe(document.documentElement);
+    window.visualViewport?.addEventListener("resize", scheduleResize);
     return () => {
       alive = false;
       clearTimeout(resizeTimer);
       motionQuery.removeEventListener("change", onMotionChange);
+      window.visualViewport?.removeEventListener("resize", scheduleResize);
       observer.disconnect();
       instance.dispose();
     };

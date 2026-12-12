@@ -588,7 +588,7 @@ function paintLab(deps: PaintDeps, out: Region[]): void {
     else button("motion", x, state.auto ? "[P] PAUSE" : "[P] PLAY", deps.toggleAuto);
     button("reset", x + 14, "[R] RESET", deps.resetView);
     button("diagram", x + width - 9, "[V] GRAPH", deps.toggleDiagram);
-    if (mobile) grid.text(x, row + 7, "DRAG TO ROTATE THE MODEL.", 2);
+    if (mobile) grid.text(x, row + 7, "DRAG TO ROTATE. PINCH TO ZOOM.", 2);
   } else {
     const lines = mobile ? modes[mode].mobile : modes[mode].lines;
     lines.forEach((line, index) => grid.text(x, row + 2 + index, line, index ? 2 : 1, 0, width));
@@ -622,7 +622,7 @@ function paintSession(deps: PaintDeps, out: Region[], address: string): void {
   const bytesY = mobile ? top : top + 9;
   if (!state.diagram) {
     grid.text(bytesX, bytesY, state.mosaic ? "UNICODE 3D" : "ASCII 3D", ACCENT);
-    grid.text(bytesX, bytesY + 1, "DRAG TO ROTATE", 2);
+    grid.text(bytesX, bytesY + 1, mobile ? "DRAG ROTATE, PINCH ZOOM" : "DRAG TO ROTATE", 2);
     const motion = plain(deps, "motion", bytesX, bytesY + 3, 19,
       deps.reduced ? "MOTION REDUCED" : state.auto ? "[P] PAUSE MOTION" : "[P] PLAY MOTION", deps.toggleAuto);
     if (!deps.reduced) out.push({ ...motion, y: motion.y - 0.5, h: 2 });

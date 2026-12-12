@@ -161,6 +161,10 @@ export class TerminalRuntime {
   private sceneZoom = 100;
   private dragY = 0;
   private dragX = 0;
+  private dragPointerId: number | null = null;
+  private touchPoints = new Map<number, { x: number; y: number }>();
+  private pinchDistance = 0;
+  private pinchRemainder = 0;
   private scanStartedAt = 0;
   /** Raw cursor position in normalised device space, which the smoothed
    * pointer eases toward. Kept separate from the smoothed value so a fast
@@ -262,6 +266,9 @@ export class TerminalRuntime {
     // Re-binding happens whenever the canvas is recreated (a breakpoint change
     // remounts the Canvas component), so detach any previous handlers first.
     this.canvasDetach?.();
+    this.touchPoints.clear();
+    this.dragPointerId = null;
+    this.state.dragging = false;
     this.canvas = canvas;
     // Handlers are kept so dispose() can remove them. An inline arrow cannot be
     // removed later, which would leave the canvas holding a reference to a
@@ -275,9 +282,14 @@ export class TerminalRuntime {
       this.handlePointerDown(event);
     };
     const onRelease = (event: PointerEvent): void => {
+      if (event.pointerType === "touch") {
+        this.releaseTouch(event);
+        return;
+      }
       if (!event.isPrimary) return;
       this.dirty = true;
       this.state.dragging = false;
+      this.dragPointerId = null;
     };
     const onLeave = (): void => {
       this.dirty = true;
@@ -385,9 +397,34 @@ export class TerminalRuntime {
     this.targetPointerX = point.u;
     this.targetPointerY = point.v;
     this.state.overScene = this.wheelTargets(point);
+    if (event.pointerType === "touch" && this.touchPoints.has(event.pointerId)) {
+      this.touchPoints.set(event.pointerId, { x: event.clientX, y: event.clientY });
+      if (this.touchPoints.size === 2) {
+        const [first, second] = [...this.touchPoints.values()];
+        const distance = Math.hypot(second.x - first.x, second.y - first.y);
+        if (this.pinchDistance > 0) {
+          const size = this.scenePixelSize();
+          const step = Math.max(12, (size?.width ?? 200) * 0.06);
+          this.pinchRemainder += distance - this.pinchDistance;
+          const steps = Math.trunc(this.pinchRemainder / step);
+          if (steps) {
+            this.zoomView(-steps);
+            this.pinchRemainder -= steps * step;
+          }
+        }
+        this.pinchDistance = distance;
+        this.state.dragging = false;
+        return;
+      }
+      if (this.state.dragging && this.dragPointerId === event.pointerId) {
+        this.rotateBy(event.clientX - this.dragX, event.clientY - this.dragY);
+        this.dragX = event.clientX;
+        this.dragY = event.clientY;
+      }
+      return;
+    }
     if (this.state.dragging && event.isPrimary) {
-      this.setRotation(this.state.rotation + (event.clientX - this.dragX) * 0.01);
-      this.setPitch(this.state.pitch - (event.clientY - this.dragY) * 0.01);
+      this.rotateBy(event.clientX - this.dragX, event.clientY - this.dragY);
       this.dragX = event.clientX;
       this.dragY = event.clientY;
       return;
@@ -404,14 +441,74 @@ export class TerminalRuntime {
    * @returns void
    */
   private handlePointerDown(event: PointerEvent): void {
+    if (event.pointerType === "touch") {
+      if (event.button !== 0) return;
+      const point = this.locate(event.clientX, event.clientY);
+      if (!event.isPrimary) {
+        if (this.touchPoints.size !== 1 || !this.wheelTargets(point)) return;
+        this.canvas?.setPointerCapture(event.pointerId);
+        this.touchPoints.set(event.pointerId, { x: event.clientX, y: event.clientY });
+        const [first, second] = [...this.touchPoints.values()];
+        this.pinchDistance = Math.hypot(second.x - first.x, second.y - first.y);
+        this.pinchRemainder = 0;
+        this.state.dragging = false;
+        return;
+      }
+      this.canvas?.focus({ preventScroll: true });
+      if (this.activateAt(point) || !this.wheelTargets(point)) return;
+      this.canvas?.setPointerCapture(event.pointerId);
+      this.touchPoints.set(event.pointerId, { x: event.clientX, y: event.clientY });
+      this.dragPointerId = event.pointerId;
+      this.dragX = event.clientX;
+      this.dragY = event.clientY;
+      this.state.dragging = true;
+      return;
+    }
     if (!event.isPrimary || event.button !== 0) return;
     this.canvas?.focus({ preventScroll: true });
     const point = this.locate(event.clientX, event.clientY);
     if (this.activateAt(point) || !this.wheelTargets(point)) return;
     this.canvas?.setPointerCapture(event.pointerId);
+    this.dragPointerId = event.pointerId;
     this.dragX = event.clientX;
     this.dragY = event.clientY;
     this.state.dragging = true;
+  }
+
+  /** Scales drag movement to the 3D viewport so the same swipe turns by the
+   * same angle on phones, tablets, and desktop screens. */
+  private rotateBy(dx: number, dy: number): void {
+    const size = this.scenePixelSize();
+    if (!size) return;
+    this.setRotation(this.state.rotation + (dx / size.width) * Math.PI * 2);
+    this.setPitch(this.state.pitch - (dy / size.height) * Math.PI);
+  }
+
+  private scenePixelSize(): { width: number; height: number } | null {
+    const bounds = this.canvas?.getBoundingClientRect();
+    if (!bounds?.width || !bounds.height) return null;
+    const rect = sceneRect(this.state.mobile, this.state.expanded);
+    return {
+      width: (bounds.width * rect.w) / this.grid.cols,
+      height: (bounds.height * rect.h) / this.grid.rows,
+    };
+  }
+
+  private releaseTouch(event: PointerEvent): void {
+    if (!this.touchPoints.delete(event.pointerId)) return;
+    this.dirty = true;
+    this.pinchDistance = 0;
+    this.pinchRemainder = 0;
+    if (this.touchPoints.size === 1) {
+      const [pointerId, point] = [...this.touchPoints.entries()][0];
+      this.dragPointerId = pointerId;
+      this.dragX = point.x;
+      this.dragY = point.y;
+      this.state.dragging = true;
+    } else {
+      this.dragPointerId = null;
+      this.state.dragging = false;
+    }
   }
 
   /** Recomputes grid size and world viewport for the current window size.
@@ -1117,7 +1214,11 @@ export class TerminalRuntime {
     state.expanded = !state.expanded;
     state.sceneStart = performance.now();
     state.focus = "expand";
-    this.setStatus(state.expanded ? "Drag to rotate. Escape returns to the lab." : specimens[state.mode]);
+    this.setStatus(state.expanded
+      ? state.mobile
+        ? "Drag to rotate. Pinch to zoom. Escape returns to the lab."
+        : "Drag to rotate. Escape returns to the lab."
+      : specimens[state.mode]);
   };
 
   setRotation(value: number): void {

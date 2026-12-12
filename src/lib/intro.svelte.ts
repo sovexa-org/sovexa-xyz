@@ -144,7 +144,7 @@ export class IntroSequence {
       }
     }
 
-    const owlSize = mobile ? 1.42 : 1.83;
+    const owlSize = Math.min(1.83, (cols - 4) / OWL[0].length);
     const centerY = cy - 4.95 * smoothstep(0.43, 1.28, t);
     const owlX = mix(cx, header.x + header.owl[0].length / 2, spread);
     const owlY = mix(centerY, header.top + header.owl.length / 2, smoothstep(2.24, 2.73, t));
@@ -155,7 +155,7 @@ export class IntroSequence {
         line, ACCENT, small));
     }
 
-    const size = mobile ? 1.06 : 1.46;
+    const size = Math.min(1.46, (cols - 4) / WORD[0].length);
     const wordX = mix(cx - WORD[0].length * size / 2, header.x + header.offset, spread);
     const wordY = mix(cy + 0.4, header.top, smoothstep(2.41, 2.89, t));
     lettering(stamp, wordX, wordY, mix(size, 1, spread), t);
@@ -163,7 +163,7 @@ export class IntroSequence {
     if (fade > 0) {
       const count = Math.floor(clamp01((t - 1.32) / 0.44) * TAGLINE.length);
       const start = Math.floor(cx - TAGLINE.length / 2);
-      const baseline = cy + (mobile ? 7 : 9);
+      const baseline = cy + 9;
       print(start, baseline, TAGLINE.slice(0, count), ACCENT, fade);
       if (t > 1.32 && t < 1.87) stamp(start + count, baseline, "\u2588", 3, 1, fade);
       const command = COMMAND.slice(0, Math.floor(t * 42));
