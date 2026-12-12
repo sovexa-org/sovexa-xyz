@@ -1,3 +1,4 @@
+import type { WorldRect } from "./stations";
 import {
   ACCENT,
   SHADE,
@@ -215,6 +216,40 @@ export class GlyphMatrix {
       line += GLYPH_SET[this.current[y * this.cols + x] & GLYPH_MASK] || " ";
     }
     return line;
+  }
+
+  private layer: WorldRect | null = null;
+
+  /** Restore cells covered by the previous scene on resize, dialog or view change. */
+  setLayer(next: WorldRect | null): void {
+    const prev = this.layer;
+    if (prev && (!next || prev.x !== next.x || prev.y !== next.y || prev.w !== next.w || prev.h !== next.h)) {
+      for (let row = prev.y; row < prev.y + prev.h; row++) {
+        const start = row * this.cols + prev.x;
+        this.previous.fill(0xffff_ffff, start, start + prev.w);
+      }
+    }
+    this.layer = next;
+  }
+
+  drawLayer(source: HTMLCanvasElement, opacity: number): void {
+    const rect = this.layer;
+    if (!rect) return;
+    const { ctx } = this;
+    const x = rect.x * CELL_WIDTH;
+    const y = rect.y * CELL_HEIGHT;
+    const width = rect.w * CELL_WIDTH;
+    const height = rect.h * CELL_HEIGHT;
+    ctx.save();
+    ctx.imageSmoothingEnabled = false;
+    if (opacity < 1) {
+      ctx.fillStyle = "#000";
+      ctx.fillRect(x, y, width, height);
+      ctx.globalAlpha = opacity;
+    }
+    ctx.drawImage(source, x, y, width, height);
+    ctx.restore();
+    this.paintCount++;
   }
 
   /** Repaints cells that changed since the previous flush.

@@ -87,7 +87,7 @@ export const modes: Record<ModeId, TerminalMode> = {
     name: "A SMALL LAB. REAL TOOLS.",
     menu: "[1] OVERVIEW",
     field: "TOOLS FOR REVERSE ENGINEERING AND BINARY ANALYSIS.",
-    shortField: "TOOLS FOR REVERSE ENGINEERING.",
+    shortField: "CYBER AI LAB / REVERSE ENGINEERING.",
     projection: "SITE / LAB / TOOL",
     mobileProjection: "LAB -> TOOL",
     // Each segment names the category whose own description names it back. The three
@@ -515,6 +515,7 @@ export const shortcuts: Array<[string, string]> = [
   ["U / E / A", "STORY / EXAMPLES / ABOUT THE LAB"],
   ["C / T / M", "COLOR / RASTER / AUDIO"],
   ["W / G", "THE LAB / OPEN THE ORG"],
+  ["F / V / P", "EXPAND / SWITCH VIEW / PAUSE"],
   ["SHIFT + ARROWS", "ROTATE THE 3D IMAGE"],
   ["+ - / R / S", "ZOOM / RESET / SCAN"],
   ["B / /", "REPLAY INTRO / COMMAND LINE"],

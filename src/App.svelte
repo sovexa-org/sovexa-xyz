@@ -202,6 +202,7 @@
       event.preventDefault();
       if (state.dialog === "colors") instance.returnFromColors();
       else if (state.dialog) instance.close();
+      else if (state.expanded) instance.toggleExpanded();
       else if (state.coachActive) instance.endCoach();
       else {
         state.focus = state.mode;
@@ -218,10 +219,10 @@
     if (event.shiftKey && event.key.startsWith("Arrow")) {
       const step = 0.16;
       const current = instance.state.rotation;
-      if (event.key === "ArrowLeft") instance.setRotation(current + step);
-      if (event.key === "ArrowRight") instance.setRotation(current - step);
-      if (event.key === "ArrowUp") instance.setRotation(current - 0.08);
-      if (event.key === "ArrowDown") instance.setRotation(current + 0.08);
+      if (event.key === "ArrowLeft") instance.setRotation(current - step);
+      if (event.key === "ArrowRight") instance.setRotation(current + step);
+      if (event.key === "ArrowUp") instance.setPitch(state.pitch + step);
+      if (event.key === "ArrowDown") instance.setPitch(state.pitch - step);
       event.preventDefault();
       return;
     }
@@ -315,8 +316,11 @@
       k: () => instance.open("signal"),
       w: () => instance.open("team"),
       h: () => instance.startCoach(),
+      f: () => instance.toggleExpanded(),
+      v: () => instance.toggleDiagram(),
       p: () => {
         if (state.dialog === "signal") instance.toggleSignal();
+        else if (!state.dialog) instance.toggleAuto();
       },
       "0": () => {
         if (state.dialog === "signal") instance.replaySignal();
@@ -462,7 +466,8 @@
   <div
     bind:this={host}
     class="crt-host"
-    style:cursor={runtime?.state.hover === "command" ? "text" : runtime?.state.hover ? "pointer" : "default"}
+    style:cursor={runtime?.state.dragging ? "grabbing" : runtime?.state.hover === "command" ? "text"
+      : runtime?.state.hover ? "pointer" : runtime?.state.overScene && !runtime.state.dialog && !runtime.state.diagram ? "grab" : "default"}
     style:width={`${hostSize.width}px`}
     style:height={`${hostSize.height}px`}
   >

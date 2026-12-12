@@ -25,6 +25,8 @@ import {
   normalizeBackendId,
   type GraphicsBackendId,
 } from "./gpu/capabilities";
+import { LabSurface, sceneRect, specimens } from "./world/lab-scene";
+import { CELL_WIDTH, CELL_HEIGHT } from "./glyphs.svelte";
 import { GlyphMatrix } from "./glyph-matrix.svelte";
 import { IntroSequence } from "./intro.svelte";
 import { resolveLayout } from "./layout.svelte";
@@ -156,7 +158,10 @@ export class TerminalRuntime {
   private canvasDetach: (() => void) | null = null;
   /** Removes the window and document listeners installed by start. */
   private windowDetach: (() => void) | null = null;
-  private dragging = false;
+  private readonly lab = new LabSurface();
+  private lastScenePaint = 0;
+  private sceneZoom = 100;
+  private dragY = 0;
   private dragX = 0;
   private scanStartedAt = 0;
   /** Raw cursor position in normalised device space, which the smoothed
@@ -197,6 +202,10 @@ export class TerminalRuntime {
       setColor: this.setColor,
       previewColor: this.previewColor,
       toggleAuto: this.toggleAuto,
+      toggleDiagram: this.toggleDiagram,
+      toggleExpanded: this.toggleExpanded,
+      zoomView: this.zoomView,
+      resetView: this.resetView,
       startScan: this.startScan,
       endCoach: this.endCoach,
       toggleMosaic: this.toggleMosaic,
@@ -268,15 +277,17 @@ export class TerminalRuntime {
       this.dirty = true;
       this.handlePointerDown(event);
     };
-    const onRelease = (): void => {
+    const onRelease = (event: PointerEvent): void => {
+      if (!event.isPrimary) return;
       this.dirty = true;
-      this.dragging = false;
+      this.state.dragging = false;
     };
     const onLeave = (): void => {
       this.dirty = true;
       // The reference recentres the lens when the cursor leaves the canvas, so
       // the glass settles instead of holding its last offset.
       this.hoverRegion(null);
+      this.state.overScene = false;
       this.targetPointerX = 0;
       this.targetPointerY = 0;
     };
@@ -295,6 +306,7 @@ export class TerminalRuntime {
     canvas.addEventListener("pointerdown", onPointerDown);
     canvas.addEventListener("pointerup", onRelease);
     canvas.addEventListener("pointercancel", onRelease);
+    canvas.addEventListener("lostpointercapture", onRelease);
     canvas.addEventListener("pointerleave", onLeave);
     canvas.addEventListener("wheel", onWheel, { passive: false });
     this.canvasDetach = () => {
@@ -302,6 +314,7 @@ export class TerminalRuntime {
       canvas.removeEventListener("pointerdown", onPointerDown);
       canvas.removeEventListener("pointerup", onRelease);
       canvas.removeEventListener("pointercancel", onRelease);
+      canvas.removeEventListener("lostpointercapture", onRelease);
       canvas.removeEventListener("pointerleave", onLeave);
       canvas.removeEventListener("wheel", onWheel);
     };
@@ -374,10 +387,12 @@ export class TerminalRuntime {
     // hover target and the click target in agreement.
     this.targetPointerX = point.u;
     this.targetPointerY = point.v;
-    if (this.dragging) {
-      const delta = event.clientX - this.dragX;
-      if (Math.abs(delta) > 2) this.setRotation(this.state.rotation - delta * 0.008);
+    this.state.overScene = this.wheelTargets(point);
+    if (this.state.dragging && event.isPrimary) {
+      this.setRotation(this.state.rotation + (event.clientX - this.dragX) * 0.01);
+      this.setPitch(this.state.pitch - (event.clientY - this.dragY) * 0.01);
       this.dragX = event.clientX;
+      this.dragY = event.clientY;
       return;
     }
     const region = regionAt(this.regions, point);
@@ -392,11 +407,14 @@ export class TerminalRuntime {
    * @returns void
    */
   private handlePointerDown(event: PointerEvent): void {
+    if (!event.isPrimary || event.button !== 0) return;
     this.canvas?.focus({ preventScroll: true });
-    this.dragX = event.clientX;
-    this.dragging = true;
     const point = this.locate(event.clientX, event.clientY);
-    if (this.activateAt(point)) this.dragging = false;
+    if (this.activateAt(point) || !this.wheelTargets(point)) return;
+    this.canvas?.setPointerCapture(event.pointerId);
+    this.dragX = event.clientX;
+    this.dragY = event.clientY;
+    this.state.dragging = true;
   }
 
   /** Recomputes grid size and world viewport for the current window size.
@@ -542,8 +560,10 @@ export class TerminalRuntime {
   setMode = (mode: ModeId): void => {
     if (this.state.mode === mode) return;
     this.state.mode = mode;
+    this.state.sceneStart = performance.now();
+    this.restoreCamera();
     this.state.category = modes[mode].category;
-    this.state.pageStart = performance.now();
+    this.state.pageStart = this.state.sceneStart;
 
     try {
       history.replaceState(null, "", `#${modes[mode].slug}`);
@@ -686,20 +706,16 @@ export class TerminalRuntime {
     this.audio.tick();
   };
 
-  /** Toggles continuous Y rotation of the 3D world.
+  /** Toggles model animation and graph traversal.
    * @returns void
    */
   toggleAuto = (): void => {
     if (this.reduced) {
-      this.setStatus("Graph animation is off while reduced motion is enabled.");
+      this.setStatus("Motion is off while reduced motion is enabled.");
       return;
     }
     this.state.auto = !this.state.auto;
-    this.setStatus(
-      this.state.auto
-        ? "Graph animation on."
-        : "Graph animation paused.",
-    );
+    this.setStatus(this.state.auto ? "Motion on." : "Motion paused.");
     this.audio.tick();
   };
 
@@ -761,8 +777,7 @@ export class TerminalRuntime {
     this.state.crt = true;
     this.state.mosaic = false;
     this.state.auto = !this.reduced;
-    this.state.rotation = 0;
-    this.view?.resetView();
+    this.restoreCamera();
     // setColor already announces the palette and ticks; this overrides that
     // message with the fuller one, so no extra tick is needed here.
     this.setColor("silver");
@@ -779,6 +794,7 @@ export class TerminalRuntime {
     this.state.dialogFrom = 1;
     this.pendingClose = null;
     this.state.commandFocused = false;
+    this.state.expanded = false;
     this.state.phase = this.reduced ? "ready" : "intro";
     this.state.ready = this.reduced;
     this.state.boot = this.reduced ? 1 : 0;
@@ -802,6 +818,7 @@ export class TerminalRuntime {
    * @returns void
    */
   startCoach = (): void => {
+    if (this.state.expanded) this.toggleExpanded();
     this.state.coachStep = 0;
     this.state.coachActive = true;
     // The first step asks the reader to switch segments; the baseline is the
@@ -890,7 +907,7 @@ export class TerminalRuntime {
     void now; // retained for symmetry with other tick-triggered helpers
     this.tourScheduled = true;
     setTimeout(() => {
-      if (this.state.dialog !== null) return;
+      if (this.state.dialog !== null || this.state.expanded) return;
       if (this.tourSeen()) return;
       this.startCoach();
     }, 1600);
@@ -981,6 +998,7 @@ export class TerminalRuntime {
    * @returns void
    */
   focusCommand = (): void => {
+    if (this.state.expanded) this.toggleExpanded();
     this.state.commandFocused = true;
     this.state.focus = "command";
     this.state.hoverStart = performance.now();
@@ -1048,8 +1066,8 @@ export class TerminalRuntime {
    * @returns boolean whether the wheel belongs to the world
    */
   private wheelTargets(point: { x: number; y: number }): boolean {
-    if (this.state.phase !== "ready" || this.state.dialog) return false;
-    const rect = this.worldRect;
+    if (this.state.phase !== "ready" || this.state.dialog || this.state.diagram) return false;
+    const rect = sceneRect(this.state.mobile, this.state.expanded);
     return (
       point.x >= rect.x &&
       point.x < rect.x + rect.w &&
@@ -1084,31 +1102,56 @@ export class TerminalRuntime {
     };
   }
 
-  /** Sets the world orbit to an absolute rotation, clamped to the reference limits.
-   * @param value number radians of orbit
-   * @returns void
-   */
+  toggleDiagram = (): void => {
+    const state = this.state;
+    if (state.dialog) return;
+    state.expanded = false;
+    state.diagram = !state.diagram;
+    state.sceneStart = performance.now();
+    state.focus = "diagram";
+    this.setStatus(state.diagram ? "Graph view. V returns to 3D." : specimens[state.mode]);
+  };
+
+  toggleExpanded = (): void => {
+    const state = this.state;
+    if (state.dialog) return;
+    this.endCoach();
+    state.diagram = false;
+    state.expanded = !state.expanded;
+    state.sceneStart = performance.now();
+    state.focus = "expand";
+    this.setStatus(state.expanded ? "Drag to rotate. Escape returns to the lab." : specimens[state.mode]);
+  };
+
   setRotation(value: number): void {
-    this.state.rotation = Math.max(-0.9, Math.min(0.9, value));
+    this.state.rotation = value;
+    this.dirty = true;
   }
 
-  /** Steps the world camera in or out, matching the reference's key binding.
-   * @param direction number negative to zoom in, positive to zoom out
-   * @returns void
-   */
-  zoomView(direction: number): void {
+  setPitch(value: number): void {
+    this.state.pitch = Math.max(-1.4, Math.min(1.4, value));
+    this.dirty = true;
+  }
+
+  zoomView = (direction: number): void => {
     this.view?.zoom(direction);
+    this.dirty = true;
+  };
+
+  private restoreCamera(): void {
+    this.state.rotation = 0;
+    this.state.pitch = 0;
+    this.state.sceneTime = 0;
+    this.sceneZoom = 100;
+    this.view?.resetView();
+    this.dirty = true;
   }
 
-  /** Returns the world camera and orbit to their default framing.
-   * @returns void
-   */
-  resetView(): void {
-    this.state.rotation = 0;
-    this.view?.resetView();
-    this.setStatus("View reset. Shift + arrows rotates the image.");
+  resetView = (): void => {
+    this.restoreCamera();
+    this.setStatus("View reset. Drag or use Shift + arrows to rotate.");
     this.audio.tick();
-  }
+  };
 
   /** Moves focus to the region nearest a pointer position.
    * @param point {x,y} grid coordinate
@@ -1186,10 +1229,10 @@ export class TerminalRuntime {
     else if (["START", "ORG", "REPO", "INSTALL"].includes(word))
       this.link(word.toLowerCase() as keyof typeof LINKS);
     else if (word === "SCAN") this.startScan();
-    else if (word === "RESET") {
-      this.state.rotation = 0;
-      this.view?.resetView();
-      this.setStatus("View returned to its original projection.");
+    else if (word === "RESET") this.resetView();
+    else if (word === "EXPAND") this.toggleExpanded();
+    else if (word === "GRAPH" || word === "3D") {
+      if ((word === "GRAPH") !== this.state.diagram) this.toggleDiagram();
     } else if (word === "CLEAR") this.setStatus("Open a binary. Ask the database.");
     else if (word === "ASCII") {
       this.state.mosaic = false;
@@ -1243,7 +1286,7 @@ export class TerminalRuntime {
     if (this.state.scanning) return;
     if (this.reduced) {
       this.view?.setScan(-1);
-      this.setStatus("Graph scan complete.");
+      this.setStatus("Scan complete.");
       this.audio.tick("scan");
       this.dirty = true;
       return;
@@ -1251,7 +1294,7 @@ export class TerminalRuntime {
     this.state.scanning = true;
     this.state.scanProgress = 0;
     this.scanStartedAt = performance.now();
-    this.setStatus("Scanning the graph. Press [E] for examples.");
+    this.setStatus("Scanning. Press [E] for examples.");
     this.audio.tick("scan");
   };
 
@@ -1269,7 +1312,11 @@ export class TerminalRuntime {
   paint = (): void => {
     // During the introduction the reference draws its own projected field rather
     // than the terminal, and hands over when the sequence finishes.
-    this.grid.silver = this.state.palette.id === "silver";
+    const { state } = this;
+    const layer = state.phase === "ready" && !state.dialog && !state.diagram
+      ? sceneRect(state.mobile, state.expanded) : null;
+    this.grid.setLayer(layer);
+    this.grid.silver = state.palette.id === "silver";
     if (this.state.phase === "intro") {
       this.grid.clear();
       const skip = this.intro.draw(this.grid, this.state.now);
@@ -1282,6 +1329,16 @@ export class TerminalRuntime {
     const reveal = this.reveal();
     this.syncRegions(paintTerminal(this.deps));
     this.grid.flush(reveal, reveal < 1);
+    if (layer) {
+      const entrance = this.reduced ? 1 : Math.min(1, Math.max(0, (state.now - state.sceneStart) / 420));
+      const image = this.lab.render(layer.w * CELL_WIDTH, layer.h * CELL_HEIGHT, {
+        mode: state.mode, time: state.sceneTime, yaw: state.rotation, pitch: state.pitch,
+        zoom: this.sceneZoom / 100, silver: this.grid.silver, reveal: entrance,
+        scan: state.scanning ? state.scanProgress : null, mosaic: state.mosaic,
+      });
+      this.grid.drawLayer(image, entrance);
+      this.lastScenePaint = state.now;
+    }
   };
 
   /** Radial reveal progress for the current phase.
@@ -1342,11 +1399,17 @@ export class TerminalRuntime {
       this.lastTime = now;
       this.state.now = now;
       this.state.delta = delta;
-      // The graph readout reports the camera's own framing. Reading it here, once per
-      // frame, is the one seam that keeps it true: the wheel, the +- keys, the reset
-      // and a viewport reflow all move the camera through different paths, so syncing
-      // at each of those call sites would mean four chances for the number to go stale.
-      this.state.zoom = this.view?.zoomPercent() ?? this.state.zoom;
+      const { state } = this;
+      if (state.ready && !state.dialog && !state.diagram && state.auto && !this.reduced && !state.dragging) {
+        state.sceneTime += Math.max(0, delta);
+      }
+      state.zoom = this.view?.zoomPercent() ?? state.zoom;
+      const remaining = state.zoom - this.sceneZoom;
+      if (remaining !== 0) {
+        this.sceneZoom = this.reduced || Math.abs(remaining) < 0.1
+          ? state.zoom : state.zoom - remaining * Math.exp(-delta * 15);
+        this.dirty = true;
+      }
       this.easePointer(delta);
       this.advance(now);
       if (this.needsPaint(now)) this.paint();
@@ -1401,6 +1464,8 @@ export class TerminalRuntime {
     }
     const state = this.state;
     if (this.reduced) return this.signal.playing;
+    if (!state.diagram && !state.dialog && (state.auto || now - state.sceneStart < 450)
+        && now - this.lastScenePaint >= 1000 / 30 - 1) return true;
     if (
       state.phase !== "ready" ||
       now - state.dialogStart < TIMING.DIALOG_OPEN ||
@@ -1459,6 +1524,7 @@ export class TerminalRuntime {
       state.phase = "ready";
       this.dirty = true;
       state.pageStart = now;
+      state.sceneStart = now;
       state.pendingFocus = state.mode;
       document.body.dataset.ready = "true";
       this.scheduleFirstVisitTour(now);
@@ -1470,7 +1536,7 @@ export class TerminalRuntime {
         state.scanning = false;
         // Park the band off-screen so the lit band stops sweeping world space.
         this.view?.setScan(-1);
-        this.setStatus("Graph scan complete.");
+        this.setStatus("Scan complete.");
         this.audio.tick("scan");
       } else {
         state.scanProgress = progress;
@@ -1505,12 +1571,7 @@ export class TerminalRuntime {
       // not exist on the first frame; dropping the request then would leave
       // the dialog with no focused control and no marker.
     }
-    // The 3D world used to be the hero of this bay, but its per-cell density ramp
-    // sampled solid faces as mottled noise and drowned out the ASCII control-flow
-    // graph above it. The graph is now the hero; the 3D layer is kept off in the
-    // finished frame (the boot intro still plays it in). The world scene still
-    // mounts so the shader pipeline is warm and so the compositor's sampler path
-    // stays on - a visibility of exactly zero short-circuits the pass.
+    // The boot world dissolves before the interactive model takes over the CRT.
     state.worldVisibility = state.dialog ? 0 : 0.35 * Math.sin(Math.PI * reveal) * (1 - reveal);
   }
 
@@ -1545,7 +1606,7 @@ export class TerminalRuntime {
         `Raster ${state.mosaic ? "character blocks" : "ASCII characters"}.`,
         `Scanlines ${state.crt ? "on" : "off"}.`,
         `Graphics backend ${state.graphicsLabel}.`,
-        `Graph animation ${state.auto ? "on" : "off"}.`,
+        `Motion ${state.auto ? "on" : "off"}.`,
         `Ambient audio ${this.audio.active ? "on" : "off"}.`,
       ].join(" ");
     }
@@ -1580,10 +1641,12 @@ export class TerminalRuntime {
     }
     const mode = modes[state.mode];
     const base = [
-      "Sovexa. Tools for people who read binaries.",
+      "Sovexa. Cyber AI lab.",
+      state.diagram ? "Graph view." : specimens[state.mode] + ". Drag or use Shift with arrows to rotate.",
+      "F expands the model. V switches between graph and 3D. P pauses or resumes motion.",
       mode.name,
       mode.story.body,
-      "Arrow keys select controls. Enter opens them. Shift with arrow keys rotates the image.",
+      "Arrow keys select controls. Enter opens them.",
       "This lab explorer does not run the analysis tool.",
     ].join("\n");
     // When the coach is up and no dialog covers it, prepend the active hint so

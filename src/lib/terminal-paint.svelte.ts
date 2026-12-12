@@ -28,6 +28,7 @@ import { paintLattice } from "./lattice.svelte";
 import { stationsFor, worldFor } from "./stations";
 import { easeOutCubic } from "./easing";
 import { TIMING } from "./timing";
+import { specimens } from "./world/lab-scene";
 import { WORLD_GRAPHS } from "./world/control-flow-graph";
 import { paintAsciiGraph, asciiGraphCounts } from "./world/ascii-graph";
 import type { GlyphMatrix } from "./glyph-matrix.svelte";
@@ -98,11 +99,18 @@ export class TerminalState {
   pendingFocus = $state<string | null>(null);
   modalOrigin = "cloud";
   colorReturn = $state<DialogId>(null);
-  log = $state("PRESS [S] TO SCAN THE GRAPH OR [E] TO EXPLORE EXAMPLES.");
+  log = $state("DRAG TO ROTATE. [F] EXPANDS THE SCENE. [V] SHOWS THE GRAPH.");
   logAt = 0;
   statusText = $state("");
   command = $state("");
   rotation = $state(0);
+  pitch = 0;
+  diagram = $state(false);
+  expanded = $state(false);
+  dragging = $state(false);
+  overScene = $state(false);
+  sceneTime = 0;
+  sceneStart = 0;
   pointerX = 0;
   pointerY = 0;
   boot = $state(0);
@@ -160,6 +168,10 @@ export interface PaintDeps {
   setColor: (id: PaletteId) => void;
   previewColor: (id: string | null) => void;
   toggleAuto: () => void;
+  toggleDiagram: () => void;
+  toggleExpanded: () => void;
+  zoomView: (step: number) => void;
+  resetView: () => void;
   startScan: () => void;
   endCoach: () => void;
   toggleMosaic: () => void;
@@ -514,14 +526,13 @@ function paintStatus(deps: PaintDeps, out: Region[]): void {
   }
   out.push(brandMark(deps, 3, top));
   grid.text(59, top, "■ SESSION ACTIVE", ACCENT);
-  grid.text(59, top + 1, "SOVEXA / LAB TERMINAL", 2);
+  grid.text(59, top + 1, "SOVEXA / CYBER AI LAB", 2);
   out.push(linkControl(deps, "source", 59, top + 3, 10, "GITHUB ↗", "start"));
 }
 
 /** Use two rows with larger touch targets on phones. */
-function paintIdentity(deps: PaintDeps, out: Region[]): void {
+function paintIdentity(deps: PaintDeps, out: Region[], y = stationsFor(deps.state.mobile).identity.y): void {
   const { state } = deps;
-  const { y } = stationsFor(state.mobile).identity;
   const controls: Array<[string, string, () => void]> = (["cloud", "team", "apps"] as const)
     .map((id) => [id, modes[id].menu, () => deps.setMode(id)]);
   controls.push(["free", "[4] ACCESS", () => deps.open("free", freePlan)]);
@@ -548,7 +559,7 @@ function paintGraph(deps: PaintDeps, out: Region[]): string {
   const mode = modes[state.mode];
   const claim = state.mobile ? mode.mobileProjection : mode.projection;
   grid.text(left, bay.y, "CONTROL FLOW", ACCENT);
-  grid.text(left + width - claim.length, bay.y, shimmer(claim, state.pageStart, state.now, reduced), 2);
+  grid.text(left + width - claim.length - 8, bay.y, shimmer(claim, state.pageStart, state.now, reduced), 2);
   grid.text(left, bay.y + 1, state.mobile ? mode.shortField : mode.field, 1, 0, width);
 
   const variant = WORLD_GRAPHS[state.mode];
@@ -559,8 +570,10 @@ function paintGraph(deps: PaintDeps, out: Region[]): string {
   const address = paintAsciiGraph(grid, world, variant, state.mobile, animate ? elapsed : 0, sweep);
   const { blocks, edges } = asciiGraphCounts(variant, state.mobile);
   const row = world.y + world.h + (state.mobile ? 1 : 0);
-  const counts = `BLOCKS 0${blocks} / EDGES 0${edges}`;
+  const counts = `0${blocks} BLOCKS / 0${edges} EDGES`;
   grid.text(left, row, `PC  ${address}`, ACCENT);
+  const diagram = plain(deps, "diagram", left + width - 6, bay.y, 6, "[V] 3D", deps.toggleDiagram);
+  out.push({ ...diagram, y: bay.y - 0.5, h: 2 });
   grid.text(left + width - counts.length, row, counts, 2);
   const scan = plain(deps, "scan", left + Math.floor((width - 14) / 2), row, 8, "[S] SCAN", deps.startScan);
   out.push({ ...scan, y: row - 1, h: 3 });
@@ -572,6 +585,59 @@ function paintGraph(deps: PaintDeps, out: Region[]): string {
   const lines = state.mobile ? mode.mobile : mode.lines;
   lines.forEach((line, index) => grid.text(left, row + 2 + index, line, index ? 2 : 1, 0, width));
   return address;
+}
+
+/** Keep the control positions stable when the model or its zoom changes. */
+function sceneControls(deps: PaintDeps, out: Region[], x: number, row: number, width: number): void {
+  const { state, grid } = deps;
+  const actions: Array<[string, number, string, () => void]> = [
+    ["expand", x, state.expanded ? "[F] BACK" : "[F] EXPAND", deps.toggleExpanded],
+    ["scan", x + 13, "[S] SCAN", deps.startScan],
+    ["zoom-out", x + width - 14, "[-]", () => deps.zoomView(1)],
+    ["zoom-in", x + width - 3, "[+]", () => deps.zoomView(-1)],
+  ];
+  for (const [id, col, label, action] of actions) {
+    const control = plain(deps, id, col, row, label.length, label, action);
+    out.push({ ...control, x: col - 1, y: row - 1, w: label.length + 2, h: 3 });
+  }
+  grid.text(x + width - 10, row, `${state.zoom}%`.padStart(5), ACCENT);
+}
+
+function paintLab(deps: PaintDeps, out: Region[]): void {
+  const { state, grid } = deps;
+  const { mobile, expanded, mode } = state;
+  const bay = stationsFor(mobile).viewport;
+  const x = bay.x + 2;
+  const width = expanded ? grid.cols - x * 2 : bay.w - 4;
+  const title = expanded ? (mobile ? 3 : 2) : bay.y;
+  const label = `0${modes[mode].number} / ${specimens[mode]}`;
+  grid.text(x, title, shimmer(label, state.pageStart, state.now, deps.reduced), ACCENT);
+  if (expanded) {
+    grid.text(x + width - 12, title, "CYBER AI LAB", 2);
+    paintIdentity(deps, out, mobile ? 6 : 5);
+  } else {
+    const control = plain(deps, "diagram", x + width - 9, title, 9, "[V] GRAPH", deps.toggleDiagram);
+    out.push({ ...control, y: title - 0.5, h: 2 });
+    grid.text(x, title + 1, mobile ? modes[mode].shortField : modes[mode].field, 1, 0, width);
+  }
+
+  const row = expanded ? mobile ? 49 : 39 : mobile ? 28 : 29;
+  sceneControls(deps, out, x, row, width);
+  if (expanded) {
+    const bottom = row + 3;
+    const button = (id: string, col: number, label: string, action: () => void): void => {
+      const control = plain(deps, id, col, bottom, label.length, label, action);
+      out.push({ ...control, y: bottom - 1, h: 3 });
+    };
+    if (deps.reduced) grid.text(x, bottom, "REDUCED", 2);
+    else button("motion", x, state.auto ? "[P] PAUSE" : "[P] PLAY", deps.toggleAuto);
+    button("reset", x + 14, "[R] RESET", deps.resetView);
+    button("diagram", x + width - 9, "[V] GRAPH", deps.toggleDiagram);
+    if (mobile) grid.text(x, row + 7, "DRAG TO ROTATE THE MODEL.", 2);
+  } else {
+    const lines = mobile ? modes[mode].mobile : modes[mode].lines;
+    lines.forEach((line, index) => grid.text(x, row + 2 + index, line, index ? 2 : 1, 0, width));
+  }
 }
 
 /** Share the byte readout with the trace so the active instruction lights both. */
@@ -599,12 +665,22 @@ function paintSession(deps: PaintDeps, out: Region[], address: string): void {
 
   const bytesX = mobile ? left + 23 : left;
   const bytesY = mobile ? top : top + 9;
-  grid.text(bytesX, bytesY, "PY_EXEC", ACCENT);
-  HEX_ROWS.forEach((_, index) => {
-    const line = sessionBytes(index, state.now);
-    const highlight = state.mode === "cloud" && line.startsWith(address);
-    grid.text(bytesX, bytesY + 2 + index, line, highlight ? ACCENT : 2, highlight ? SHADE : 0);
-  });
+  if (!state.diagram) {
+    grid.text(bytesX, bytesY, "3D VIEW", ACCENT);
+    grid.text(bytesX, bytesY + 1, "DRAG TO ROTATE", 2);
+    const motion = plain(deps, "motion", bytesX, bytesY + 3, 19,
+      deps.reduced ? "MOTION REDUCED" : state.auto ? "[P] PAUSE MOTION" : "[P] PLAY MOTION", deps.toggleAuto);
+    if (!deps.reduced) out.push({ ...motion, y: motion.y - 0.5, h: 2 });
+    const reset = plain(deps, "reset", bytesX, bytesY + 5, 19, "[R] RESET VIEW", deps.resetView);
+    out.push({ ...reset, y: reset.y - 0.5, h: 2 });
+  } else {
+    grid.text(bytesX, bytesY, "PY_EXEC", ACCENT);
+    HEX_ROWS.forEach((_, index) => {
+      const line = sessionBytes(index, state.now);
+      const highlight = state.mode === "cloud" && line.startsWith(address);
+      grid.text(bytesX, bytesY + 2 + index, line, highlight ? ACCENT : 2, highlight ? SHADE : 0);
+    });
+  }
 
   const color = plain(deps, "color", bytesX, bytesY + 7, 21, `PHOSPHOR: ${activeColor(deps).toUpperCase()}`, deps.openColors);
   out.push(mobile ? { ...color, y: color.y - 1, h: 3 } : color);
@@ -973,7 +1049,7 @@ function paintConfig(deps: PaintDeps, out: Region[], x: number, y: number, w: nu
       deps.toggleMosaic,
     ),
   );
-  out.push(marked(deps, "config-orbit", left, y + 20, width, `GRAPH ANIMATION: ${state.auto ? "ON" : "OFF"} \u21B5`, deps.toggleAuto));
+  out.push(marked(deps, "config-orbit", left, y + 20, width, `AUTO MOTION: ${state.auto ? "ON" : "OFF"} \u21B5`, deps.toggleAuto));
   out.push(marked(deps, "config-crt", left, y + 22, width, `SCANLINES: ${state.crt ? "ON" : "OFF"} \u21B5`, deps.toggleCrt));
   out.push(
     marked(deps, "config-sound", left, y + 24, width, `AMBIENT AUDIO: ${deps.audio.active ? "ON" : "OFF"} \u21B5`, deps.toggleSound),
@@ -1253,8 +1329,8 @@ function dialogRect(
         ? 17 + phosphors.length * 2
         : isHelp
           ? mobile
-            ? 41
-            : 32
+            ? 44
+            : 34
           : isConfig
             ? mobile
               ? 41
@@ -1394,10 +1470,15 @@ export function paintTerminal(deps: PaintDeps): Region[] {
     paintDialog(deps, out);
     return out;
   }
+  if (deps.state.expanded) {
+    paintLab(deps, out);
+    return out;
+  }
   paintFrame(deps);
   paintStatus(deps, out);
   paintIdentity(deps, out);
-  const address = paintGraph(deps, out);
+  const address = deps.state.diagram ? paintGraph(deps, out) : "";
+  if (!deps.state.diagram) paintLab(deps, out);
   paintSession(deps, out, address);
   paintDock(deps, out);
   return out;
@@ -1408,7 +1489,7 @@ function paintFrame({ grid, state }: PaintDeps): void {
   const { dock, session } = stationsFor(state.mobile);
   const world = worldFor(state.mobile);
   const top = world.y + (state.mobile ? 0 : 2);
-  paintLattice(grid, world.x, top, world.w, state.mobile ? 11 : 15);
+  if (state.diagram) paintLattice(grid, world.x, top, world.w, state.mobile ? 11 : 15);
   grid.rule(dock.x + 2, dock.y - 1, dock.w - 4, 7);
   grid.rule(dock.x + 2, dock.y - 1, 4, TRACE);
   if (state.mobile) {
