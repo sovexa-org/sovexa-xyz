@@ -26,6 +26,10 @@ export interface TierSettings {
   /** Planar floor reflection: target size and how many frames each render serves. */
   reflection: number;
   reflectionEvery: number;
+  /** Keep rain, splashes, drips and steam in the floor reflection. They show
+   * there only as sparse glints (measured: ~0.2% of pixels change by more than
+   * 1/255 before post), so the lower tiers drop them and save their fill. */
+  reflectParticles: boolean;
   /** Rain streaks and splashes drawn (of 9000 / 1400). */
   rain: number;
   splashes: number;
@@ -60,6 +64,7 @@ export function tierSettings(tier: Tier): TierSettings {
         msaa: 4,
         reflection: 1024,
         reflectionEvery: 1,
+        reflectParticles: true,
         rain: 9000,
         splashes: 1400,
         rainLights: 8,
@@ -81,6 +86,7 @@ export function tierSettings(tier: Tier): TierSettings {
         msaa: 2,
         reflection: 512,
         reflectionEvery: 1,
+        reflectParticles: false,
         rain: 6500,
         splashes: 1000,
         rainLights: 6,
@@ -101,6 +107,7 @@ export function tierSettings(tier: Tier): TierSettings {
         msaa: 0,
         reflection: 512,
         reflectionEvery: 2,
+        reflectParticles: false,
         rain: 4000,
         splashes: 600,
         rainLights: 4,

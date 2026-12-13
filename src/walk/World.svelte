@@ -168,9 +168,6 @@
   let settings = tierSettings(tier);
   const reflection = lab.transient.map(reflectionControl).find((c) => c !== undefined);
   const rain = lab.transient.map(rainControl).find((c) => c !== undefined);
-  // Rain, splashes, drips and steam are not visibly mirrored by the blurred
-  // road but each costs a full-screen-ish draw in the reflection.
-  reflection?.hideInReflection(lab.transient);
   if (!baking) console.info(`walk: quality ${tier}${pinned ? " (pinned)" : ""}`, gpuName(renderer));
 
   // Post: ambient occlusion, a restrained bloom, AgX tone mapping, SMAA,
@@ -214,6 +211,8 @@
     composer.multisampling = settings.msaa;
     reflection?.setResolution(settings.reflection);
     reflection?.setInterval(settings.reflectionEvery);
+    // Rain, splashes, drips and steam: only faint glints in the blurred road.
+    reflection?.hideInReflection(settings.reflectParticles ? [] : lab.transient);
     rain?.setCounts(settings.rain, settings.splashes);
     rain?.setMaxLights(settings.rainLights);
     for (const o of lab.transient) setDripLights(o, settings.rainLights);
