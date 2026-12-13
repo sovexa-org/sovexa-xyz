@@ -1,7 +1,7 @@
 /** First-person walker: yaw/pitch look, WASD or a touch stick, and circle-vs-box
  * collision against the floor plan. No physics engine; the lab is flat and every
  * obstacle is an axis-aligned box, so pushing out on each axis is enough. */
-import { EYE, HALL, START, colliders, type Box } from "./layout";
+import { BOUNDS, EYE, START, colliders, type Box } from "./layout";
 
 const RADIUS = 0.35;
 const WALK = 3.2;
@@ -24,6 +24,8 @@ export class Player {
   /** Analog input from the touch stick, -1..1 on each axis. */
   stick = { x: 0, y: 0 };
   bob = $state(true);
+  /** Called once per footfall while walking. */
+  onStep: (() => void) | null = null;
 
   key(code: string, down: boolean): void {
     if (down) this.keys.add(code);
@@ -64,14 +66,16 @@ export class Player {
     this.resolve("z");
 
     const moving = Math.hypot(this.vx, this.vz);
+    const before = Math.floor(this.stride);
     this.stride += moving * dt * 2.1;
+    if (Math.floor(this.stride) !== before && moving > 0.8) this.onStep?.();
     const bob = this.bob ? Math.sin(this.stride * Math.PI) * 0.035 * Math.min(1, moving / WALK) : 0;
     this.y = EYE + bob;
   }
 
   private resolve(axis: "x" | "z"): void {
-    this.x = Math.max(HALL.minX + RADIUS, Math.min(HALL.maxX - RADIUS, this.x));
-    this.z = Math.max(HALL.minZ + RADIUS, Math.min(HALL.maxZ - RADIUS, this.z));
+    this.x = Math.max(BOUNDS.minX + RADIUS, Math.min(BOUNDS.maxX - RADIUS, this.x));
+    this.z = Math.max(BOUNDS.minZ + RADIUS, Math.min(BOUNDS.maxZ - RADIUS, this.z));
     for (const b of this.boxes) {
       const nx = Math.max(b.minX, Math.min(this.x, b.maxX));
       const nz = Math.max(b.minZ, Math.min(this.z, b.maxZ));

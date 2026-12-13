@@ -1,12 +1,17 @@
 <script lang="ts">
   import { Canvas } from "@threlte/core";
+  import { NoToneMapping, PCFSoftShadowMap } from "three";
   import { onMount } from "svelte";
   import { prefersReducedMotion } from "svelte/motion";
+  import { loadAssets, type Assets } from "./assets";
   import type { Terminal } from "./layout";
   import { Player } from "./player.svelte";
+  import { StreetSound } from "./sound";
   import World from "./World.svelte";
 
   const player = new Player();
+  const sound = new StreetSound();
+  player.onStep = () => sound.step();
   // ?view=x,z,yaw,pitch (degrees) opens the lab at a given spot, for sharing a viewpoint.
   const view = new URLSearchParams(location.search).get("view")?.split(",").map(Number);
   if (view && view.length >= 2 && view.every(Number.isFinite)) {
@@ -15,6 +20,14 @@
     player.pitch = ((view[3] ?? 0) * Math.PI) / 180;
   }
   const touch = typeof matchMedia === "function" && matchMedia("(pointer: coarse)").matches;
+
+  let assets = $state.raw<Assets | null>(null);
+  let progress = $state(0);
+  let loadError = $state("");
+  loadAssets((f) => (progress = f)).then(
+    (a) => (assets = a),
+    (e: unknown) => (loadError = e instanceof Error ? e.message : String(e)),
+  );
 
   let locked = $state(false);
   let touchActive = $state(false);
@@ -28,6 +41,8 @@
   });
 
   function enter(): void {
+    if (!assets) return;
+    sound.start();
     if (touch) {
       touchActive = true;
       return;
@@ -45,6 +60,7 @@
     const onLock = () => {
       locked = document.pointerLockElement === surface;
       if (!locked) player.clearKeys();
+      if (locked) sound.start();
     };
     const onMove = (e: MouseEvent) => {
       if (locked) player.look(e.movementX, e.movementY);
@@ -120,9 +136,11 @@
   onpointerup={up}
   onpointercancel={up}
 >
-  <Canvas renderMode="always" dpr={[1, 1.75]}>
-    <World {player} {active} onFocus={(t) => (focus = t)} />
-  </Canvas>
+  {#if assets}
+    <Canvas renderMode="always" dpr={[1, 1.5]} toneMapping={NoToneMapping} shadows={PCFSoftShadowMap}>
+      <World {assets} {player} {active} onFocus={(t) => (focus = t)} />
+    </Canvas>
+  {/if}
 </div>
 
 {#if active}
@@ -147,9 +165,9 @@
 {:else}
   <div class="intro">
     <div class="card">
-      <p class="dim">SOVEXA LAB // HALL 01</p>
-      <h1>WALK THE LAB</h1>
-      <p>Follow the control-flow graph on the floor. It branches to the idamcp and modified-weights terminals at the far end.</p>
+      <p class="dim">SOVEXA // 裏路地 BACKSTREET</p>
+      <h1>WALK THE STREET</h1>
+      <p>A Tokyo backstreet at blue hour. Follow the control-flow graph painted on the road: it branches to the idamcp and modified-weights cabinets outside the Sovexa shop at the end of the lane.</p>
       <dl>
         {#if touch}
           <dt>LEFT THUMB</dt><dd>MOVE</dd>
@@ -163,7 +181,14 @@
           <dt>ESC</dt><dd>PAUSE</dd>
         {/if}
       </dl>
-      <button type="button" class="go" onclick={(e) => { e.stopPropagation(); enter(); }}>ENTER</button>
+      {#if loadError}
+        <p class="error">COULD NOT LOAD THE LAB: {loadError}</p>
+      {:else if !assets}
+        <div class="bar"><div style:width="{Math.round(progress * 100)}%"></div></div>
+        <p class="dim">LOADING {Math.round(progress * 100)}%</p>
+      {:else}
+        <button type="button" class="go" onclick={(e) => { e.stopPropagation(); enter(); }}>ENTER</button>
+      {/if}
       <a href="/" class="dim">&larr; BACK TO THE TERMINAL</a>
     </div>
   </div>
@@ -209,8 +234,8 @@
     inset: 0;
     display: grid;
     place-items: center;
-    background: rgba(4, 5, 6, 0.62);
-    backdrop-filter: blur(2px);
+    background: rgba(4, 5, 6, 0.55);
+    backdrop-filter: blur(6px);
   }
 
   .card {
@@ -273,6 +298,23 @@
 
   a:hover {
     color: var(--ink);
+  }
+
+  .bar {
+    height: 2px;
+    margin-bottom: 0.4rem;
+    background: #24252c;
+  }
+
+  .bar div {
+    height: 100%;
+    background: var(--ink);
+    transition: width 200ms linear;
+  }
+
+  .error {
+    color: #ff8fb8;
+    font-size: 0.85rem;
   }
 
   .exit {

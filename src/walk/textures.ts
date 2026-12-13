@@ -52,34 +52,81 @@ export function placard(index: string, title: string, note: string): CanvasTextu
   return texture;
 }
 
-/** A floor tile for one basic block, drawn like the terminal's graph nodes. */
-export function blockTile(address: string, instruction: string): CanvasTexture {
-  const [canvas, ctx, texture] = surface(512, 192);
-  ctx.fillStyle = "#000";
-  ctx.fillRect(0, 0, canvas.width, canvas.height);
-  ctx.strokeStyle = "#e7e7eb";
-  ctx.lineWidth = 6;
-  ctx.strokeRect(8, 8, canvas.width - 16, canvas.height - 16);
-  ctx.fillStyle = "#6b6c78";
-  ctx.font = `500 34px ${FONT}`;
-  ctx.fillText(address, 34, 72);
-  ctx.fillStyle = "#e7e7eb";
-  ctx.font = `500 54px ${FONT}`;
-  ctx.fillText(instruction, 34, 146);
+/** Scuff a painted surface: knock random flecks out of the alpha so floor
+ * paint reads as worn rather than printed. */
+function wear(ctx: CanvasRenderingContext2D, width: number, height: number, amount: number): void {
+  ctx.globalCompositeOperation = "destination-out";
+  for (let i = 0; i < width * height * amount; i++) {
+    ctx.globalAlpha = Math.random() * 0.8;
+    const r = Math.random() * 3 + 0.5;
+    ctx.fillRect(Math.random() * width, Math.random() * height, r, r);
+  }
+  ctx.globalAlpha = 1;
+  ctx.globalCompositeOperation = "source-over";
+}
+
+/** A stencilled floor marking for one basic block: a taped frame with the
+ * address and instruction painted inside, on a transparent background. */
+export function blockDecal(address: string, instruction: string): CanvasTexture {
+  const [canvas, ctx, texture] = surface(1024, 384);
+  ctx.clearRect(0, 0, canvas.width, canvas.height);
+  ctx.strokeStyle = "#ecebe4";
+  ctx.lineWidth = 22;
+  ctx.strokeRect(14, 14, canvas.width - 28, canvas.height - 28);
+  ctx.fillStyle = "#ecebe4";
+  ctx.font = `500 64px ${FONT}`;
+  ctx.globalAlpha = 0.7;
+  ctx.fillText(address, 70, 140);
+  ctx.globalAlpha = 1;
+  ctx.font = `500 120px ${FONT}`;
+  ctx.fillText(instruction, 70, 290);
+  wear(ctx, canvas.width, canvas.height, 0.012);
   texture.needsUpdate = true;
   return texture;
 }
 
-/** A single glyph on the floor, used for the T and F branch labels. */
-export function glyph(char: string): CanvasTexture {
-  const [, ctx, texture] = surface(128, 128);
-  ctx.fillStyle = "#000";
-  ctx.fillRect(0, 0, 128, 128);
-  ctx.fillStyle = "#e7e7eb";
-  ctx.font = `500 96px ${FONT}`;
+/** A single stencilled glyph, for the T and F branch labels. */
+export function stencil(char: string): CanvasTexture {
+  const [, ctx, texture] = surface(256, 256);
+  ctx.clearRect(0, 0, 256, 256);
+  ctx.fillStyle = "#ecebe4";
+  ctx.font = `500 200px ${FONT}`;
   ctx.textAlign = "center";
   ctx.textBaseline = "middle";
-  ctx.fillText(char, 64, 68);
+  ctx.fillText(char, 128, 136);
+  wear(ctx, 256, 256, 0.02);
+  texture.needsUpdate = true;
+  return texture;
+}
+
+/** The soft halo a backlit metal sign throws onto the wall behind it. */
+export function halo(color: string): CanvasTexture {
+  const [, ctx, texture] = surface(512, 256);
+  const g = ctx.createRadialGradient(256, 128, 10, 256, 128, 250);
+  g.addColorStop(0, color);
+  g.addColorStop(1, "rgba(0,0,0,0)");
+  ctx.fillStyle = g;
+  ctx.fillRect(0, 0, 512, 256);
+  texture.needsUpdate = true;
+  return texture;
+}
+
+/** Key legends for the terminal keyboards. */
+export function keycaps(): CanvasTexture {
+  const [canvas, ctx, texture] = surface(512, 160);
+  ctx.fillStyle = "#1b1c20";
+  ctx.fillRect(0, 0, canvas.width, canvas.height);
+  const rows = [14, 14, 13, 12];
+  rows.forEach((count, r) => {
+    const w = (canvas.width - 20) / 14.5;
+    for (let i = 0; i < count; i++) {
+      const x = 10 + r * w * 0.35 + i * w;
+      ctx.fillStyle = "#2c2d33";
+      ctx.fillRect(x + 2, 10 + r * 30 + 2, w - 4, 26);
+    }
+  });
+  ctx.fillStyle = "#2c2d33";
+  ctx.fillRect(130, 132, 250, 22);
   texture.needsUpdate = true;
   return texture;
 }
@@ -87,10 +134,10 @@ export function glyph(char: string): CanvasTexture {
 /** The big SOVEXA wordmark over the far wall. */
 export function wordmark(): CanvasTexture {
   const [canvas, ctx, texture] = surface(1024, 256);
-  ctx.fillStyle = "#000";
+  ctx.fillStyle = "#08080a";
   ctx.fillRect(0, 0, canvas.width, canvas.height);
-  ctx.fillStyle = "#e7e7eb";
-  ctx.font = `500 190px ${FONT}`;
+  ctx.fillStyle = "#f4f4f8";
+  ctx.font = `500 170px ${FONT}`;
   ctx.textAlign = "center";
   ctx.textBaseline = "middle";
   ctx.letterSpacing = "28px";
@@ -156,4 +203,223 @@ export function terminalScreen(terminal: Terminal) {
   }
 
   return { texture, paint };
+}
+
+// ---- the street ---------------------------------------------------------
+
+const JP = '"Hiragino Kaku Gothic ProN", "Hiragino Sans", "Noto Sans JP", "Noto Sans CJK JP", "Yu Gothic", "Meiryo", "IPAGothic", sans-serif';
+const MINCHO = '"Hiragino Mincho ProN", "Yu Mincho", "Noto Serif JP", "Noto Serif CJK JP", "IPAMincho", serif';
+
+/** Paper lantern skin: red washi with black brush lettering, wrapped twice. */
+export function lanternSkin(text: string, paper = "#d8321f"): CanvasTexture {
+  const [canvas, ctx, texture] = surface(512, 256);
+  const g = ctx.createLinearGradient(0, 0, 0, 256);
+  g.addColorStop(0, "#5a0f08");
+  g.addColorStop(0.18, paper);
+  g.addColorStop(0.82, paper);
+  g.addColorStop(1, "#5a0f08");
+  ctx.fillStyle = g;
+  ctx.fillRect(0, 0, canvas.width, canvas.height);
+  // The ribs of the frame show through the paper as faint bands.
+  ctx.fillStyle = "rgba(60,0,0,0.22)";
+  for (let y = 10; y < 256; y += 16) ctx.fillRect(0, y, 512, 2);
+  ctx.fillStyle = "#140504";
+  ctx.font = `700 ${text.length > 2 ? 64 : 92}px ${MINCHO}`;
+  ctx.textAlign = "center";
+  ctx.textBaseline = "middle";
+  for (const cx of [128, 384]) {
+    [...text].forEach((ch, i) => {
+      const n = text.length;
+      ctx.fillText(ch, cx, 128 + (i - (n - 1) / 2) * (n > 2 ? 60 : 84));
+    });
+  }
+  texture.needsUpdate = true;
+  return texture;
+}
+
+/** A noren: indigo cloth, a white mon and the shop's name across the panels. */
+export function norenCloth(text: string, cloth = "#1d2a4a"): CanvasTexture {
+  const [canvas, ctx, texture] = surface(512, 320);
+  ctx.fillStyle = cloth;
+  ctx.fillRect(0, 0, canvas.width, canvas.height);
+  ctx.fillStyle = "rgba(255,255,255,0.05)";
+  for (let x = 0; x < 512; x += 3) ctx.fillRect(x, 0, 1, 320);
+  ctx.fillStyle = "#f1ede2";
+  ctx.font = `700 ${Math.min(130, 420 / text.length)}px ${MINCHO}`;
+  ctx.textAlign = "center";
+  ctx.textBaseline = "middle";
+  const step = 512 / text.length;
+  [...text].forEach((ch, i) => ctx.fillText(ch, step * (i + 0.5), 175));
+  texture.needsUpdate = true;
+  return texture;
+}
+
+/** A vertical lit sign box (tategaki): characters stacked top to bottom. */
+export function verticalSign(text: string, bg: string, ink: string): CanvasTexture {
+  const n = [...text].length;
+  const [canvas, ctx, texture] = surface(160, Math.max(320, n * 150 + 40));
+  ctx.fillStyle = bg;
+  ctx.fillRect(0, 0, canvas.width, canvas.height);
+  ctx.strokeStyle = ink;
+  ctx.lineWidth = 6;
+  ctx.strokeRect(10, 10, canvas.width - 20, canvas.height - 20);
+  ctx.fillStyle = ink;
+  ctx.font = `700 118px ${JP}`;
+  ctx.textAlign = "center";
+  ctx.textBaseline = "middle";
+  const step = (canvas.height - 40) / n;
+  [...text].forEach((ch, i) => ctx.fillText(ch, 80, 20 + step * (i + 0.5)));
+  texture.needsUpdate = true;
+  return texture;
+}
+
+/** A horizontal fascia sign over a shopfront. */
+export function fascia(text: string, bg: string, ink: string, sub = ""): CanvasTexture {
+  const [canvas, ctx, texture] = surface(1024, 192);
+  ctx.fillStyle = bg;
+  ctx.fillRect(0, 0, canvas.width, canvas.height);
+  ctx.fillStyle = ink;
+  ctx.textAlign = "center";
+  ctx.textBaseline = "middle";
+  ctx.font = `700 ${sub ? 104 : 124}px ${JP}`;
+  ctx.fillText(text, 512, sub ? 82 : 100);
+  if (sub) {
+    ctx.font = `500 40px ${FONT}`;
+    ctx.globalAlpha = 0.8;
+    ctx.fillText(sub, 512, 160);
+  }
+  texture.needsUpdate = true;
+  return texture;
+}
+
+/** The lit front of a drinks vending machine: three rows of sample cans behind
+ * the display glass, prices, buttons and the dispensing slot. */
+export function vendingFront(seed: number, body: string): CanvasTexture {
+  const [, ctx, texture] = surface(512, 940);
+  let s = seed * 9301 + 49297;
+  const rand = () => ((s = (s * 9301 + 49297) % 233280) / 233280);
+  ctx.fillStyle = body;
+  ctx.fillRect(0, 0, 512, 940);
+  // Display window.
+  ctx.fillStyle = "#f6f8ff";
+  ctx.fillRect(28, 40, 456, 520);
+  const palette = ["#d62b2b", "#1f5fd6", "#f2b705", "#2a9d4b", "#f07c1d", "#6b3fa0", "#e8e8e8", "#1b1b1b", "#c48a2c", "#16a3b8"];
+  for (let row = 0; row < 3; row++) {
+    const y = 60 + row * 168;
+    ctx.fillStyle = "#dfe4ee";
+    ctx.fillRect(28, y + 126, 456, 30);
+    for (let i = 0; i < 6; i++) {
+      const x = 44 + i * 74;
+      const c = palette[Math.floor(rand() * palette.length)];
+      const tall = rand() > 0.5;
+      ctx.fillStyle = c;
+      ctx.beginPath();
+      ctx.roundRect(x, y + (tall ? 8 : 36), 46, tall ? 112 : 84, 10);
+      ctx.fill();
+      ctx.fillStyle = "rgba(255,255,255,0.55)";
+      ctx.fillRect(x + 8, y + (tall ? 18 : 46), 6, tall ? 88 : 60);
+      ctx.fillStyle = "#222";
+      ctx.font = `600 20px ${FONT}`;
+      ctx.fillText(`${(Math.floor(rand() * 8) + 10) * 10}`, x + 4, y + 148);
+      ctx.fillStyle = rand() > 0.3 ? "#2fd65a" : "#ff3b3b";
+      ctx.fillRect(x + 30, y + 140, 10, 8);
+    }
+  }
+  // Banner and coin panel.
+  ctx.fillStyle = "#ffffff";
+  ctx.font = `700 46px ${JP}`;
+  ctx.textAlign = "center";
+  ctx.fillText(seed % 2 ? "つめた〜い" : "あったか〜い", 256, 620);
+  ctx.fillStyle = "#101114";
+  ctx.fillRect(360, 660, 110, 150);
+  ctx.fillStyle = "#3a3d44";
+  ctx.fillRect(375, 680, 80, 24);
+  ctx.fillStyle = "#e33";
+  ctx.fillRect(375, 720, 80, 16);
+  ctx.fillStyle = "#0a0a0c";
+  ctx.fillRect(60, 840, 300, 70);
+  ctx.textAlign = "start";
+  texture.needsUpdate = true;
+  return texture;
+}
+
+/** A lit upper-floor window: curtains, a blind or a bare fluorescent room.
+ * Returns null for a dark window. */
+export function windowGlow(seed: number): CanvasTexture | null {
+  let s = seed * 7919 + 104729;
+  const rand = () => ((s = (s * 9301 + 49297) % 233280) / 233280);
+  const kind = rand();
+  if (kind < 0.32) return null;
+  const [, ctx, texture] = surface(128, 128);
+  if (kind < 0.55) {
+    // Warm curtains drawn, light leaking at the gap.
+    ctx.fillStyle = "#3a2410";
+    ctx.fillRect(0, 0, 128, 128);
+    const g = ctx.createLinearGradient(0, 0, 128, 0);
+    g.addColorStop(0, "#7a4b1e");
+    g.addColorStop(0.45, "#ffcf8a");
+    g.addColorStop(0.55, "#ffcf8a");
+    g.addColorStop(1, "#7a4b1e");
+    ctx.fillStyle = g;
+    ctx.fillRect(0, 0, 128, 128);
+    ctx.fillStyle = "rgba(0,0,0,0.25)";
+    for (let x = 0; x < 128; x += 10) ctx.fillRect(x, 0, 3, 128);
+  } else if (kind < 0.8) {
+    // Cool fluorescent room behind a half-open blind.
+    ctx.fillStyle = "#cfe3ff";
+    ctx.fillRect(0, 0, 128, 128);
+    ctx.fillStyle = "rgba(40,50,70,0.75)";
+    for (let y = 0; y < 70; y += 7) ctx.fillRect(0, y, 128, 4);
+  } else {
+    // Dim, with a television flicker.
+    ctx.fillStyle = "#151a2a";
+    ctx.fillRect(0, 0, 128, 128);
+    ctx.fillStyle = "#4a6cff";
+    ctx.fillRect(40 + rand() * 40, 60, 30, 22);
+  }
+  texture.needsUpdate = true;
+  return texture;
+}
+
+/** The arcade cabinet marquee for a tool. */
+export function marquee(name: string, glow: string): CanvasTexture {
+  const [canvas, ctx, texture] = surface(512, 128);
+  const g = ctx.createLinearGradient(0, 0, 512, 0);
+  g.addColorStop(0, "#07070a");
+  g.addColorStop(0.5, "#15151c");
+  g.addColorStop(1, "#07070a");
+  ctx.fillStyle = g;
+  ctx.fillRect(0, 0, canvas.width, canvas.height);
+  ctx.shadowColor = glow;
+  ctx.shadowBlur = 18;
+  ctx.fillStyle = "#f4f4f8";
+  ctx.font = `500 ${name.length > 10 ? 50 : 64}px ${FONT}`;
+  ctx.textAlign = "center";
+  ctx.textBaseline = "middle";
+  ctx.fillText(name, 256, 66);
+  texture.needsUpdate = true;
+  return texture;
+}
+
+/** A tiled noise mask for puddles on the asphalt: soft blobs, mostly along
+ * the gutters and in the dips down the middle of the lane. */
+export function puddles(): CanvasTexture {
+  const [canvas, ctx, texture] = surface(256, 1024);
+  ctx.fillStyle = "#000";
+  ctx.fillRect(0, 0, canvas.width, canvas.height);
+  ctx.filter = "blur(10px)";
+  let s = 12345;
+  const rand = () => ((s = (s * 9301 + 49297) % 233280) / 233280);
+  for (let i = 0; i < 140; i++) {
+    const edge = rand() < 0.55;
+    const x = edge ? (rand() < 0.5 ? rand() * 40 : 256 - rand() * 40) : 60 + rand() * 136;
+    const y = rand() * 1024;
+    ctx.fillStyle = `rgba(255,255,255,${0.5 + rand() * 0.5})`;
+    ctx.beginPath();
+    ctx.ellipse(x, y, 8 + rand() * 26, 14 + rand() * 46, rand() * Math.PI, 0, Math.PI * 2);
+    ctx.fill();
+  }
+  ctx.filter = "none";
+  texture.needsUpdate = true;
+  return texture;
 }
