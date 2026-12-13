@@ -12,6 +12,14 @@
  * waterline, Schlick fresnel for water, reflection blur growing with distance
  * (mostly on damp tarmac), a faint oil film on a few puddles, and run-off
  * streaming along the foot of each wall. Knobs are the constants below.
+ *
+ * The asphalt underneath is procedural detail on the photo texture: coarse
+ * tonal blotches, an oil-drip strip and polished wheel tracks, pale aggregate
+ * that glints, longitudinal, transverse and alligator cracks (open, or sealed
+ * with glossy tar), a crown that sheds water toward the gutters, and a water
+ * film that fills only the valleys between stones. Reflections on the damp
+ * tarmac are stretched into vertical streaks the way real wet roads smear
+ * lights; puddles stay a near mirror.
  */
 import {
   LinearMipmapLinearFilter,
@@ -127,6 +135,66 @@ const FLOW_SLOPE = 0.06;
 const GUTTER_WET = 0.7;
 const GUTTER_DARKEN = 0.25;
 
+/* The asphalt itself. All procedural: hashes and value noise, no extra texture
+ * fetches. x runs across the lane, z along it. */
+/** Crown: the centre line stands this much (metres) above the edges at
+ * |x| = CROWN_HALF. Tilts the shading normal; water creeps toward the gutters. */
+const CROWN = 0.035;
+const CROWN_HALF = 2.7;
+/** Puddle-mask gain on the crown and near the gutters. */
+const CROWN_WATER = [0.82, 1.1];
+/** Wheel tracks: |x| of their centre and their Gaussian half-width, metres. */
+const TRACK_X = 0.78;
+const TRACK_W = 0.24;
+/** Roughness multiplier on the polished tracks, how much lighter and flatter
+ * their tone is, and their lift of the puddle mask (shallow ruts hold water). */
+const TRACK_SMOOTH = 0.8;
+const TRACK_LIGHTEN = 0.28;
+const TRACK_RUT = 0.06;
+/** Coarse tonal variation: albedo multiplier range over a three-octave noise. */
+const TONE = [0.8, 1.18];
+/** Darkening of the oil-drip strip down the middle of the lane. */
+const DRIP = 0.3;
+/** Aggregate: two layers of pale stones. Cell size (m), share of cells holding a
+ * stone (more in the worn tracks), linear albedo range, wet roughness. */
+const AGG_CELLS = [0.007, 0.013];
+const AGG_SHARE = [0.09, 0.05];
+const AGG_ALBEDO = [0.14, 0.3];
+const AGG_ROUGH = 0.2;
+/** Brightness of a stone's glint, as a multiple of the reflection behind it. */
+const AGG_GLINT = 2.5;
+/** Water film filling the texture valleys of damp tarmac (stone tops stay rough):
+ * its roughness, albedo darkening, and the height level it fills to at damp 0
+ * plus per unit of damp, extra on the low gutter side and in the ruts. */
+const FILM_ROUGH = 0.13;
+const FILM_DARKEN = 0.14;
+const FILM_LEVEL = [0.18, 0.36];
+const FILM_EDGE = 0.15;
+const FILM_TRACK = 0.12;
+/** Roughness lost by wet but unfilmed tarmac, per unit of damp. */
+const WET_TARMAC = 0.3;
+/** Longitudinal cracks (a construction joint beside the centre line and one
+ * outside each wheel path), at these x. */
+const CRACK_X = [-1.22, 0.13, 1.52];
+/** Transverse (thermal) cracks: spacing in z, and share of spacings that crack. */
+const XCRACK_STEP = 5.5;
+const XCRACK_SHARE = 0.45;
+/** Half-widths (m) of an open crack and of a tar overband sealing one. */
+const CRACK_HW = 0.0025;
+const SEAL_HW = 0.02;
+/** Alligator (fatigue) cracking in patches of the wheel paths: polygon size (m). */
+const GATOR_CELL = 0.16;
+/** Tar sealant: linear albedo and roughness (fresh, glossy, darker than the road). */
+const TAR_ALBEDO = 0.016;
+const TAR_ROUGH = 0.12;
+/** Reflection streaks: wet tarmac smears a light's image into a vertical streak
+ * toward the viewer, longest at grazing angles. Max length/width ratio of the
+ * filter footprint, the weight of the two extra tail taps, and the reflection
+ * target's anisotropic filtering (the hardware does the stretching). */
+const STREAK = 9;
+const STREAK_TAIL = 0.22;
+const REFL_ANISO = 8;
+
 const glsl = (x: number): string => (Number.isInteger(x) ? x.toFixed(1) : String(x));
 
 const RAIN_GLSL = /* glsl */ `
@@ -222,6 +290,39 @@ const RAIN_GLSL = /* glsl */ `
           return grad;
         }`;
 
+const ROAD_GLSL = /* glsl */ `
+        // Plain value noise, 0..1.
+        float roadNoise(vec2 p) {
+          vec2 c = floor(p);
+          vec2 f = p - c;
+          vec2 u = f * f * (3.0 - 2.0 * f);
+          float a = rainHash(vec3(c, 9.0)).x;
+          float b = rainHash(vec3(c + vec2(1.0, 0.0), 9.0)).x;
+          float d = rainHash(vec3(c + vec2(0.0, 1.0), 9.0)).x;
+          float e = rainHash(vec3(c + vec2(1.0, 1.0), 9.0)).x;
+          return mix(mix(a, b, u.x), mix(d, e, u.x), u.y);
+        }
+        // Coverage of a line of half-width hw at distance d, box-filtered over the
+        // pixel footprint: lines thinner than a pixel fade instead of aliasing.
+        float roadLine(float d, float hw, float foot) {
+          float w = max(hw, foot * 0.5);
+          return (1.0 - smoothstep(w - foot * 0.5, w + foot * 0.5, d)) * min(hw / w, 1.0);
+        }
+        // Distance to the nearest Voronoi border, in cell units (F2 - F1 estimate).
+        float roadCells(vec2 p) {
+          vec2 c = floor(p);
+          vec2 f = p - c;
+          float d1 = 8.0;
+          float d2 = 8.0;
+          for (int j = -1; j <= 1; j++) for (int i = -1; i <= 1; i++) {
+            vec2 o = vec2(i, j);
+            vec2 r = o + 0.1 + 0.8 * rainHash(vec3(c + o, 23.0)).xy - f;
+            float d = dot(r, r);
+            if (d < d1) { d2 = d1; d1 = d; } else if (d < d2) d2 = d;
+          }
+          return 0.5 * (sqrt(d2) - sqrt(d1));
+        }`;
+
 export function floorReflection(width: number, depth: number, resolution: number): Reflector {
   const reflector = new Reflector(new PlaneGeometry(width, depth), {
     textureWidth: resolution,
@@ -231,6 +332,9 @@ export function floorReflection(width: number, depth: number, resolution: number
   const target = reflector.getRenderTarget();
   target.texture.generateMipmaps = true;
   target.texture.minFilter = LinearMipmapLinearFilter;
+  // The road samples it with a tall, thin footprint (light streaks); anisotropic
+  // filtering takes that many taps along it in hardware.
+  target.texture.anisotropy = REFL_ANISO;
   const material = reflector.material as unknown as { colorWrite: boolean; depthWrite: boolean };
   material.colorWrite = false;
   material.depthWrite = false;
@@ -281,11 +385,99 @@ export function reflective(material: MeshStandardMaterial, reflector: Reflector,
         uniform float rainTime;
         varying vec4 vReflUv;
         ${RAIN_GLSL}
+        ${ROAD_GLSL}
         varying vec2 vWorldXZ;`,
       )
       .replace(
         "#include <map_fragment>",
         `float wetMask = texture2D(puddleMap, (vWorldXZ - puddleRect.xy) / puddleRect.zw).r;
+        // ---- the asphalt: shape, wear, stones and cracks ----------------------
+        // Pixel footprint in metres, for filtering everything procedural below.
+        float roadFoot = length(fwidth(vWorldXZ));
+        float roadX = abs(vWorldXZ.x);
+        // 0 on the crown, 1 down by the gutters.
+        float crownEdge = smoothstep(0.6, 2.4, roadX);
+        float track = (roadX - ${glsl(TRACK_X)}) / ${glsl(TRACK_W)};
+        track = exp(-track * track);
+        // Water runs off the crown and gathers low; the ruts hold a little too.
+        wetMask = wetMask * mix(${glsl(CROWN_WATER[0])}, ${glsl(CROWN_WATER[1])}, crownEdge)
+          + ${glsl(TRACK_RUT)} * track * roadNoise(vWorldXZ * vec2(2.0, 0.45) + 11.0);
+        // Coarse tone: resurfacing, sun and traffic leave the tarmac blotchy.
+        vec2 toneP = vWorldXZ * vec2(0.9, 0.55);
+        float tone = 0.5 * roadNoise(toneP) + 0.3 * roadNoise(toneP * 2.7 + 5.1) + 0.2 * roadNoise(vWorldXZ * 7.3 + 2.3);
+        // Oil drips down the middle of the lane, between the wheels.
+        float drip = (1.0 - smoothstep(0.12, 0.42, roadX + 0.1 * roadNoise(vWorldXZ * 4.0)))
+          * smoothstep(0.45, 0.75, roadNoise(vWorldXZ * vec2(5.0, 1.6) + 31.0));
+        // Aggregate: pale stones in the binder, denser where tyres wore it away.
+        // Each has a random facet that flashes as the viewer moves. Stones too
+        // small for the pixel are replaced by their mean brightening.
+        float stone = 0.0;
+        float stoneTint = 0.0;
+        float aggGlint = 0.0;
+        float aggMean = 0.0;
+        vec3 roadView = normalize(cameraPosition - vec3(vWorldXZ.x, 0.0, vWorldXZ.y));
+        for (int l = 0; l < 2; l++) {
+          float cell = l == 0 ? ${glsl(AGG_CELLS[0])} : ${glsl(AGG_CELLS[1])};
+          float share = (l == 0 ? ${glsl(AGG_SHARE[0])} : ${glsl(AGG_SHARE[1])}) * (1.0 + 0.8 * track);
+          float fade = 1.0 - smoothstep(0.35, 0.9, roadFoot / cell);
+          vec2 q = vWorldXZ / cell + float(l) * 17.3;
+          vec2 c = floor(q);
+          vec3 h = rainHash(vec3(c, 61.0 + float(l)));
+          float cov = step(h.x, share) * (1.0 - smoothstep(0.18, 0.34, length(q - c - 0.3 - 0.4 * h.yz))) * fade;
+          stone = max(stone, cov);
+          stoneTint = mix(stoneTint, h.y, cov);
+          float facet = saturate(cos(dot(roadView, h.zxy * 2.0 - 1.0) * 37.0 + h.y * 50.0));
+          facet *= facet;
+          facet *= facet;
+          aggGlint += cov * facet * facet;
+          aggMean += share * 0.2 * (1.0 - fade);
+        }
+        // Cracks: open ones are thin dark lines holding water; sealed ones are
+        // covered by a wider, glossy band of tar.
+        float crack = 0.0;
+        float seal = 0.0;
+        for (int i = 0; i < ${CRACK_X.length}; i++) {
+          float fi = float(i);
+          float z = vWorldXZ.y;
+          float xc = ${CRACK_X.map((x, i) => `i == ${i} ? ${glsl(x)} : `).join("")}0.0;
+          xc += 0.09 * (roadNoise(vec2(z * 0.35, fi * 7.0)) - 0.5) + 0.018 * (roadNoise(vec2(z * 4.0, fi * 7.0 + 3.0)) - 0.5);
+          float d = abs(vWorldXZ.x - xc);
+          if (d > 0.05 + roadFoot) continue;
+          float present = smoothstep(0.42, 0.5, roadNoise(vec2(z * 0.22, fi * 5.0 + 20.0)));
+          float sealed = step(0.5, roadNoise(vec2(z * 0.12, fi * 5.0 + 40.0)));
+          float shw = ${glsl(SEAL_HW)} * (0.75 + 0.5 * roadNoise(vec2(z * 9.0, fi + 50.0)));
+          seal = max(seal, present * sealed * roadLine(d, shw, roadFoot));
+          float chw = ${glsl(CRACK_HW)} * (0.5 + roadNoise(vec2(z * 6.0, fi + 60.0)));
+          crack = max(crack, present * (1.0 - sealed) * roadLine(d, chw, roadFoot));
+        }
+        {
+          float cz = floor(vWorldXZ.y / ${glsl(XCRACK_STEP)});
+          vec3 h = rainHash(vec3(cz, 3.0, 77.0));
+          if (h.x < ${glsl(XCRACK_SHARE)}) {
+            float x = vWorldXZ.x;
+            float zc = (cz + 0.15 + 0.7 * h.y) * ${glsl(XCRACK_STEP)}
+              + 0.06 * (roadNoise(vec2(x * 0.8, cz)) - 0.5) + 0.012 * (roadNoise(vec2(x * 5.0, cz + 9.0)) - 0.5);
+            float xa = -2.45 + 2.0 * h.z;
+            float xb = xa + 1.2 + 3.0 * fract(h.x * 31.7);
+            float span = smoothstep(xa, xa + 0.1, x) * (1.0 - smoothstep(xb - 0.1, xb, x));
+            float d = abs(vWorldXZ.y - zc);
+            float sealed = step(0.45, fract(h.y * 13.1));
+            float shw = ${glsl(SEAL_HW)} * (0.75 + 0.5 * roadNoise(vec2(x * 9.0, cz + 5.0)));
+            seal = max(seal, span * sealed * roadLine(d, shw, roadFoot));
+            crack = max(crack, span * (1.0 - sealed) * roadLine(d, ${glsl(CRACK_HW)}, roadFoot));
+          }
+        }
+        // Alligator cracking: patches of the wheel paths broken into small polygons,
+        // some of them flooded with tar.
+        float gator = smoothstep(0.62, 0.74, roadNoise(vWorldXZ * vec2(0.9, 0.28) + 60.0)) * smoothstep(0.3, 0.7, track);
+        if (gator > 0.001) {
+          vec2 gq = vWorldXZ / ${glsl(GATOR_CELL)};
+          gq += 0.35 * vec2(roadNoise(gq * 0.9 + 3.0), roadNoise(gq * 0.9 + 8.0));
+          float e = roadCells(gq) * ${glsl(GATOR_CELL)};
+          float gSealed = step(0.55, roadNoise(vWorldXZ * 0.2 + 90.0));
+          seal = max(seal, gator * gSealed * roadLine(e, 0.009, roadFoot));
+          crack = max(crack, gator * (1.0 - gSealed) * roadLine(e, 0.0022, roadFoot));
+        }
         // Height proxy: texture detail above its local (mip-blurred) average. Stone
         // tops are lighter in the albedo and smoother in the roughness map. Sampled
         // outside any branch so the implicit derivatives stay defined.
@@ -297,6 +489,12 @@ export function reflective(material: MeshStandardMaterial, reflector: Reflector,
           wetHeight -= texture2D(roughnessMap, vRoughnessMapUv).g - texture2D(roughnessMap, vRoughnessMapUv, 4.0).g;
         #endif
         wetHeight = clamp(wetHeight * ${glsl(HEIGHT_GAIN)}, -1.0, 1.0);
+        // Damp tarmac is not one wet sheet: a film of water fills the valleys
+        // between the stones up to a level that rises with damp, on the low gutter
+        // side and in the ruts; the stone tops stay rough. Far away the mips
+        // average the height out and this becomes a uniform partial film.
+        float filmLevel = ${glsl(FILM_LEVEL[0])} + ${glsl(FILM_LEVEL[1])} * damp + ${glsl(FILM_EDGE)} * crownEdge + ${glsl(FILM_TRACK)} * track;
+        float film = (1.0 - smoothstep(filmLevel - 0.2, filmLevel + 0.2, wetHeight * 0.5 + 0.5)) * smoothstep(0.0, 0.15, damp);
         // Shallow water only (the margins, and faint puddles): high points break the
         // surface, low points hold water just past the edge.
         float wetShallow = 1.0 - smoothstep(0.4, 0.85, wetMask);
@@ -315,6 +513,17 @@ export function reflective(material: MeshStandardMaterial, reflector: Reflector,
         float gutter = 1.0 - smoothstep(${glsl(GUTTER_W)}, ${glsl(GUTTER_W * 2)}, gutterDist + (flowNoise.x - 0.5) * 0.06);
         float wetWater = max(puddle, gutter * ${glsl(GUTTER_WET)});
         #include <map_fragment>
+        diffuseColor.rgb *= mix(${glsl(TONE[0])}, ${glsl(TONE[1])}, tone);
+        // Polished tracks: binder worn off, the stones show, so lighter and flatter.
+        float roadLum = dot(diffuseColor.rgb, vec3(0.2126, 0.7152, 0.0722));
+        diffuseColor.rgb = mix(diffuseColor.rgb, vec3(roadLum * 1.15), ${glsl(TRACK_LIGHTEN)} * track);
+        diffuseColor.rgb *= 1.0 - ${glsl(DRIP)} * drip;
+        float stoneAlbedo = mix(${glsl(AGG_ALBEDO[0])}, ${glsl(AGG_ALBEDO[1])}, stoneTint);
+        diffuseColor.rgb = mix(diffuseColor.rgb, stoneAlbedo * vec3(1.0, 0.98, 0.95), stone);
+        diffuseColor.rgb = mix(diffuseColor.rgb, vec3(${glsl((AGG_ALBEDO[0] + AGG_ALBEDO[1]) / 2)}), aggMean);
+        diffuseColor.rgb *= 1.0 - ${glsl(FILM_DARKEN)} * film;
+        diffuseColor.rgb = mix(diffuseColor.rgb, vec3(${glsl(TAR_ALBEDO)}), seal);
+        diffuseColor.rgb *= 1.0 - 0.8 * crack;
         // Wet tarmac goes darker; standing water darker still.
         diffuseColor.rgb *= mix(1.0 - 0.35 * damp, 0.38, puddle);
         // The soaked rim: darker and a touch more saturated than damp tarmac.
@@ -329,7 +538,14 @@ export function reflective(material: MeshStandardMaterial, reflector: Reflector,
       .replace(
         "#include <roughnessmap_fragment>",
         `#include <roughnessmap_fragment>
-        roughnessFactor = mix(roughnessFactor * (1.0 - 0.45 * damp), 0.03, puddle);
+        // Wet asphalt stays rough-ish; only the film, the stone faces, the tar and
+        // the water in the cracks go glossy, and puddles go to a mirror.
+        float tarmacRough = roughnessFactor * (1.0 - ${glsl(WET_TARMAC)} * damp) * mix(1.0, ${glsl(TRACK_SMOOTH)}, track);
+        roughnessFactor = mix(tarmacRough, ${glsl(FILM_ROUGH)}, film);
+        roughnessFactor = mix(roughnessFactor, ${glsl(AGG_ROUGH)}, stone * smoothstep(0.0, 0.2, damp));
+        roughnessFactor = mix(roughnessFactor, ${glsl(TAR_ROUGH)}, seal);
+        roughnessFactor = mix(roughnessFactor, 0.1, crack * 0.7);
+        roughnessFactor = mix(roughnessFactor, 0.03, puddle);
         roughnessFactor *= mix(1.0, ${glsl(RIM_ROUGH)}, wetRim);
         // Run-off: a glossy film, its sheen streaking with the flow.
         roughnessFactor = mix(roughnessFactor, mix(0.06, 0.24, flowNoise.x), gutter * (1.0 - puddle));
@@ -337,11 +553,15 @@ export function reflective(material: MeshStandardMaterial, reflector: Reflector,
         // How well this pixel resolves each ripple wavelength: 1 up close, 0 once a
         // pixel spans a good part of a wave (far away, or at grazing angles).
         // Computed here, outside any branch, so the derivatives are well defined.
-        float rainFootprint = length(fwidth(vWorldXZ));
+        float rainFootprint = roadFoot;
         float rainFade = 1.0 - smoothstep(${glsl(FADE[0])}, ${glsl(FADE[1])}, rainFootprint / ${glsl(RING_WAVELENGTH)});
         float pitFade = 1.0 - smoothstep(${glsl(FADE[0])}, ${glsl(FADE[1])}, rainFootprint / ${glsl(PIT_WAVELENGTH)});
         // Rings too small to resolve still scatter the reflection a little.
         roughnessFactor += puddle * ${glsl(FAR_ROUGHEN)} * (1.0 - rainFade);
+        // What blurs the mirrored image: on tarmac the macro roughness (the film
+        // follows the stones, so it is not a flat mirror), in water and on the tar
+        // the surface's own.
+        float reflRough = mix(mix(tarmacRough, ${glsl(FILM_ROUGH)}, 0.3), roughnessFactor, max(wetWater, seal));
         // Flow ripples are ~1/FLOW_SCALE across; fade them as they go sub-pixel.
         float flowFade = 1.0 - smoothstep(0.3, 0.9, rainFootprint * ${glsl(FLOW_SCALE[0])});
         vec3 rainNormalDelta = vec3(0.0);
@@ -353,7 +573,10 @@ export function reflective(material: MeshStandardMaterial, reflector: Reflector,
       .replace(
         "#include <normal_fragment_maps>",
         `#include <normal_fragment_maps>
-        normal = normalize(mix(normal, nonPerturbedNormal, wetWater));
+        // Water and fresh tar fill the texture's relief; the film half fills it.
+        normal = normalize(mix(normal, nonPerturbedNormal, max(wetWater, max(seal * 0.85, film * 0.4))));
+        // The crown: h = CROWN * (1 - (x / CROWN_HALF)^2) on the tarmac; water is level.
+        normal = normalize(normal + mat3(viewMatrix) * vec3(${glsl((2 * CROWN) / (CROWN_HALF * CROWN_HALF))} * vWorldXZ.x * (1.0 - wetWater), 0.0, 0.0));
         {
           // World-space slope (dh/dx, dh/dz) of the rain-disturbed surface.
           vec2 slope = flowNoise.yz * (${glsl(FLOW_SLOPE)} * gutter * flowFade);
@@ -376,11 +599,29 @@ export function reflective(material: MeshStandardMaterial, reflector: Reflector,
           // which stays near-mirror.
           float viewDist = length(vViewPosition);
           float distBlur = smoothstep(${glsl(DIST_BLUR_RANGE[0])}, ${glsl(DIST_BLUR_RANGE[1])}, viewDist);
-          float lod = roughnessFactor * 10.0 - 0.5 + ${glsl(DAMP_LOD_BIAS)} * (1.0 - wetWater)
+          float lod = reflRough * 10.0 - 0.5 + ${glsl(DAMP_LOD_BIAS)} * (1.0 - wetWater)
             + mix(${glsl(DAMP_DIST_LOD)}, ${glsl(WATER_DIST_LOD)}, wetWater) * distBlur;
-          vec3 refl = textureLod(reflMap, ruv, clamp(lod, 0.0, 8.0)).rgb;
+          lod = clamp(lod, 0.0, 8.0);
           float nv = saturate(dot(normal, normalize(vViewPosition)));
           float grazing = 1.0 - nv;
+          // Streaks: on rough wet tarmac the glossy lobe stretches toward the viewer,
+          // so a light's image becomes a tall thin streak, longest at grazing angles;
+          // water stays round. Same filter area as the isotropic blur, reshaped
+          // tall and thin; anisotropic filtering walks the long axis.
+          float stretch = 1.0 + ${glsl(STREAK - 1)} * (1.0 - 0.85 * wetWater) * smoothstep(0.12, 0.5, reflRough)
+            * smoothstep(0.25, 0.85, grazing);
+          vec2 reflTexel = exp2(lod) / vec2(textureSize(reflMap, 0));
+          float streakS = sqrt(stretch);
+          vec2 reflGx = vec2(reflTexel.x / streakS, 0.0);
+          vec2 reflGy = vec2(0.0, reflTexel.y * streakS);
+          vec3 refl = textureGrad(reflMap, ruv, reflGx, reflGy).rgb;
+          if (stretch > 2.0) {
+            // Two tail taps lengthen the streak past what the filter alone reaches.
+            float tailW = ${glsl(STREAK_TAIL)} * smoothstep(2.0, 4.0, stretch);
+            vec2 tail = reflGy * 1.6;
+            refl = refl * (1.0 - 2.0 * tailW)
+              + tailW * (textureGrad(reflMap, ruv + tail, reflGx, reflGy).rgb + textureGrad(reflMap, ruv - tail, reflGx, reflGy).rgb);
+          }
           float grazing2 = grazing * grazing;
           // Schlick fresnel for water (F0 ~ 0.02): faint looking down, a mirror at
           // grazing angles.
@@ -406,6 +647,9 @@ export function reflective(material: MeshStandardMaterial, reflector: Reflector,
             }
           }
           outgoingLight += refl * reflStrength * gloss * fresnel * glint;
+          // Stone faces catching the lights: tiny glints out of the water film.
+          outgoingLight += refl * reflStrength * ${glsl(AGG_GLINT)} * aggGlint * (1.0 - puddle)
+            * smoothstep(0.0, 0.2, damp) * mix(0.25, 1.0, grazing);
           // Meniscus: a thin bright line at the waterline catching the lights at
           // grazing angles.
           outgoingLight += refl * reflStrength * ${glsl(MENISCUS)} * meniscus * grazing2;
