@@ -157,12 +157,12 @@ export function buildStreet(assets: Assets, scene: Scene): Street {
       roughness: 1,
       metalness: lot.facade === "iron" ? 0.6 : 0,
     });
-    weathered(m, { floor: FLOOR, amount: lot.facade === "iron" ? 0.55 : lot.facade === "cedar" ? 0.6 : 0.9 });
+    weathered(m, { floor: FLOOR, kind: lot.facade, amount: lot.facade === "iron" ? 0.55 : lot.facade === "cedar" ? 0.6 : 0.9 });
     cache.set(key, m);
     return m;
   };
   const concrete = new MeshStandardMaterial({ ...tiled(sf.grey_plaster_02, 0.6, 0.2), color: "#9a9893", roughness: 0.9 });
-  weathered(concrete, { floor: FLOOR, amount: 0.8 });
+  weathered(concrete, { floor: FLOOR, amount: 0.8, kind: "concrete" });
   const roofMat = new MeshStandardMaterial({ color: "#2a2b2e", roughness: 0.9 });
   const aluminium = new MeshStandardMaterial({ color: "#a9adb3", metalness: 0.9, roughness: 0.35 });
   const darkMetal = new MeshStandardMaterial({ color: "#1b1c1f", metalness: 0.6, roughness: 0.45 });

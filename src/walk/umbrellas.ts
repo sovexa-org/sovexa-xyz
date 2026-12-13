@@ -187,7 +187,7 @@ function flatPolygon(points: Vector2[], y: number): BufferGeometry {
 }
 
 /** A flat ellipse of standing water. */
-const puddle = (rx: number, rz: number, seg = 20) => (Number.isNaN(rx + rz) && console.trace('nan', rx, rz), 0) || new CircleGeometry(1, seg).rotateX(-Math.PI / 2).scale(rx, 1, rz);
+const puddle = (rx: number, rz: number, seg = 20) => new CircleGeometry(1, seg).rotateX(-Math.PI / 2).scale(rx, 1, rz);
 
 /** Collects geometry per material in world space, and the footprint of each prop. */
 class Batch {
@@ -435,11 +435,12 @@ function coveredScooter(b: Batch, cx: number, rng: Rng): void {
   const hK = [0.5, 0.68, 0.93, 1.03, 0.95, 0.63, 0.47, 0.45, 0.6, 0.79, 0.81, 0.77, 0.6];
   const wK = [0.15, 0.19, 0.3, 0.33, 0.25, 0.2, 0.21, 0.21, 0.2, 0.2, 0.2, 0.18, 0.15];
   const hemK = [0.3, 0.25, 0.3, 0.36, 0.38, 0.31, 0.3, 0.3, 0.31, 0.33, 0.3, 0.26, 0.34];
-  const trough = (u: number) => 0.036 * bell(u, 0.52, 0.07) + 0.02 * bell(u, 0.75, 0.055);
+  const trough = (u: number) => 0.04 * bell(u, 0.52, 0.07);
   const zOf = (u: number) => (0.5 - u) * LEN;
-  const surf = (uu: number, v: number) => {
+  const surf = (uu: number, vv: number) => {
+    const v = Math.min(Math.max(vv, 0), 1);
     const u = Math.min(Math.max(uu, 0), 1);
-    const psi = Math.PI * (1 - v);
+    const psi = Math.PI * (1 - Math.min(Math.max(vv, 0), 1));
     const c = Math.cos(psi), s = Math.sin(psi);
     const end = Math.sqrt(Math.sin((Math.PI / 2) * Math.min(1, Math.min(u, 1 - u) / 0.06)));
     const h = spline(hK, u), w = spline(wK, u) * end, hem = spline(hemK, u);
@@ -450,9 +451,9 @@ function coveredScooter(b: Batch, cx: number, rng: Rng): void {
     y += 0.11 * bell(u, 0.24, 0.03) * bell(Math.abs(c), 0.8, 0.12);
     const low = 1 - Math.pow(s, 0.5);
     const z = zOf(u);
-    const fold = Math.sin(z * 26 + 4 * noise(u * 6, v * 3, nseed)) * 0.011 * low + (noise(u * 14, v * 9, nseed + 1) - 0.5) * 0.012;
+    const fold = Math.sin(z * 26 + 4 * noise(u * 6, v * 3, nseed)) * 0.011 * low + (noise(u * 14, v * 9, nseed + 1) - 0.5) * 0.012 * low;
     x += Math.sign(c) * (fold + 0.018 * low * low);
-    y += (noise(u * 10, v * 6, nseed + 2) - 0.5) * 0.01 * (1 - low);
+    y += (noise(u * 10, v * 6, nseed + 2) - 0.5) * 0.008 * (1 - low) * (1 - bell(u, 0.52, 0.09));
     return new Vector3(cx + x, y, z);
   };
   const navy = new Color("#1f2b3d"), grey = new Color("#6c7277");
@@ -468,7 +469,7 @@ function coveredScooter(b: Batch, cx: number, rng: Rng): void {
       const y = surf(u, 0.5).y;
       if (y < best) (best = y), (bu = u);
     }
-    const level = best + 0.013;
+    const level = best + 0.016;
     const reach = (step: (t: number) => Vector3) => {
       let t = 0;
       while (t < 0.5 && step(t).y < level) t += 0.004;
@@ -476,11 +477,10 @@ function coveredScooter(b: Batch, cx: number, rng: Rng): void {
     };
     const zf = reach((t) => surf(bu - t, 0.5)).z, zb = reach((t) => surf(bu + t, 0.5)).z;
     const xs = reach((t) => surf(bu, 0.5 - t)).x, xw = reach((t) => surf(bu, 0.5 + t)).x;
-    const rx = Math.max((xs - xw) / 2, 0.02), rz = Math.max((zf - zb) / 2, 0.02);
+    const rx = Math.max(Math.abs(xs - xw) / 2, 0.02), rz = Math.max(Math.abs(zf - zb) / 2, 0.02);
     b.add("water", puddle(rx * 1.05, rz * 1.05), undefined, T((xs + xw) / 2, level, (zf + zb) / 2));
   };
   pool(0.52);
-  pool(0.75);
   // What shows below the hem: tyres, hubs, fork legs, the muffler, the stand.
   for (const [u, r] of [[0.1, 0.205], [0.86, 0.2]]) {
     const z = zOf(u);
