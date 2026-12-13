@@ -58,6 +58,7 @@ import { steam } from "./steam";
 import { groundClutter } from "./clutter";
 import { rainyProps } from "./umbrellas";
 import { noren } from "./noren";
+import { tickUpperFloorLife, upperFloorLife } from "./balconies";
 import { paintMaterial, stopMarking } from "./roadpaint";
 import { bicycle, menuBoard } from "./props";
 import { LAMP_Y, utilityPoles } from "./poles";
@@ -973,6 +974,7 @@ export function buildStreet(assets: Assets, scene: Scene): Street {
   root.add(rainyProps());
   const curtains = noren();
   root.add(curtains.group);
+  root.add(upperFloorLife());
   const plume = steam(vents);
   root.add(plume.mesh);
   root.add(rain.lines);
@@ -994,6 +996,7 @@ export function buildStreet(assets: Assets, scene: Scene): Street {
     tickInteriors(time);
     tickSigns(time);
     curtains.tick(time);
+    tickUpperFloorLife(time);
     rain.update(dt, px, pz);
     plume.update(time);
     drip.update(time, dt, px, pz);

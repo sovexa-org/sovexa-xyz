@@ -16,6 +16,8 @@
   const view = new URLSearchParams(location.search).get("view")?.split(",").map(Number);
   if (view && view.length >= 2 && view.every(Number.isFinite)) {
     [player.x, player.z] = view;
+    // The camera reads the eye, which only follows x/z once the player moves.
+    [player.eyeX, player.eyeZ] = view;
     player.yaw = ((view[2] ?? 0) * Math.PI) / 180;
     player.pitch = ((view[3] ?? 0) * Math.PI) / 180;
   }
