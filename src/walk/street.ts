@@ -57,6 +57,7 @@ import { drips, type DripEdge } from "./drips";
 import { steam } from "./steam";
 import { groundClutter } from "./clutter";
 import { bicycle, menuBoard } from "./props";
+import { LAMP_Y, utilityPoles } from "./poles";
 import { weathered } from "./weathering";
 import { roomWindow, tickInteriors } from "./interior";
 import { lightBox, tickSigns } from "./signs";
@@ -136,18 +137,6 @@ export function buildStreet(assets: Assets, scene: Scene): Street {
     const center = box.getCenter(new Vector3());
     copy.position.set(-center.x, -box.min.y, -center.z);
     return shadowed(holder);
-  };
-
-  /** Every root of a kit whose name starts with a prefix, kept in its kit layout. */
-  const kitPreset = (id: ModelId, prefix: string, originX: number): Group => {
-    const group = new Group();
-    for (const child of assets.models[id].children) {
-      if (!child.name.startsWith(prefix)) continue;
-      const copy = child.clone(true);
-      copy.position.x -= originX;
-      group.add(copy);
-    }
-    return shadowed(group);
   };
 
   // ---- materials ---------------------------------------------------------
@@ -700,27 +689,17 @@ export function buildStreet(assets: Assets, scene: Scene): Street {
   }
 
   // ---- poles, wires, garlands --------------------------------------------
-  const presetX: Record<number, number> = { 1: -2.5, 2: -4.5, 3: -6.5 };
-  const anchors: Vector3[][] = [];
-  for (const [x, z, preset] of POLES) {
-    const pole = kitPreset("modular_electricity_poles", `preset_0${preset}_`, presetX[preset]);
-    pole.position.set(x, 0, z);
-    root.add(pole);
-    const top = 5.62;
-    anchors.push([
-      new Vector3(x - 0.55, top, z),
-      new Vector3(x + 0.55, top, z),
-      new Vector3(x, top + 0.3, z),
-      new Vector3(x - 0.3, 4.55, z),
-      new Vector3(x + 0.3, 4.55, z),
-    ]);
-    // A street lamp on an arm, reaching over the lane.
+  // Concrete 電柱 with their arms, insulators, transformers and the overhead
+  // wiring and service drops, merged per material (poles.ts).
+  root.add(utilityPoles({ normalMap: sf.grey_plaster_02.normalMap }));
+  for (const [x, z] of POLES) {
+    // A street lamp on an arm, reaching over the lane from the pole's bracket.
     const arm = new Mesh(new CylinderGeometry(0.025, 0.025, 1.1), darkMetal);
     arm.rotation.z = Math.PI / 2;
-    arm.position.set(x - Math.sign(x) * 0.55, 4.1, z);
+    arm.position.set(x - Math.sign(x) * 0.55, LAMP_Y, z);
     root.add(shadowed(arm));
     const head = new Mesh(new BoxGeometry(0.42, 0.08, 0.2), darkMetal);
-    head.position.set(x - Math.sign(x) * 1.1, 4.06, z);
+    head.position.set(x - Math.sign(x) * 1.1, LAMP_Y - 0.04, z);
     root.add(head);
     const lens = new Mesh(new PlaneGeometry(0.36, 0.14), new MeshBasicMaterial({ color: new Color(4, 4.2, 4.6) }));
     lens.rotation.x = Math.PI / 2;
@@ -753,17 +732,6 @@ export function buildStreet(assets: Assets, scene: Scene): Street {
     m.castShadow = true;
     root.add(m);
   };
-  for (let p = 0; p + 1 < anchors.length; p++) {
-    anchors[p].forEach((a, i) => wire(a, anchors[p + 1][i], 0.35 + 0.08 * i, i < 3 ? 0.011 : 0.008));
-  }
-  // Service drops from each pole to the buildings beside it.
-  for (const a of anchors) {
-    for (let k = 0; k < 3; k++) {
-      const z = a[3].z + (rand() - 0.5) * 7;
-      const sideX = rand() < 0.5 ? -STREET.half : STREET.half;
-      wire(a[3 + (k % 2)], new Vector3(sideX, 3.4 + rand() * 2.6, z), 0.25 + rand() * 0.3, 0.006);
-    }
-  }
   // Lantern garlands across the lane.
   for (const gz of GARLANDS) {
     const a = new Vector3(-STREET.half, 4.5, gz), b = new Vector3(STREET.half, 4.5, gz + 0.6);
@@ -842,13 +810,6 @@ export function buildStreet(assets: Assets, scene: Scene): Street {
     b.position.set(x, 0, z);
     b.rotation.y = Math.PI / 2 * (x < 0 ? 1 : -1) + Math.PI / 2;
     root.add(b);
-  }
-
-  // ---- props on the road --------------------------------------------------
-  for (const [x, z] of [[-0.9, -10.5], [1.1, -24.5], [-0.4, -40.5]]) {
-    const cover = model("water_manhole_cover");
-    cover.position.set(x, -0.025, z);
-    root.add(cover);
   }
 
   // ---- the Sovexa shop at the end -----------------------------------------

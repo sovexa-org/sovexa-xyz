@@ -17,12 +17,10 @@ import { HDRLoader } from "three/examples/jsm/loaders/HDRLoader.js";
 const BASE = "/walk/";
 
 export const MODEL_IDS = [
-  "modular_electricity_poles",
   "exterior_aircon_unit",
   "rollershutter_door",
   "metal_trash_can",
   "utility_box_01",
-  "water_manhole_cover",
   "plastic_crate_01",
   "trashbag",
   "rollershutter_window_01",

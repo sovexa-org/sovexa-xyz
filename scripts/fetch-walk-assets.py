@@ -20,8 +20,8 @@ OUT = Path(__file__).resolve().parent.parent / "public" / "walk"
 API = "https://api.polyhaven.com/files/"
 
 MODELS = [
-    "modular_electricity_poles", "exterior_aircon_unit", "rollershutter_door",
-    "metal_trash_can", "utility_box_01", "water_manhole_cover", "plastic_crate_01",
+    "exterior_aircon_unit", "rollershutter_door",
+    "metal_trash_can", "utility_box_01", "plastic_crate_01",
     "trashbag", "rollershutter_window_01",
     "potted_plant_02", "potted_plant_04", "fern_02", "planter_box_01", "planter_box_02", "planter_pot_clay",
 ]
