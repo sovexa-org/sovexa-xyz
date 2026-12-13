@@ -65,6 +65,7 @@ import {
 } from "three";
 import { STREET } from "./layout";
 import { stopMarking } from "./roadpaint";
+import { frontAfterBack } from "./umbrellas";
 
 export interface Junctions {
   /** World-space group; add it at the origin. */
@@ -104,12 +105,20 @@ const GROUND_FLOOR = 3.3;
  * green 12 (flashing for the last 4), lane amber 2, all red 1. */
 const CYCLE = 40;
 type Lamp = "g" | "y" | "r";
-function signals(t: number): { cross: Lamp; lane: Lamp; walk: "g" | "r" | "off"; c: number } {
+interface Signals {
+  cross: Lamp;
+  lane: Lamp;
+  walk: "g" | "r" | "off";
+  c: number;
+}
+/** The signal state at time `t`, written into `out` (called every frame). */
+function signals(t: number, out: Signals): Signals {
   const c = ((t % CYCLE) + CYCLE) % CYCLE;
-  const cross: Lamp = c < 20 ? "g" : c < 23 ? "y" : "r";
-  const lane: Lamp = c >= 25 && c < 37 ? "g" : c >= 37 && c < 39 ? "y" : "r";
-  const walk = c >= 25 && c < 33 ? "g" : c >= 33 && c < 37 ? (Math.floor(c * 2) % 2 ? "g" : "off") : "r";
-  return { cross, lane, walk, c };
+  out.cross = c < 20 ? "g" : c < 23 ? "y" : "r";
+  out.lane = c >= 25 && c < 37 ? "g" : c >= 37 && c < 39 ? "y" : "r";
+  out.walk = c >= 25 && c < 33 ? "g" : c >= 33 && c < 37 ? (Math.floor(c * 2) % 2 ? "g" : "off") : "r";
+  out.c = c;
+  return out;
 }
 
 /* ------------------------------------------------------------------ utils */
@@ -1435,7 +1444,7 @@ export function junctions(seed = 13): Junctions {
   interface SignalLamp {
     start: number;
     color: Color;
-    on: (s: ReturnType<typeof signals>) => boolean;
+    on: (s: Signals) => boolean;
     gain: number;
     /** Faces the lane's far end (+z): its reflection streaks toward the player. */
     toward: boolean;
@@ -1556,21 +1565,45 @@ export function junctions(seed = 13): Junctions {
     return 0;
   };
   let fxCount = 0;
-  const writeFx = (f: Fx) => {
+  /** One road-light quad; `cone` 1 or -1 for a beam along +x or -x, else 0.
+   * Written element by element: it runs for every car lamp every frame. */
+  const writeQuad = (x: number, z: number, hx: number, hz: number, r: number, g: number, b: number, cone: number) => {
     const i = fxCount++;
-    const y = groundAt(f.x, f.z) + 0.012;
-    const { x, z, hx, hz } = f;
+    const y = groundAt(x, z) + 0.012;
     // Corners: (-x,+z), (+x,+z), (+x,-z), (-x,-z), wound to face up.
-    fxPos.set([x - hx, y, z + hz, x + hx, y, z + hz, x + hx, y, z - hz, x - hx, y, z - hz], i * 12);
-    if (f.cone) {
-      // u runs along the beam (0.5 at the car, 1 at the far end), v across it.
-      const a = f.cone > 0 ? [0.5, 1, 1, 0.5] : [1, 0.5, 0.5, 1];
-      fxUv.set([a[0], 1, a[1], 1, a[2], 0, a[3], 0], i * 8);
-    } else {
-      fxUv.set([0, 1, 0.5, 1, 0.5, 0, 0, 0], i * 8);
+    const o = i * 12;
+    fxPos[o] = x - hx;
+    fxPos[o + 1] = y;
+    fxPos[o + 2] = z + hz;
+    fxPos[o + 3] = x + hx;
+    fxPos[o + 4] = y;
+    fxPos[o + 5] = z + hz;
+    fxPos[o + 6] = x + hx;
+    fxPos[o + 7] = y;
+    fxPos[o + 8] = z - hz;
+    fxPos[o + 9] = x - hx;
+    fxPos[o + 10] = y;
+    fxPos[o + 11] = z - hz;
+    // u runs along a beam (0.5 at the car, 1 at the far end), v across it.
+    const u0 = cone > 0 ? 0.5 : cone < 0 ? 1 : 0;
+    const u1 = cone > 0 ? 1 : 0.5;
+    const u3 = cone > 0 ? 0.5 : cone < 0 ? 1 : 0;
+    const t = i * 8;
+    fxUv[t] = u0;
+    fxUv[t + 1] = 1;
+    fxUv[t + 2] = u1;
+    fxUv[t + 3] = 1;
+    fxUv[t + 4] = u1;
+    fxUv[t + 5] = 0;
+    fxUv[t + 6] = u3;
+    fxUv[t + 7] = 0;
+    for (let k = 0; k < 4; k++) {
+      fxCol[o + k * 3] = r;
+      fxCol[o + k * 3 + 1] = g;
+      fxCol[o + k * 3 + 2] = b;
     }
-    for (let k = 0; k < 4; k++) fxCol.set(f.color, i * 12 + k * 3);
   };
+  const writeFx = (f: Fx) => writeQuad(f.x, f.z, f.hx, f.hz, f.color[0], f.color[1], f.color[2], f.cone ?? 0);
   for (const f of fx) writeFx(f);
   const STATIC_FX = fxCount;
   const fxMat = new MeshBasicMaterial({
@@ -1733,6 +1766,8 @@ export function junctions(seed = 13): Junctions {
   }
   add(people, "junction-people");
   add(brollies, "junction-umbrellas", 2);
+  // Back faces, then front faces, without three bumping the material twice a draw.
+  frontAfterBack(brollies);
   const walkers: Walker[] = [];
   const coats = ["#14161b", "#22252c", "#3a3128", "#1c2433", "#4a4640", "#2b1f1f", "#5a5248"];
   const umbrellasC = ["#e8eef2", "#e8eef2", "#e8eef2", "#0e0f12", "#1e2a4a", "#6a1a22", "#2e4a3a"];
@@ -1761,13 +1796,50 @@ export function junctions(seed = 13): Junctions {
   const ts = new Vector3();
   const ZAXIS = new Vector3(0, 0, 1);
   const red = new Color();
+  const XAXIS = new Vector3(1, 0, 0);
+  const tq2 = new Quaternion();
+  // Per-frame scratch, so tick() allocates nothing.
+  const sig: Signals = { cross: "r", lane: "r", walk: "r", c: 0 };
+  const inLane: Car[] = [];
+  const lit: Car[] = [];
+  let laneDir = 1;
+  const byLaneOrder = (a: Car, b: Car) => (b.x - a.x) * laneDir;
+  const byMouth = (a: Car, b: Car) => Math.abs(a.x) - Math.abs(b.x);
+  const signalLit: Lit = { p: new Vector3(), color: new Color(), power: 2.5 };
+  const carLit: Lit[] = Array.from({ length: DYN_SLOTS }, () => ({ p: new Vector3(), color: new Color(1, 0.96, 0.88), power: 30, dir: new Vector3(), cone: 0.8 }));
+  const HEAD = [6, 5.8, 5.2];
+  const TAIL_BRAKE = [7, 0.25, 0.12];
+  const TAIL = [2.2, 0.08, 0.04];
+  const TAXI = [2.4, 2.1, 1.1];
+  const CAR_SIDES = [-0.62, 0.62];
+  const SCOOTER_SIDES = [0];
+  const LEGS = [
+    [-0.1, 1],
+    [0.1, -1],
+  ] as const;
   let carLampCount = 0;
   let glowCount = glows.length;
-  const pushGlow = (x: number, y: number, z: number, c: number[], size: number) => {
+  const pushGlow = (x: number, y: number, z: number, r: number, g: number, b: number, size: number) => {
     if (glowCount >= MAX_GLOW) return;
-    glowPos.set([x, y, z], glowCount * 3);
-    glowCol.set(c, glowCount * 3);
+    const i = glowCount * 3;
+    glowPos[i] = x;
+    glowPos[i + 1] = y;
+    glowPos[i + 2] = z;
+    glowCol[i] = r;
+    glowCol[i + 1] = g;
+    glowCol[i + 2] = b;
     glowSize[glowCount++] = size;
+  };
+  const pq = new Quaternion();
+  const pv = new Vector3();
+  const ps = new Vector3();
+  /** One capsule of a junction walker, posed in its body frame; returns the next index. */
+  const part = (i: number, body: Matrix4, px: number, py: number, pz: number, sx: number, sy: number, sz: number, rz: number, rx: number, c: Color) => {
+    pq.setFromAxisAngle(ZAXIS, rz).multiply(tq2.setFromAxisAngle(XAXIS, rx));
+    partM.compose(pv.set(px, py, pz), pq, ps.set(sx, sy, sz)).premultiply(body);
+    people.setMatrixAt(i, partM);
+    people.setColorAt(i, c);
+    return i + 1;
   };
   /** A lamp block on a car: local offset and size, HDR colour. */
   const carLamp = (base: Matrix4, lx: number, ly: number, lz: number, sx: number, sy: number, sz: number, c: number[]) => {
@@ -1780,32 +1852,52 @@ export function junctions(seed = 13): Junctions {
   function tick(t: number, dtIn: number, eye?: Vector3): void {
     const dt = Math.min(Math.max(dtIn, 0), 0.1);
     lights.jTime.value = t;
-    const sig = signals(t);
+    signals(t, sig);
 
     // Signal lenses: lit colour, or a dark tinted glass.
     const col = signalColor.array as Float32Array;
     for (const l of lamps) {
       const on = l.on(sig);
       const k = on ? l.gain : 0.025;
-      for (let v = 0; v < 6; v++) col.set([l.color.r * k, l.color.g * k, l.color.b * k], (l.start + v) * 3);
+      for (let v = 0; v < 6; v++) {
+        const i = (l.start + v) * 3;
+        col[i] = l.color.r * k;
+        col[i + 1] = l.color.g * k;
+        col[i + 2] = l.color.b * k;
+      }
     }
     signalColor.needsUpdate = true;
     // The lane-facing head lights the far road a little in its colour.
-    const laneLamp = lamps.find((l, i) => i < 3 && l.on(sig));
-    setLight(signalSlot, laneLamp ? { p: laneHeadAt.clone().setZ(laneHeadAt.z + 0.4), color: laneLamp.color, power: 2.5 } : null);
+    let laneLamp: SignalLamp | null = null;
+    for (let i = 0; i < 3 && i < lamps.length; i++) {
+      if (lamps[i].on(sig)) {
+        laneLamp = lamps[i];
+        break;
+      }
+    }
+    if (laneLamp) {
+      signalLit.p.copy(laneHeadAt).setZ(laneHeadAt.z + 0.4);
+      signalLit.color.copy(laneLamp.color);
+    }
+    setLight(signalSlot, laneLamp ? signalLit : null);
 
     // Traffic.
     for (const lane of lanes) {
       lane.timer -= dt;
       if (lane.timer <= 0) {
-        const last = cars.filter((c) => c.active && c.lane === lane).reduce((m, c) => Math.min(m, (c.x - lane.from) * lane.dir), Infinity);
+        let last = Infinity;
+        for (const c of cars) if (c.active && c.lane === lane) last = Math.min(last, (c.x - lane.from) * lane.dir);
         if (last > 9) {
           spawn(lane);
           lane.timer = range(rand, lane.gap[0], lane.gap[1]);
         } else lane.timer = 1;
       }
-      const inLane = cars.filter((c) => c.active && c.lane === lane).sort((a, b) => (b.x - a.x) * lane.dir);
-      inLane.forEach((car, i) => {
+      inLane.length = 0;
+      for (const c of cars) if (c.active && c.lane === lane) inLane.push(c);
+      laneDir = lane.dir;
+      inLane.sort(byLaneOrder);
+      for (let i = 0; i < inLane.length; i++) {
+        const car = inLane[i];
         let target = car.vmax;
         const front = car.x + lane.dir * car.half;
         if (lane.stop !== null && sig.cross !== "g") {
@@ -1823,7 +1915,7 @@ export function junctions(seed = 13): Junctions {
         car.v = Math.max(0, car.v);
         car.x += lane.dir * car.v * dt;
         if ((car.x - lane.to) * lane.dir > 0) car.active = false;
-      });
+      }
     }
 
     // Write instances, lamps, glows and road light.
@@ -1832,7 +1924,7 @@ export function junctions(seed = 13): Junctions {
     fxCount = STATIC_FX;
     let ci = 0;
     let si = 0;
-    const lit: { car: Car; d: number }[] = [];
+    lit.length = 0;
     for (const car of cars) {
       if (!car.active) continue;
       const { lane } = car;
@@ -1850,19 +1942,19 @@ export function junctions(seed = 13): Junctions {
         carMesh.setMatrixAt(ci, tmpM);
         carMesh.setColorAt(ci++, car.color);
       }
-      const head = [6, 5.8, 5.2];
-      const tail = car.braking ? [7, 0.25, 0.12] : [2.2, 0.08, 0.04];
+      const head = HEAD;
+      const tail = car.braking ? TAIL_BRAKE : TAIL;
       const hx = scooter ? 0.75 : CAR_L / 2 + 0.005;
       const rx = scooter ? -0.92 : -CAR_L / 2 - 0.005;
       if (scooter) {
         carLamp(tmpM, hx, 0.98, 0, 0.06, 0.1, 0.14, head);
         carLamp(tmpM, rx, 0.72, 0, 0.04, 0.06, 0.12, tail);
       } else {
-        for (const z of [-0.62, 0.62]) {
+        for (const z of CAR_SIDES) {
           carLamp(tmpM, hx, 0.72, z, 0.04, 0.11, 0.3, head);
           carLamp(tmpM, rx, 0.8, z, 0.04, 0.12, 0.26, tail);
         }
-        if (car.kind === "taxi") carLamp(tmpM, -0.4, 1.55, 0, 0.36, 0.16, 0.12, [2.4, 2.1, 1.1]);
+        if (car.kind === "taxi") carLamp(tmpM, -0.4, 1.55, 0, 0.36, 0.16, 0.12, TAXI);
       }
       // World positions for glows and road light.
       const fwd = lane.dir;
@@ -1870,20 +1962,27 @@ export function junctions(seed = 13): Junctions {
       const frontX = car.x + fwd * hx * kx;
       const rearX = car.x + fwd * rx * kx;
       const ground = groundAt(car.x, lane.z);
-      const sides = scooter ? [0] : [-0.62, 0.62];
+      const sides = scooter ? SCOOTER_SIDES : CAR_SIDES;
       const towardLane = lane.z > 0 ? -1 : 1;
       for (const z of sides) {
-        pushGlow(frontX + fwd * 0.05, ground + (scooter ? 0.98 : 0.72), lane.z + z, [1.1, 1.05, 0.95], scooter ? 0.9 : 1.1);
-        pushGlow(rearX - fwd * 0.05, ground + (scooter ? 0.72 : 0.8), lane.z + z, car.braking ? [0.9, 0.05, 0.02] : [0.35, 0.02, 0.01], car.braking ? 1.0 : 0.7);
-        if (fxCount < MAX_FX) writeFx({ x: frontX, z: lane.z + z + towardLane * 2.4, hx: 0.16, hz: 2.4, color: [0.42, 0.4, 0.36] });
-        if (fxCount < MAX_FX) writeFx({ x: rearX, z: lane.z + z + towardLane * 1.8, hx: 0.13, hz: 1.8, color: car.braking ? [0.5, 0.03, 0.01] : [0.2, 0.012, 0.005] });
+        pushGlow(frontX + fwd * 0.05, ground + (scooter ? 0.98 : 0.72), lane.z + z, 1.1, 1.05, 0.95, scooter ? 0.9 : 1.1);
+        if (car.braking) pushGlow(rearX - fwd * 0.05, ground + (scooter ? 0.72 : 0.8), lane.z + z, 0.9, 0.05, 0.02, 1.0);
+        else pushGlow(rearX - fwd * 0.05, ground + (scooter ? 0.72 : 0.8), lane.z + z, 0.35, 0.02, 0.01, 0.7);
+        if (fxCount < MAX_FX) writeQuad(frontX, lane.z + z + towardLane * 2.4, 0.16, 2.4, 0.42, 0.4, 0.36, 0);
+        if (fxCount < MAX_FX) {
+          if (car.braking) writeQuad(rearX, lane.z + z + towardLane * 1.8, 0.13, 1.8, 0.5, 0.03, 0.01, 0);
+          else writeQuad(rearX, lane.z + z + towardLane * 1.8, 0.13, 1.8, 0.2, 0.012, 0.005, 0);
+        }
       }
       // The beam on the road ahead.
       const beamLen = scooter ? 6 : 9;
-      if (fxCount < MAX_FX) writeFx({ x: frontX + fwd * beamLen / 2, z: lane.z, hx: beamLen / 2, hz: scooter ? 1.6 : 2.6, color: scooter ? [0.16, 0.15, 0.13] : [0.26, 0.25, 0.22], cone: fwd });
-      if (car.kind === "taxi") pushGlow(car.x - fwd * 0.4 * kx, ground + 1.6, lane.z, [0.5, 0.45, 0.22], 0.9);
+      if (fxCount < MAX_FX) {
+        if (scooter) writeQuad(frontX + fwd * beamLen / 2, lane.z, beamLen / 2, 1.6, 0.16, 0.15, 0.13, fwd);
+        else writeQuad(frontX + fwd * beamLen / 2, lane.z, beamLen / 2, 2.6, 0.26, 0.25, 0.22, fwd);
+      }
+      if (car.kind === "taxi") pushGlow(car.x - fwd * 0.4 * kx, ground + 1.6, lane.z, 0.5, 0.45, 0.22, 0.9);
       // Rank cars for the fake-light slots by how near they are to a lane mouth.
-      lit.push({ car, d: Math.abs(car.x) });
+      lit.push(car);
     }
     for (let i = ci; i < MAX_CARS; i++) carMesh.setMatrixAt(i, ZERO);
     for (let i = si; i < MAX_SCOOTERS; i++) scootMesh.setMatrixAt(i, ZERO);
@@ -1894,25 +1993,23 @@ export function junctions(seed = 13): Junctions {
     if (carMesh.instanceColor) carMesh.instanceColor.needsUpdate = true;
     if (scootMesh.instanceColor) scootMesh.instanceColor.needsUpdate = true;
     if (lampMesh.instanceColor) lampMesh.instanceColor.needsUpdate = true;
-    lit.sort((a, b) => a.d - b.d);
+    lit.sort(byMouth);
     for (let k = 0; k < DYN_SLOTS; k++) {
       const slot = carSlot0 + k;
       if (slot >= JL_MAX) break;
-      const entry = lit[k];
-      if (!entry) {
+      const car = lit[k];
+      if (!car) {
         setLight(slot, null);
         continue;
       }
-      const { car } = entry;
       const fwd = car.lane.dir;
       const scooter = car.kind === "scooter";
-      setLight(slot, {
-        p: new Vector3(car.x + fwd * (car.half + 0.2), groundAt(car.x, car.lane.z) + 0.75, car.lane.z),
-        color: new Color(1, 0.96, 0.88),
-        power: scooter ? 14 : 30,
-        dir: new Vector3(fwd * 0.97, -0.24, 0).normalize(),
-        cone: scooter ? 0.86 : 0.8,
-      });
+      const l = carLit[k];
+      l.p.set(car.x + fwd * (car.half + 0.2), groundAt(car.x, car.lane.z) + 0.75, car.lane.z);
+      l.power = scooter ? 14 : 30;
+      l.dir!.set(fwd * 0.97, -0.24, 0).normalize();
+      l.cone = scooter ? 0.86 : 0.8;
+      setLight(slot, l);
     }
 
     // Signal glows and their streaks on the far road (toward the lane).
@@ -1926,9 +2023,9 @@ export function junctions(seed = 13): Junctions {
       const z = (pa[i + 2] + pa[i + 8]) / 2;
       const c = l.color;
       const k = l.toward ? 1 : 0.35;
-      pushGlow(x, y, z, [c.r * 0.7 * k, c.g * 0.7 * k, c.b * 0.7 * k], 0.9);
-      pushGlow(x, y, z, [c.r * 0.08 * k, c.g * 0.08 * k, c.b * 0.08 * k], 3.2);
-      if (fxCount < MAX_FX && l.toward) writeFx({ x, z: z + 2.0 + y * 0.6, hx: 0.22, hz: 1.2 + y * 0.55, color: [c.r * 0.3, c.g * 0.3, c.b * 0.3] });
+      pushGlow(x, y, z, c.r * 0.7 * k, c.g * 0.7 * k, c.b * 0.7 * k, 0.9);
+      pushGlow(x, y, z, c.r * 0.08 * k, c.g * 0.08 * k, c.b * 0.08 * k, 3.2);
+      if (fxCount < MAX_FX && l.toward) writeQuad(x, z + 2.0 + y * 0.6, 0.22, 1.2 + y * 0.55, c.r * 0.3, c.g * 0.3, c.b * 0.3, 0);
     }
 
     // Pedestrians: along both pavements, over the zebra on green, across the near street.
@@ -2000,24 +2097,18 @@ export function junctions(seed = 13): Junctions {
       const hgt = w.height;
       tq.setFromAxisAngle(UP, yaw);
       const body = tmpM.compose(tv.set(x, y + bob, z), tq, ts.set(hgt, hgt, hgt));
-      const part = (px: number, py: number, pz: number, sx: number, sy: number, sz: number, rz: number, rx: number, c: Color) => {
-        const q = new Quaternion().setFromAxisAngle(ZAXIS, rz).multiply(new Quaternion().setFromAxisAngle(new Vector3(1, 0, 0), rx));
-        partM.compose(new Vector3(px, py, pz), q, new Vector3(sx, sy, sz)).premultiply(body);
-        people.setMatrixAt(pi, partM);
-        people.setColorAt(pi++, c);
-      };
       const legC = red.copy(w.coat).multiplyScalar(0.45);
       const swing = Math.sin(w.phase) * 0.42;
       // Legs hang from the hip; centre offset rotates with the swing.
-      for (const [side, sgn] of [[-0.1, 1], [0.1, -1]] as const) {
+      for (const [side, sgn] of LEGS) {
         const ang = swing * sgn;
-        part(Math.sin(ang) * 0.42, 0.86 - Math.cos(ang) * 0.42, side, 0.14, 0.43, 0.14, ang, 0, legC);
+        pi = part(pi, body, Math.sin(ang) * 0.42, 0.86 - Math.cos(ang) * 0.42, side, 0.14, 0.43, 0.14, ang, 0, legC);
       }
-      part(0, 1.13, 0, 0.3, 0.4, 0.46, -0.05 + sway * 0.3, sway, w.coat);
-      part(0.02, 1.66, 0, 0.22, 0.125, 0.2, 0, 0, red.setRGB(0.05, 0.04, 0.035));
-      part(0.14, 1.36, 0.14, 0.1, 0.2, 0.1, -0.9, 0, w.coat);
+      pi = part(pi, body, 0, 1.13, 0, 0.3, 0.4, 0.46, -0.05 + sway * 0.3, sway, w.coat);
+      pi = part(pi, body, 0.02, 1.66, 0, 0.22, 0.125, 0.2, 0, 0, red.setRGB(0.05, 0.04, 0.035));
+      pi = part(pi, body, 0.14, 1.36, 0.14, 0.1, 0.2, 0.1, -0.9, 0, w.coat);
       // Umbrella in the right hand, tipped into the walk and swaying with it.
-      tq.setFromAxisAngle(ZAXIS, -0.12 + sway).premultiply(new Quaternion().setFromAxisAngle(new Vector3(1, 0, 0), -0.1 - sway * 0.5));
+      tq.setFromAxisAngle(ZAXIS, -0.12 + sway).premultiply(tq2.setFromAxisAngle(XAXIS, -0.1 - sway * 0.5));
       partM.compose(tv.set(0.22, 1.25, 0.05), tq, ts.set(1, 1, 1)).premultiply(body);
       brollies.setMatrixAt(bi, partM);
       brollies.setColorAt(bi++, w.brolly);

@@ -361,7 +361,8 @@ export interface ReflectionControl {
   /** Objects hidden while the reflection renders: rain, drips and steam are
    * not visibly mirrored by the blurred wet road but cost a full draw each. */
   hideInReflection(objects: Object3D[]): void;
-  /** Call once per frame before rendering; drives the interval. */
+  /** Call once per frame before rendering (after the camera has moved): drives
+   * the interval and draws the main view's reflection ahead of the main render. */
   tick(): void;
 }
 
@@ -392,24 +393,55 @@ export function floorReflection(width: number, depth: number, resolution: number
 
   // Wrap three's render-time hook: skip frames when throttled, and hide the
   // particle effects while the mirrored view is drawn.
+  //
+  // For the walker's own view the mirrored scene is drawn from tick(), before
+  // the frame's main render, not from inside it. A render nested in another
+  // gets the renderer's second render state, whose light state carries a
+  // different version, so every lit material drawn in both passes would
+  // re-resolve its program twice a frame (getParameters and the cache key, a
+  // few MB of garbage per frame). Drawn first, at the top level, both passes
+  // share one light state. It is the same image: the camera has already moved
+  // for the frame, and shadow maps were frozen during the mirrored render
+  // anyway. Other cameras (the street's cube captures) and the first frame,
+  // before the main view is known, still render nested, as three does.
   const render = reflector.onBeforeRender;
+  type Args = Parameters<Reflector["onBeforeRender"]>;
   let hidden: Object3D[] = [];
   const shown: boolean[] = [];
   let every = 1;
   let frame = 0;
   let rendered = -1;
-  reflector.onBeforeRender = function (this: Reflector, ...args: Parameters<Reflector["onBeforeRender"]>) {
-    if (every > 1 && rendered >= 0 && frame - rendered < every && !this.forceUpdate) return;
-    rendered = frame;
+  /** The main view's arguments, from the first render that drew the reflector. */
+  let view: Args | null = null;
+  /** Frame on which the main view last drew the reflector (so it is in view). */
+  let seen = -1;
+  /** Frame on which tick() already drew the mirrored view. */
+  let early = -1;
+  let direct = false;
+  const throttled = () => every > 1 && rendered >= 0 && frame - rendered < every && !reflector.forceUpdate;
+  const draw = (self: Reflector, args: Args) => {
     for (let i = 0; i < hidden.length; i++) {
       shown[i] = hidden[i].visible;
       hidden[i].visible = false;
     }
     try {
-      render.apply(this, args);
+      render.apply(self, args);
     } finally {
       for (let i = 0; i < hidden.length; i++) hidden[i].visible = shown[i];
     }
+  };
+  reflector.onBeforeRender = function (this: Reflector, ...args: Args) {
+    if (direct) return draw(this, args);
+    const camera = args[2];
+    const cube = camera.parent?.type === "CubeCamera";
+    if (!view && !cube) view = args;
+    if (view && camera === view[2]) {
+      seen = frame;
+      if (early === frame) return;
+    }
+    if (throttled()) return;
+    rendered = frame;
+    draw(this, args);
   };
   reflectionControls.set(reflector, {
     setResolution(size) {
@@ -424,6 +456,16 @@ export function floorReflection(width: number, depth: number, resolution: number
     },
     tick() {
       frame++;
+      // Only while the reflector was in the main view last frame; if it comes
+      // back into view, the main render draws it nested for that one frame.
+      if (!view || seen !== frame - 1 || throttled()) return;
+      rendered = early = frame;
+      direct = true;
+      try {
+        reflector.onBeforeRender(...view);
+      } finally {
+        direct = false;
+      }
     },
   });
   return reflector;

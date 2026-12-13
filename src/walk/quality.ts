@@ -8,9 +8,11 @@
  * headroom, with hysteresis so it does not flap. `?quality=low|medium|high`
  * overrides the guess and pins it.
  *
- * Every knob here changes a uniform, an instance count or a render-target
- * size: no shader is recompiled when the tier moves. Only MSAA and the
- * reflector size reallocate a target, and only at a tier change. */
+ * Nearly every knob here changes a uniform, an instance count, a visibility
+ * or a render-target size. The exceptions, only at a tier change: MSAA and the
+ * reflector size reallocate a target, SMAA rebuilds the final pass, and the
+ * light budget changes how many lights the lit materials are compiled for
+ * (World.svelte compiles those in the background before switching). */
 import { Vector3, type Light, type WebGLRenderer } from "three";
 
 export type Tier = "low" | "medium" | "high";
@@ -50,6 +52,22 @@ export interface TierSettings {
   junctionRange: number;
   /** The gallery's traced floor reflection and soft shadows. */
   galleryDetail: boolean;
+  /** Area lights kept (the nearest, of 9) and the minor fill lights on or off
+   * (budget.ts). Changing either recompiles the lit materials at a tier move. */
+  rectLights: number;
+  minorLights: boolean;
+  /** Static meshes smaller than this (bounding radius, m) are left out of the
+   * floor reflection; 0 keeps everything. */
+  reflectMinRadius: number;
+  /** Static meshes smaller than `detailRadius` (m) are skipped beyond
+   * `detailFar` metres (bigger ones of them a little further). */
+  detailRadius: number;
+  detailFar: number;
+  /** SMAA on the final image (for the tiers without MSAA). */
+  smaa: boolean;
+  /** Rain streaks keep the brightness they would have at a pixel ratio of 1
+   * when the tier renders below it (rain.ts). */
+  rainPixelFloor: boolean;
 }
 
 /** The highest pixel ratio the scene ever renders at. */
@@ -80,6 +98,13 @@ export function tierSettings(tier: Tier): TierSettings {
         // Lights reach 40 m and the camera sees 120 m: past 160 m none can show.
         junctionRange: 160,
         galleryDetail: true,
+        rectLights: 9,
+        minorLights: true,
+        reflectMinRadius: 0,
+        detailRadius: 0,
+        detailFar: Number.POSITIVE_INFINITY,
+        smaa: false,
+        rainPixelFloor: false,
       };
     case "medium":
       return {
@@ -102,6 +127,13 @@ export function tierSettings(tier: Tier): TierSettings {
         junctionLights: 16,
         junctionRange: 90,
         galleryDetail: true,
+        rectLights: 5,
+        minorLights: false,
+        reflectMinRadius: 0.3,
+        detailRadius: 0.25,
+        detailFar: 22,
+        smaa: false,
+        rainPixelFloor: true,
       };
     case "low":
       return {
@@ -124,6 +156,13 @@ export function tierSettings(tier: Tier): TierSettings {
         junctionLights: 10,
         junctionRange: 60,
         galleryDetail: false,
+        rectLights: 3,
+        minorLights: false,
+        reflectMinRadius: 0.8,
+        detailRadius: 0.4,
+        detailFar: 14,
+        smaa: true,
+        rainPixelFloor: true,
       };
   }
 }

@@ -6,6 +6,8 @@
     EffectComposer,
     EffectPass,
     RenderPass,
+    SMAAEffect,
+    SMAAPreset,
   } from "postprocessing";
   import { onMount, untrack } from "svelte";
   import { CubeCamera, Euler, FogExp2, HalfFloatType, PerspectiveCamera, PMREMGenerator, Raycaster, Vector3, WebGLCubeRenderTarget, type DataTexture, type Mesh, type Texture, type WebGLRenderer } from "three";
@@ -25,6 +27,7 @@
   import { rainControl } from "./rain";
   import { setDripLights } from "./drips";
   import { reflectionControl } from "./reflector";
+  import { DetailCull, LightBudget } from "./budget";
   import { detectTier, gpuName, GpuTimer, pinnedTier, QualityMonitor, tierSettings, type Tier } from "./quality";
   import type { Terminal } from "./layout";
   import type { Player } from "./player.svelte";
@@ -184,8 +187,8 @@
   const rain = lab.transient.map(rainControl).find((c) => c !== undefined);
   if (!baking) console.info(`walk: quality ${tier}${pinned ? " (pinned)" : ""}`, gpuName(renderer));
 
-  // Post: ambient occlusion, a restrained bloom, AgX tone mapping, SMAA,
-  // a little vignette and film grain.
+  // Post: ambient occlusion, a restrained bloom, AgX tone mapping, a little
+  // vignette and film grain, and SMAA on the tiers without MSAA.
   const composer = new EffectComposer(renderer, { frameBufferType: HalfFloatType, multisampling: settings.msaa });
   composer.addPass(new RenderPass(scene, camera));
   composer.addPass(new EffectPass(camera, new SanitizeEffect()));
@@ -208,18 +211,28 @@
   const mist = new MistEffect(camera, lab.halos);
   const halo = new HaloEffect(camera, lab.halos);
   composer.addPass(new EffectPass(camera, contact, mist, halo));
-  composer.addPass(
-    new EffectPass(
-      camera,
-      // Restrained, as tokyo-platform's ~0.1 weight: only HDR sources bloom.
-      new BloomEffect({ intensity: 0.22, luminanceThreshold: 1.0, luminanceSmoothing: 0.25, mipmapBlur: true, radius: 0.6 }),
-      // Tone curve, grade, lens and grain, after tokyo-platform's film pass.
-      new FilmEffect({ exposure: 1.0, saturation: 0.88 }),
-    ),
+  const filmPass = new EffectPass(
+    camera,
+    // Restrained, as tokyo-platform's ~0.1 weight: only HDR sources bloom.
+    new BloomEffect({ intensity: 0.22, luminanceThreshold: 1.0, luminanceSmoothing: 0.25, mipmapBlur: true, radius: 0.6 }),
+    // Tone curve, grade, lens and grain, after tokyo-platform's film pass.
+    new FilmEffect({ exposure: 1.0, saturation: 0.88 }),
   );
+  composer.addPass(filmPass);
+  // Anti-aliasing for the tiers without MSAA, on the tone-mapped image (the
+  // low preset's edge threshold sits above the grain). Off, the film pass
+  // draws to the screen itself.
+  const smaaPass = new EffectPass(camera, new SMAAEffect({ preset: SMAAPreset.LOW }));
+  composer.addPass(smaaPass);
 
-  /** Set every knob for a tier. Uniforms and instance counts only, apart
-   * from MSAA and the reflection size, which reallocate their targets. */
+  // Light and detail budgets (budget.ts): area lights and fills, small
+  // meshes far away, and what the floor reflection bothers to mirror.
+  const lights = new LightBudget(lab.root);
+  const detail = new DetailCull(lab.root, lab.transient, 1);
+
+  /** Set every knob for a tier. Uniforms, instance counts and visibility,
+   * apart from MSAA and the reflection size, which reallocate their targets,
+   * SMAA, and the light budget (see the monitor below). */
   function applyTier(next: Tier): void {
     tier = next;
     settings = tierSettings(next);
@@ -227,9 +240,11 @@
     reflection?.setResolution(settings.reflection);
     reflection?.setInterval(settings.reflectionEvery);
     // Rain, splashes, drips and steam: only faint glints in the blurred road.
-    reflection?.hideInReflection(settings.reflectParticles ? [] : lab.transient);
+    const particles = settings.reflectParticles ? [] : lab.transient;
+    reflection?.hideInReflection(settings.reflectMinRadius > 0 ? [...particles, ...detail.smallerThan(settings.reflectMinRadius)] : particles);
     rain?.setCounts(settings.rain, settings.splashes);
     rain?.setMaxLights(settings.rainLights);
+    rain?.setPixelFloor(settings.rainPixelFloor);
     for (const o of lab.transient) setDripLights(o, settings.rainLights);
     mist.steps = settings.mistSteps;
     mist.octaves = settings.mistOctaves;
@@ -239,17 +254,37 @@
     ao.enabled = settings.ao;
     junction.setLightBudget(settings.junctionLights, settings.junctionRange);
     galleryDetail.value = settings.galleryDetail ? 1 : 0;
+    lights.configure(settings.rectLights, settings.minorLights);
+    lights.update(camera.position);
+    detail.configure(settings.detailRadius, settings.detailFar);
+    smaaPass.enabled = settings.smaa;
+    smaaPass.renderToScreen = settings.smaa;
+    filmPass.renderToScreen = !settings.smaa;
   }
   applyTier(tier);
   const monitor = new QualityMonitor(tier, pinned !== null, (next, from) => {
     console.info(`walk: quality ${from} -> ${next}`);
-    applyTier(next);
-    const clamped = Math.min(settings.ratioMax, Math.max(settings.ratioMin, ratio));
-    if (clamped !== ratio) {
-      ratio = clamped;
-      renderer.setPixelRatio(ratio);
-      composer.setSize($size.width, $size.height);
-    }
+    // The light budget changes how many lights the lit materials are built
+    // for. Compile the new tier's programs in the background with its lights
+    // set, keep drawing the old tier meanwhile, then switch.
+    const lit = tierSettings(next);
+    lights.configure(lit.rectLights, lit.minorLights);
+    lights.update(camera.position);
+    const compiled = renderer.compileAsync(scene, camera);
+    lights.configure(settings.rectLights, settings.minorLights);
+    lights.update(camera.position);
+    void compiled
+      .catch((error: unknown) => console.warn(error))
+      .finally(() => {
+        if (disposed || monitor.tier !== next) return;
+        applyTier(next);
+        const clamped = Math.min(settings.ratioMax, Math.max(settings.ratioMin, ratio));
+        if (clamped !== ratio) {
+          ratio = clamped;
+          renderer.setPixelRatio(ratio);
+          composer.setSize($size.width, $size.height);
+        }
+      });
   });
   const gpuTimer = new GpuTimer(renderer);
 
@@ -317,6 +352,8 @@
       onFocus(next);
     }
     lab.update(dt, player.x, player.z, focused);
+    lights.update(camera.position);
+    detail.update(camera.position);
     skyClock += dt;
     sky.update(skyClock);
     skyline.update(skyClock);
@@ -342,8 +379,9 @@
   useTask(
     (delta) => {
       if (paused || warming) return;
-      reflection?.tick();
       gpuTimer.begin();
+      // Draws the floor reflection now, ahead of the main render (timed with it).
+      reflection?.tick();
       composer.render(delta);
       gpuTimer.end();
       const gpuMs = gpuTimer.ms;

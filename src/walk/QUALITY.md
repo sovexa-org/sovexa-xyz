@@ -107,5 +107,9 @@ SwiftShader in a container, so CPU-side counts only. Ranked:
 15. Intro: dots in the font vanish at 1× DPR, the phone card has no margin,
     and the copy says "blue hour" at full night.
 
+Fixed since: #9 and #10 (the FOV is fitted to the aspect: horizontal FOV is
+clamped to 58–104°, and 16:9 is unchanged; checked at 390×844) and #15 (copy,
+phone margin, 16px text).
+
 Passed: no NaN or black areas in any tier, no shader or page errors, collision
 slides cleanly, head bob is subtle, and people keep clear of the player.

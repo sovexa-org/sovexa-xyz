@@ -1,6 +1,6 @@
 <script lang="ts">
   import { Canvas } from "@threlte/core";
-  import { NoToneMapping, PCFSoftShadowMap } from "three";
+  import { NoToneMapping, PCFShadowMap } from "three";
   import { onMount } from "svelte";
   import { prefersReducedMotion } from "svelte/motion";
   import { loadAssets, type Assets } from "./assets";
@@ -150,7 +150,7 @@
   onpointercancel={up}
 >
   {#if assets}
-    <Canvas renderMode="always" dpr={[1, 1.5]} toneMapping={NoToneMapping} shadows={PCFSoftShadowMap}>
+    <Canvas renderMode="always" dpr={[1, 1.5]} toneMapping={NoToneMapping} shadows={PCFShadowMap}>
       <World {assets} {player} {active} onFocus={(t) => (focus = t)} onReady={() => (ready = true)} />
     </Canvas>
   {/if}

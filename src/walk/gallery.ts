@@ -688,6 +688,8 @@ export function gallery(o: GalleryOptions): Gallery {
     group.add(label);
     // A real spot for the chrome's highlights (the room lights itself).
     const light = new SpotLight("#ffe2bf", 5, 3, 0.5, 0.6, 1.5);
+    // Highlights only: the lower tiers drop it (budget.ts).
+    light.userData.minor = true;
     light.position.set(x, TOP - 0.12, 0.66);
     light.target.position.set(x, BASE + 0.85, 0.2);
     group.add(light, light.target);

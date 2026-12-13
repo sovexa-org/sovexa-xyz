@@ -16,6 +16,7 @@
  * boxes, downpipes, entrance portals and the gallery's case); the seed only
  * varies the details. Everything keeps 2.2 <= |x| <= 2.95 and -43 <= z <= 5. */
 import {
+  BackSide,
   Box3,
   BoxGeometry,
   BufferGeometry,
@@ -29,8 +30,10 @@ import {
   DoubleSide,
   Euler,
   Float32BufferAttribute,
+  FrontSide,
   Group,
   IcosahedronGeometry,
+  InstancedMesh,
   LatheGeometry,
   type Material,
   Matrix4,
@@ -872,8 +875,40 @@ export function rainyProps(seed = 7): Group {
     mesh.receiveShadow = true;
     if (kind === "vinyl") mesh.renderOrder = 3;
     group.add(mesh);
+    if (kind === "vinyl") frontAfterBack(mesh);
   }
   return group;
+}
+
+/** Draw a transparent double-sided mesh as three does, back faces and then
+ * front faces, but as two single-sided draws: three's own two-pass draw flips
+ * the material's side and bumps its version for each pass, which re-resolves
+ * the program twice per draw. The mesh keeps the back faces; a child sharing
+ * its geometry (and instances) draws the front faces with a clone of the
+ * material. Same render order and depth and a higher id, so it sorts right
+ * after its parent, as the second pass did. Returns the child. */
+export function frontAfterBack(mesh: Mesh): Mesh {
+  const back = mesh.material as Material;
+  const front = back.clone();
+  front.onBeforeCompile = back.onBeforeCompile;
+  front.customProgramCacheKey = back.customProgramCacheKey;
+  back.side = BackSide;
+  front.side = FrontSide;
+  let child: Mesh;
+  if ((mesh as InstancedMesh).isInstancedMesh) {
+    const source = mesh as InstancedMesh;
+    const instanced = new InstancedMesh(source.geometry, front, source.count);
+    instanced.instanceMatrix = source.instanceMatrix;
+    instanced.instanceColor = source.instanceColor;
+    child = instanced;
+  } else child = new Mesh(mesh.geometry, front);
+  child.name = `${mesh.name}-front`;
+  child.renderOrder = mesh.renderOrder;
+  child.frustumCulled = mesh.frustumCulled;
+  child.castShadow = mesh.castShadow;
+  child.receiveShadow = mesh.receiveShadow;
+  mesh.add(child);
+  return child;
 }
 
 /** Ground footprints of the props, [minX, minZ, maxX, maxZ], one per prop

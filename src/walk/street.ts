@@ -136,6 +136,20 @@ export function buildStreet(assets: Assets, scene: Scene): Street {
     const holder = new Group();
     if (!source) return holder;
     const copy = source.clone(true);
+    // The air conditioner's grille materials (`*_02`) are flagged BLEND in the
+    // glTF, but their colour map is an opaque JPEG and their opacity is 1:
+    // they only look opaque. Transparent and double-sided, three draws them in
+    // two passes and bumps their version for each, re-resolving the program
+    // twice per draw; drawn opaque (still double-sided), they look the same.
+    if (id === "exterior_aircon_unit") {
+      copy.traverse((o) => {
+        const m = (o as Mesh).material as MeshStandardMaterial | undefined;
+        if (m?.transparent && m.opacity === 1 && !m.alphaMap) {
+          m.transparent = false;
+          m.depthWrite = true;
+        }
+      });
+    }
     copy.position.set(0, 0, 0);
     copy.rotation.set(0, 0, 0);
     holder.add(copy);
@@ -608,6 +622,8 @@ export function buildStreet(assets: Assets, scene: Scene): Street {
       }
       const glow = new PointLight("#ffe2b0", 1.4, 4, 2);
       glow.position.copy(local(dx, 2.3, 0.7));
+      // A fill for the portal only: the lower tiers drop it (budget.ts).
+      glow.userData.minor = true;
       root.add(glow);
     }
     kit.into(group, new Set([FM.frosted, ...FM.cloth]));

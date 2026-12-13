@@ -64,6 +64,7 @@ const vertex = /* glsl */ `
   uniform float halfStreet;
   uniform vec2 wind;
   uniform float pixelAngle;
+  uniform float pixelFloor;
   uniform mat4 previousView;
   uniform float smear;
   uniform vec3 ambient;
@@ -126,8 +127,11 @@ const vertex = /* glsl */ `
     float pixel = dist * pixelAngle;
     float shown = max(width, pixel);
     // Light is conserved: widened streaks dim by their coverage, stretched
-    // ones by their length.
-    float energy = (width / shown) * min(1.0, own / len);
+    // ones by their length. Below a pixel ratio of 1 a pixel is bigger than
+    // the display's, and a streak spread over it reads as a dim smudge; the
+    // coverage is then taken against a display-sized pixel (pixelFloor is
+    // the pixel ratio there, else 1), so it keeps the brightness it had.
+    float energy = (width / max(width, pixel * pixelFloor)) * min(1.0, own / len);
     // Close to the lens, keep only a few drops, and fade those before they
     // could swell into blobs.
     float keep = clamp((mix(0.3, 1.05, smoothstep(1.5, 5.0, dist)) - fract(seed.y * 91.7)) * 8.0, 0.0, 1.0);
@@ -249,6 +253,8 @@ const splashFragment = /* glsl */ `
 export interface RainControl {
   setCounts(drops: number, splashes: number): void;
   setMaxLights(n: number): void;
+  /** Keep streaks as bright as at a pixel ratio of 1 when rendering below it. */
+  setPixelFloor(on: boolean): void;
 }
 const controls = new WeakMap<Object3D, RainControl>();
 /** The quality knobs of a drizzle()'s `lines`, if it is one. */
@@ -280,6 +286,7 @@ export function drizzle(halos: Light[], halfStreet: number) {
       halfStreet: { value: halfStreet },
       wind: { value: [0.9, 0.25] },
       pixelAngle: { value: 1 / 800 },
+      pixelFloor: { value: 1 },
       previousView: { value: previousView },
       smear: { value: 0 },
       // No ambient: rain is only seen where a light is behind or beside it.
@@ -305,6 +312,7 @@ export function drizzle(halos: Light[], halfStreet: number) {
   let viewFrame = -1;
   let primed = false;
   let smear = 0;
+  let pixelFloor = false;
   lines.onBeforeRender = (renderer: WebGLRenderer, _scene: unknown, camera: Camera) => {
     const u = material.uniforms;
     if (camera instanceof PerspectiveCamera) {
@@ -313,6 +321,7 @@ export function drizzle(halos: Light[], halfStreet: number) {
       const tan = Math.tan(((camera.fov * Math.PI) / 180) * 0.5) / camera.zoom;
       u.pixelAngle.value = (2 * tan) / Math.max(1, height);
     }
+    u.pixelFloor.value = pixelFloor ? Math.min(1, renderer.getPixelRatio()) : 1;
     const e = camera.matrixWorld.elements;
     const own = e[13] > 0.3 && Math.abs(e[12] - eye.x) + Math.abs(e[14] - eye.z) < 1.5;
     if (own) {
@@ -367,6 +376,9 @@ export function drizzle(halos: Light[], halfStreet: number) {
 
   let maxLights = LIGHTS;
   controls.set(lines, {
+    setPixelFloor(on) {
+      pixelFloor = on;
+    },
     setCounts(drops, splashCount) {
       geometry.instanceCount = Math.max(0, Math.min(COUNT, Math.round(drops)));
       splashGeometry.instanceCount = Math.max(0, Math.min(SPLASHES, Math.round(splashCount)));

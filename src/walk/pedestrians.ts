@@ -127,7 +127,7 @@ import { GLTFLoader } from "three/examples/jsm/loaders/GLTFLoader.js";
 import { clone as cloneSkinned } from "three/examples/jsm/utils/SkeletonUtils.js";
 import { type Box, colliders } from "./layout";
 import { installProbes } from "./probes";
-import { rainyPropColliders } from "./umbrellas";
+import { frontAfterBack, rainyPropColliders } from "./umbrellas";
 
 export interface LanePeople {
   /** World-space group; add it at the origin. */
@@ -2341,7 +2341,8 @@ export function lanePeople(seed = 19): LanePeople {
   };
   addMesh(bodyBatch, bodyMat, "lane-people-bodies");
   addMesh(canopyBatch, canopyMat, "lane-people-canopies");
-  addMesh(vinylBatch, vinylMat, "lane-people-vinyl", 3);
+  // Back faces, then front faces, without three bumping the material twice a draw.
+  frontAfterBack(addMesh(vinylBatch, vinylMat, "lane-people-vinyl", 3));
 
   // ---- the people themselves: one instance of the model each, once it loads
   let rig: Rig | null = null;
