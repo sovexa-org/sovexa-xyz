@@ -59,6 +59,29 @@ The views are `?quality=high&view=x,z,yawDeg,pitchDeg`, rendered with
 People move very slowly under SwiftShader (dt is clamped), so to shoot them use
 a temporary pre-tick and revert it.
 
+## Implementation principle: native, first-principles, real time
+
+Core systems are written as code, not shipped as pre-made media. That covers
+rendering, light transport, materials, geometry, simulation and audio. Use the
+GPU where it pays off. Prefer real-time procedural generation and physically
+grounded algorithms over pre-rendered assets, recorded media and dependencies
+we don't need. Choose techniques for efficiency, fidelity and responsiveness,
+not attachment to a library. Keep the systems small, modular and under our
+control. Validate every replacement in the running page, against the asset it
+replaces (same view, side by side), with measured cost.
+
+Asset audit (after v38):
+
+| System | Now | Target |
+|---|---|---|
+| Audio | Web Audio synthesis (sound.ts) | done |
+| Rain, clouds, signs, weathering, post | shaders | done |
+| Sky and environment | 1.3 MB HDR + JPG | procedural sky rendered to a cube map, then PMREM |
+| Street surfaces | 6.1 MB photo PBR | GPU-generated PBR maps at load |
+| Props | 15 MB scanned glTF | procedural geometry plus procedural maps |
+| Indirect light | offline path tracer, shipped as light.bin | GPU path-traced probes at runtime, progressive |
+| People | 3 MB scanned human | kept: photoreal humans were asked for, and procedural ones don't reach it yet |
+
 ## Open deficiencies (update after every review)
 
 Last full review: v38 (all eleven views, after the rain, tone, wet, weathering,
