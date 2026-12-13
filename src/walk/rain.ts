@@ -57,7 +57,7 @@ const vertex = /* glsl */ `
     float minWidth = dist * pixelAngle * 1.3;
     float shown = max(width, minWidth);
     // Thin rain dims as it is widened, and hides inside the buildings.
-    vFade = (width / shown) * step(abs(base.x), halfStreet) * smoothstep(0.3, 1.2, dist) * (1.0 - smoothstep(R * 0.6, R, dist));
+    vFade = (width / shown) * step(abs(base.x), halfStreet) * smoothstep(0.8, 2.6, dist) * (1.0 - smoothstep(R * 0.6, R, dist));
 
     vec3 p = base - dir * len * vUv.y + side * shown * position.x * 2.0;
     vWorld = p;
@@ -120,7 +120,7 @@ export function drizzle(halos: Light[], halfStreet: number) {
       lightCount: { value: 0 },
       lightPosition: { value: lightPosition },
       lightColor: { value: lightColor },
-      brightness: { value: 0.55 },
+      brightness: { value: 0.28 },
     },
     transparent: true,
     depthWrite: false,
