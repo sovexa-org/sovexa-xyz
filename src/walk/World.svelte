@@ -14,6 +14,7 @@
   import { FilmEffect } from "./film";
   import { HaloEffect, MotionBlurEffect } from "./lens";
   import { MistEffect } from "./mist";
+  import { ContactShadowEffect } from "./contact";
   import { cloudSky } from "./sky";
   import { SanitizeEffect } from "./sanitize";
   import { buildStreet } from "./street";
@@ -148,7 +149,7 @@
   // resample the input image, which would drop any effect merged before them.
   composer.addPass(new EffectPass(camera, new MotionBlurEffect(camera)));
   // Then the wet air: drifting mist banks and the glow around each lamp.
-  composer.addPass(new EffectPass(camera, new MistEffect(camera, lab.halos), new HaloEffect(camera, lab.halos)));
+  composer.addPass(new EffectPass(camera, new ContactShadowEffect(camera), new MistEffect(camera, lab.halos), new HaloEffect(camera, lab.halos)));
   composer.addPass(
     new EffectPass(
       camera,
