@@ -1,0 +1,37 @@
+// Bakes the street's indirect light into public/walk/light.bin.
+//
+// Builds nothing itself: run `npm run build` first, then
+//   node scripts/bake-walk-light.mjs
+// It serves dist/ with `vite preview`, opens /walk/?bake in headless Chromium
+// (Playwright), waits for the page to render and project every probe, and
+// writes the coefficients. Rerun it whenever the street's geometry or lights
+// change. A GPU-backed browser takes seconds; software rendering, minutes.
+import { spawn } from "node:child_process";
+import { writeFileSync } from "node:fs";
+import { createRequire } from "node:module";
+
+const require = createRequire(import.meta.url);
+const { chromium } = require("playwright");
+
+const port = 4199;
+const server = spawn("npx", ["vite", "preview", "--port", String(port), "--strictPort"], { stdio: "inherit" });
+await new Promise((r) => setTimeout(r, 2500));
+const browser = await chromium.launch({ args: ["--use-gl=angle", "--ignore-gpu-blocklist", "--enable-unsafe-swiftshader"] });
+try {
+  const page = await browser.newPage({ viewport: { width: 640, height: 360 } });
+  page.on("pageerror", (e) => console.error("page error:", e.message));
+  await page.goto(`http://localhost:${port}/walk/?bake`);
+  let last = "";
+  for (;;) {
+    const state = await page.evaluate(() => ({ done: Array.isArray(window.__probeData), progress: window.__bakeProgress ?? "" }));
+    if (state.done) break;
+    if (state.progress !== last) console.log("baking", (last = state.progress));
+    await new Promise((r) => setTimeout(r, 2000));
+  }
+  const data = await page.evaluate(() => window.__probeData);
+  writeFileSync("public/walk/light.bin", Buffer.from(new Float32Array(data).buffer));
+  console.log(`wrote public/walk/light.bin (${data.length} floats)`);
+} finally {
+  await browser.close();
+  server.kill();
+}

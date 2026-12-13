@@ -51,6 +51,7 @@ import {
 } from "./layout";
 import { floorReflection, reflective } from "./reflector";
 import { drizzle } from "./rain";
+import { bicycle, menuBoard, plants } from "./props";
 import { weathered } from "./weathering";
 import { helix, sponge, trefoil } from "./specimens";
 import {
@@ -76,6 +77,10 @@ const ROAD_CZ = (STREET.maxZ + STREET.minZ) / 2;
 
 export interface Street {
   root: Group;
+  /** Objects to hide while baking light: the rain and the reflector. */
+  transient: Object3D[];
+  /** The flat sky fill used when no baked light is available. */
+  fill: HemisphereLight;
   screens: Map<Mesh, Terminal>;
   update(dt: number, px: number, pz: number, focused: Terminal | null): void;
 }
@@ -234,7 +239,8 @@ export function buildStreet(assets: Assets, scene: Scene): Street {
   }
 
   // ---- lights shared by everything ---------------------------------------
-  root.add(new HemisphereLight("#6f82bd", "#221e1c", 0.16));
+  const fill = new HemisphereLight("#6f82bd", "#221e1c", 0.16);
+  root.add(fill);
   const rectLight = (color: string, intensity: number, w: number, h: number, pos: Vector3, look: Vector3) => {
     const l = new RectAreaLight(color, intensity, w, h);
     l.position.copy(pos);
@@ -720,6 +726,37 @@ export function buildStreet(assets: Assets, scene: Scene): Street {
     root.add(glow);
   }
 
+  // ---- clutter along the walls ------------------------------------------
+  const bikes: [number, number, string][] = [
+    [-2.55, 8.5, "#b8b2a6"], [-2.55, 7.6, "#2b4a7a"], [2.55, -12.2, "#8a1f22"],
+    [2.55, -13.1, "#d8d4c8"], [-2.55, -24.2, "#3a3a3a"], [2.55, -34.4, "#2e5a3c"],
+  ];
+  for (const [x, z, c] of bikes) {
+    const b = bicycle(c);
+    b.position.set(x, 0, z);
+    b.rotation.y = Math.PI / 2 + (x < 0 ? 0.12 : -0.12);
+    b.rotation.z = x < 0 ? 0.05 : -0.05;
+    root.add(b);
+  }
+  const greens: [number, number][] = [[-2.6, -5.4], [2.6, -3.6], [2.6, -11.3], [-2.6, -27.6], [2.6, -24.6], [-2.6, -36]];
+  greens.forEach(([x, z], i) => {
+    const p = plants(i * 7919 + 13);
+    p.position.set(x, 0, z);
+    p.rotation.y = Math.PI / 2;
+    root.add(p);
+  });
+  const boards: [number, number, string[]][] = [
+    [-2.2, -3.6, ["本日のおすすめ", "生ビール 500", "焼き鳥 180", "枝豆 300"]],
+    [2.25, -7.2, ["喫茶", "珈琲 450", "ナポリタン", "モーニング"]],
+    [-2.2, -21.3, ["らーめん", "醤油 850", "味噌 900", "餃子 400"]],
+  ];
+  for (const [x, z, lines] of boards) {
+    const b = menuBoard(lines);
+    b.position.set(x, 0, z);
+    b.rotation.y = Math.PI / 2 * (x < 0 ? 1 : -1) + Math.PI / 2;
+    root.add(b);
+  }
+
   // ---- props on the road --------------------------------------------------
   for (const [x, z] of [[-0.9, -10.5], [1.1, -24.5], [-0.4, -40.5]]) {
     const cover = model("water_manhole_cover");
@@ -904,5 +941,5 @@ export function buildStreet(assets: Assets, scene: Scene): Street {
     }
   }
 
-  return { root, screens, update };
+  return { root, screens, update, transient: [rain.lines, reflector], fill };
 }

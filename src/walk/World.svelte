@@ -18,6 +18,7 @@
   import { onMount, untrack } from "svelte";
   import { Euler, HalfFloatType, PerspectiveCamera, PMREMGenerator, Raycaster, Vector3, type Mesh, type WebGLRenderer } from "three";
   import type { Assets } from "./assets";
+  import { bakeProbes, installProbes, probeUniforms, useProbeData } from "./probes";
   import { buildStreet } from "./street";
   import type { Terminal } from "./layout";
   import type { Player } from "./player.svelte";
@@ -53,6 +54,37 @@
 
   const lab = buildStreet(assets, scene);
   scene.add(lab.root);
+
+  // Baked bounce light replaces the flat sky fill wherever it is available.
+  installProbes(lab.root);
+  if (assets.light) {
+    try {
+      useProbeData(assets.light);
+      lab.fill.intensity = 0;
+      probeUniforms.probeGain.value = 1;
+    } catch (error) {
+      console.warn(error);
+    }
+  }
+
+  // ?bake renders the probes and leaves the result on window for the bake script.
+  const baking = new URLSearchParams(location.search).has("bake");
+  let paused = false;
+  if (baking) {
+    lab.fill.intensity = 0;
+    let frames = 0;
+    const start = () => {
+      if (++frames < 20) return requestAnimationFrame(start);
+      paused = true;
+      bakeProbes(renderer, scene, lab.transient, 2, (done, total) => {
+        (window as unknown as { __bakeProgress: string }).__bakeProgress = `${done}/${total}`;
+      }).then((data) => {
+        paused = false;
+        (window as unknown as { __probeData: number[] }).__probeData = Array.from(data);
+      });
+    };
+    requestAnimationFrame(start);
+  }
 
   // Post: ambient occlusion, a restrained bloom, AgX tone mapping, SMAA,
   // a little vignette and film grain.
@@ -131,6 +163,7 @@
   let frames = 0;
   useTask(
     (delta) => {
+      if (paused) return;
       composer.render(delta);
       spent += delta;
       frames++;

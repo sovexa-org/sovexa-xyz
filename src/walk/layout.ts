@@ -135,6 +135,9 @@ export function colliders(): Box[] {
     boxes.push({ minX: x - hw, maxX: x + hw, minZ: z - hd, maxZ: z + hd });
   for (const [x, z] of POLES) square(x, z, 0.15);
   for (const t of TERMINALS) square(t.x, t.z, 0.42, 0.45);
+  // Parked bicycles, plants and menu boards hug the walls.
+  for (const [x, z] of [[-2.55, 8.05], [2.55, -12.65], [-2.55, -24.2], [2.55, -34.4]]) square(x, z, 0.3, x === -2.55 && z > 0 ? 1.0 : 0.6);
+  for (const [x, z] of [[-2.2, -3.6], [2.25, -7.2], [-2.2, -21.3]]) square(x, z, 0.3, 0.2);
   for (const lot of LOTS) {
     if (lot.kind !== "vending") continue;
     const z = (lot.from + lot.to) / 2;

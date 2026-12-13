@@ -43,6 +43,8 @@ export interface Assets {
   surfaces: Record<SurfaceId, Surface>;
   sky: Texture;
   skyHDR: DataTexture;
+  /** Baked irradiance probes, or null if the bake has not been run. */
+  light: Float32Array | null;
 }
 
 /** A surface set with its own repeat. Clones share the decoded image. */
@@ -93,16 +95,27 @@ export async function loadAssets(onProgress: (fraction: number) => void): Promis
     return t;
   });
 
-  const [models, surfaces, sky, skyHDR] = await Promise.all([
+  // Skipped when baking, so the bake never reads its own stale output.
+  const bake = new URLSearchParams(location.search).has("bake");
+  const lightPromise = bake
+    ? Promise.resolve(null)
+    : fetch(`${BASE}light.bin`)
+        .then((r) => (r.ok ? r.arrayBuffer() : null))
+        .then((b) => (b ? new Float32Array(b) : null))
+        .catch(() => null);
+
+  const [models, surfaces, sky, skyHDR, light] = await Promise.all([
     Promise.all(modelEntries),
     Promise.all(surfaceEntries),
     skyPromise,
     hdrPromise,
+    lightPromise,
   ]);
   return {
     models: Object.fromEntries(models) as Record<ModelId, Group>,
     surfaces: Object.fromEntries(surfaces) as Record<SurfaceId, Surface>,
     sky,
     skyHDR,
+    light,
   };
 }
