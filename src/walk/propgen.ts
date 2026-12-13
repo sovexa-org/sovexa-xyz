@@ -519,7 +519,7 @@ const FRAGMENT_SURFACE = /* glsl */ `
     float r1 = pRidge(p * 7.0, px * 7.0);
     float r2 = pRidge(p * 19.0 + 4.0, px * 19.0);
     float r3 = pRidge(p * 53.0 + 9.0, px * 53.0);
-    pHeight = 0.004 * r1 + 0.0016 * r2 + 0.0005 * r3;
+    pHeight = 0.004 * r1 + 0.0024 * r2 + 0.0011 * r3;
     float n1 = pNoise(p * 5.0);
     diffuseColor.rgb *= 0.85 + 0.3 * n1;
     // Stretched film is glossier than the slack, scuffed folds.
@@ -1134,7 +1134,7 @@ function crate(): Mesh {
 function trashBag(): Mesh {
   const part = new Part();
   const black = "#121314";
-  const surf: Surf = [0.38, 0, 0, 0];
+  const surf: Surf = [0.3, 0, 0, 0];
   const ridge = (x: number, y: number, z: number) => 1 - Math.abs(2 * noise3(x, y, z) - 1);
   // A seamless sphere grid, smooth-shaded: the creases come from the ridged
   // displacement (and the shader's finer ones), not from facets. Its top

@@ -210,7 +210,7 @@ void asphalt(vec2 uv, out float h, out vec3 alb, out float r) {
   // A sealed longitudinal crack: hot-poured tar, ~4 cm wide, meandering.
   float sx = 0.3 + 0.03 * fbm(vec2(0.37, uv.y), ivec2(1, 4), 4, 9);
   float du = wrapd(uv.x, sx) * uSize.x;
-  float sw = 0.019 + 0.006 * fbm(vec2(0.71, uv.y), ivec2(1, 16), 3, 10);
+  float sw = 0.012 + 0.005 * fbm(vec2(0.71, uv.y), ivec2(1, 16), 3, 10);
   float tar = 1.0 - smoothstep(sw * 0.82, sw, du);
   float overband = (1.0 - smoothstep(sw, sw + 0.012, du)) * smoothstep(0.1, 0.5, fbm(uv, ivec2(40), 3, 11)) * (1.0 - tar);
   tar = max(tar, overband * 0.7);
@@ -228,16 +228,16 @@ void asphalt(vec2 uv, out float h, out vec3 alb, out float r) {
   float lip = (1.0 - smoothstep(0.0028, 0.009, ew)) * cmask;
   // One open longitudinal crack, jagged at every scale, its edges ravelled.
   float cx = 0.72 + 0.035 * fbm(vec2(0.13, uv.y), ivec2(1, 3), 3, 18) + 0.006 * fbm(vec2(0.29, uv.y), ivec2(1, 30), 3, 19)
-    + 0.0015 * gnoise(vec2(0.5, uv.y * 400.0), ivec2(1, 400), 20);
+    + 0.004 * fbm(vec2(0.83, uv.y), ivec2(1, 80), 2, 22) + 0.0015 * gnoise(vec2(0.5, uv.y * 400.0), ivec2(1, 400), 20);
   float cdist = wrapd(uv.x, cx) * uSize.x;
-  float cwid = 0.003 + 0.006 * (fbm(vec2(0.61, uv.y), ivec2(1, 12), 3, 21) * 0.5 + 0.5);
+  float cwid = 0.005 + 0.009 * (fbm(vec2(0.61, uv.y), ivec2(1, 12), 3, 21) * 0.5 + 0.5);
   // Ravelling: chips lost from the crack's edges, so it is wide and broken where they went.
   float lost = hasStone * step(fract(id.z * 17.3), 0.7);
-  float main = 1.0 - smoothstep(cwid * 0.6, cwid, cdist - 0.006 * lost * (1.0 - smoothstep(0.004, 0.012, cdist)));
-  float ravel = (1.0 - smoothstep(cwid, cwid * 3.5, cdist)) * smoothstep(-0.2, 0.4, fine + mott);
+  float main = 1.0 - smoothstep(cwid * 0.6, cwid, cdist - 0.012 * lost * (1.0 - smoothstep(0.006, 0.02, cdist)));
+  float ravel = (1.0 - smoothstep(cwid, cwid * 4.0, cdist)) * smoothstep(-0.3, 0.3, fine + mott);
   crack = max(crack, main) * (1.0 - tar);
   lip = max(lip, ravel) * (1.0 - tar);
-  alb = mix(alb, alb * 0.8, lip * 0.5);
+  alb = mix(alb, alb * 0.55, lip * 0.7);
   alb = mix(alb, vec3(0.012) + 0.03 * smoothstep(0.3, 0.8, grit) , crack);
   h -= 1.8 * crack + 0.2 * lip;
 

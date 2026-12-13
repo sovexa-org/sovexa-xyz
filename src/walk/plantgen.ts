@@ -339,7 +339,7 @@ function makeAtlas(): Atlas {
   };
 
   leafTile({
-    tile: Tile.Rubber, shape: OUTLINE[Tile.Rubber], base: "#203a1d", light: "#2c4a26", rim: "#4f5a2c", vein: "#9da66a",
+    tile: Tile.Rubber, shape: OUTLINE[Tile.Rubber], base: "#264622", light: "#34572b", rim: "#4f5a2c", vein: "#9da66a",
     roughness: 0.3, venation: "pinnate", veins: 30, veinAngle: 0.25, drops: 90, brown: 0.5,
   });
   leafTile({
@@ -347,7 +347,7 @@ function makeAtlas(): Atlas {
     roughness: 0.28, venation: "pinnate", veins: 26, veinAngle: 0.25, drops: 50, brown: 0,
   });
   leafTile({
-    tile: Tile.Aspidistra, shape: OUTLINE[Tile.Aspidistra], base: "#1f3d1e", light: "#2c4c23", rim: "#5c5a2e", vein: "#3b5a30",
+    tile: Tile.Aspidistra, shape: OUTLINE[Tile.Aspidistra], base: "#254822", light: "#335a28", rim: "#5c5a2e", vein: "#3b5a30",
     roughness: 0.36, venation: "parallel", veins: 22, veinAngle: 0, drops: 110, brown: 1,
   });
   leafTile({

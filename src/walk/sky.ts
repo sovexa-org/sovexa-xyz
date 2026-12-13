@@ -29,8 +29,9 @@
  *    camera on the GPU (rotation-only view, depth pinned to the far plane).
  * 2. `renderCube()`: the same shader rendered once into a cube map at load,
  *    for PMREM: the scene's environment light and reflections.
- * 3. `renderEquirect()`: the same shader into an equirect DataTexture, for
- *    the offline path bake, so the bake and the page see one sky.
+ * 3. `renderEquirect()`: the same shader into an equirect texture on the
+ *    GPU, for the probe path tracer (gi.ts), so the traced bounce light and
+ *    the environment see one sky.
  *
  * The noise is band-limited by the screen footprint (fwidth), so the cube
  * and equirect renders come out prefiltered for their resolution. */
@@ -38,7 +39,6 @@ import {
   BackSide,
   Color,
   CubeCamera,
-  DataTexture,
   EquirectangularReflectionMapping,
   HalfFloatType,
   LinearFilter,
@@ -53,6 +53,7 @@ import {
   Vector2,
   WebGLCubeRenderTarget,
   WebGLRenderTarget,
+  type Texture,
   type Vector3,
   type WebGLRenderer,
 } from "three";
@@ -103,9 +104,10 @@ export interface CloudSky {
   /** Render the sky as it is now into a new half-float cube map (dispose it
    * when done). Feed it to PMREMGenerator.fromCubemap for the environment. */
   renderCube(renderer: WebGLRenderer, size?: number): WebGLCubeRenderTarget;
-  /** Render the sky into an equirect DataTexture (three's equirect layout,
-   * no flip), read back to the CPU, for the path bake. */
-  renderEquirect(renderer: WebGLRenderer, width?: number, height?: number): DataTexture;
+  /** Render the sky into a half-float equirect texture in three's equirect
+   * layout (u = atan(z, x) / 2pi + 0.5, row 0 at the nadir, no flip). It
+   * stays on the GPU; disposing the texture frees its render target. */
+  renderEquirect(renderer: WebGLRenderer, width?: number, height?: number): Texture;
   dispose(): void;
 }
 
@@ -369,15 +371,12 @@ export function cloudSky(options: CloudSkyOptions = {}): CloudSky {
       const bound = renderer.getRenderTarget();
       renderer.setRenderTarget(target);
       renderer.render(scene, new OrthographicCamera());
-      const data = new Uint16Array(width * height * 4);
-      renderer.readRenderTargetPixels(target, 0, 0, width, height, data);
       renderer.setRenderTarget(bound);
-      target.dispose();
       quad.geometry.dispose();
       quadMaterial.dispose();
-      const texture = new DataTexture(data, width, height, RGBAFormat, HalfFloatType);
+      const texture = target.texture;
       texture.mapping = EquirectangularReflectionMapping;
-      texture.needsUpdate = true;
+      texture.addEventListener("dispose", () => target.dispose());
       return texture;
     },
     dispose() {

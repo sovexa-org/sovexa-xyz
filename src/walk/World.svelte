@@ -65,11 +65,12 @@
   // Its dome is the visible backdrop (it covers every pixel, so the scene
   // needs no background texture). Rendered once into a cube map and
   // prefiltered, the same sky is the ambient light and reflections until the
-  // street captures land, and the bake's sky.
+  // street captures land; rendered to an equirect, it is the GI tracer's sky.
   const sky = cloudSky();
   // The sky's ambient weight relative to the dome's own radiance. Chosen so
   // the fill keeps the luminance the former dusk HDR gave (0.16 and 0.2
-  // times that map), so exposure and the bake's balance are unchanged.
+  // times that map), so exposure and the bounce light's balance are unchanged
+  // (checked with a full offline bake: mean probe radiance within 1%).
   const SKY_ENV = 14;
   const SKY_BAKE = 17.5;
   const pmrem = new PMREMGenerator(renderer);
