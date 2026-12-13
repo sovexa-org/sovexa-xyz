@@ -58,6 +58,7 @@ import { steam } from "./steam";
 import { groundClutter } from "./clutter";
 import { rainyProps } from "./umbrellas";
 import { noren } from "./noren";
+import { paintMaterial, stopMarking } from "./roadpaint";
 import { bicycle, menuBoard } from "./props";
 import { LAMP_Y, utilityPoles } from "./poles";
 import { weathered } from "./weathering";
@@ -174,7 +175,6 @@ export function buildStreet(assets: Assets, scene: Scene): Street {
   const timber = new MeshStandardMaterial({ ...tiled(sf.japanese_cedar_planks, 0.3, 1), color: "#6b4a2e", roughness: 0.7 });
   const roofTile = new MeshStandardMaterial({ color: "#3a3d42", roughness: 0.5, metalness: 0.3 });
   const glass = new MeshPhysicalMaterial({ color: "#ffffff", roughness: 0.03, transparent: true, opacity: 0.1, envMapIntensity: 1.5, depthWrite: false });
-  const paint = new MeshStandardMaterial({ color: "#e8e6dd", roughness: 0.6, polygonOffset: true, polygonOffsetFactor: -2 });
   const chrome = new MeshPhysicalMaterial({ color: "#f2f2f4", metalness: 1, roughness: 0.07, clearcoat: 0.6 });
   const FM = facadeMaterials({ aluminium, concrete, darkMetal, pvc, blackWire });
   const emissive = (map: Texture, intensity = 1.6, color = "#ffffff") =>
@@ -196,12 +196,16 @@ export function buildStreet(assets: Assets, scene: Scene): Street {
   reflector.position.set(0, 0.0005, ROAD_CZ);
   root.add(reflector);
   const rainTime = { value: 0 };
+  const wetMap = puddles();
+  const roadRect = new Vector4(-STREET.half, STREET.minZ, ROAD_W, ROAD_L);
   reflective(roadMat, reflector, 0.75, {
     time: rainTime,
-    puddles: puddles(),
-    rect: new Vector4(-STREET.half, STREET.minZ, ROAD_W, ROAD_L),
+    puddles: wetMap,
+    rect: roadRect,
     damp: 0.45,
   });
+  // Worn thermoplastic: chipped edges, glass-bead glints, glassy under water.
+  const paint = paintMaterial(null, { wet: { puddles: wetMap, rect: roadRect } });
 
   const flat = (mat: Material, w: number, d: number, x: number, z: number, y = 0.002, ry = 0) => {
     const m = new Mesh(new PlaneGeometry(w, d), mat);
@@ -219,8 +223,8 @@ export function buildStreet(assets: Assets, scene: Scene): Street {
       flat(paint, Math.abs(bx - ax) + 0.08, Math.abs(bz - az) + 0.08, (ax + bx) / 2, (az + bz) / 2, 0.0025);
     });
   }
-  const decalMat = (map: Texture) =>
-    new MeshStandardMaterial({ map, transparent: true, roughness: 0.55, polygonOffset: true, polygonOffsetFactor: -3 });
+  const decalMat = (map: Texture) => paintMaterial(map, { wet: { puddles: wetMap, rect: roadRect } });
+  root.add(stopMarking({ z: -44.4, facing: -1, span: [-2.4, 2.4], textX: -1.95 }));
   for (const b of BLOCKS) flat(decalMat(blockDecal(b.address, b.instruction)), 2.2, 0.82, b.x, b.z, 0.003);
   flat(decalMat(stencil("T")), 0.4, 0.4, -1.0, -39, 0.003);
   flat(decalMat(stencil("F")), 0.4, 0.4, 1.0, -39, 0.003);
