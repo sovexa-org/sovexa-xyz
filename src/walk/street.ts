@@ -157,11 +157,15 @@ export function buildStreet(assets: Assets, scene: Scene): Street {
       : lot.facade === "cedar" ? tiled(sf.japanese_cedar_planks, w / 0.9, h / 1.8)
       : lot.facade === "iron" ? tiled(sf.corrugated_iron, w / 1.5, h / 1.5)
       : tiled(sf.grey_plaster_02, w / 3, h / 3);
+    // Painted iron sheet is darker than its pale scan, and wet: the rain film
+    // keeps it glossy, so distant lamps and signs glint along the ridges
+    // (weathering.ts roughens the rust and the unresolved ridges again).
+    const iron = lot.facade === "iron";
     const m = new MeshStandardMaterial({
       ...set,
-      color: lot.facade === "cedar" ? "#8c6c55" : lot.tint,
-      roughness: 1,
-      metalness: lot.facade === "iron" ? 0.6 : 0,
+      color: lot.facade === "cedar" ? "#8c6c55" : iron ? new Color(lot.tint).multiplyScalar(0.6) : lot.tint,
+      roughness: iron ? 0.52 : 1,
+      metalness: iron ? 0.6 : 0,
     });
     weathered(m, { floor: FLOOR, kind: lot.facade, amount: lot.facade === "iron" ? 0.55 : lot.facade === "cedar" ? 0.6 : 0.9 });
     cache.set(key, m);

@@ -66,13 +66,17 @@ Resolved in that round: fat near-camera rain, the flat gallery box, the
 bow-legged people and sweater-like outerwear, murky mid-tones and glowy post,
 white reflection sheets, pristine uniform signs, the stale bake, and the black
 specks on the gallery glass (bead normals bending the reflection onto dark
-texels; now softened).
+texels; now softened). Later: corrugated walls far from lamps no longer sit at a
+flat mid-tone (cause: normal-blind indirect light, no cavity occlusion, specular
+blurred by roughness, pale albedo; fixed with a ridge profile, trench occlusion
+and wet-paint gloss).
 
 Still open:
 - Rain is faint where no lamp is ahead (by design). Watch it on a real GPU.
 - At full stride the trench skirt clips the forward thigh a little, and its
   hem is slightly wavy. With only one free model, every person is male.
-- Corrugated walls far from lamps still sit at a flat low mid-tone.
+- Ground-floor rust on corrugated walls starts with a hard edge at the white floor band.
+- Check the corrugation glints for shimmer in motion on a real GPU.
 - The far cross street overlaps the gallery volume around z -46…-55. It can't
   be seen from inside the lane.
 - The "push rbp" road text is a placeholder.

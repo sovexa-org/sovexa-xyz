@@ -241,19 +241,26 @@ interface Profile {
   wetRough: number;
   dark: [number, number, number];
   light: [number, number, number];
+  /** How much the joints and pores found in the colour map (grout, plank
+   * gaps) shut out the indirect light, 0..1. */
+  cavityAO: number;
+  /** Corrugated sheet: the ridge profile fitted to the normal map occludes
+   * the troughs, sheets differ in age, and wet paint glints along the ridges
+   * while rust stays dull. 0 or 1. */
+  ridge: number;
 }
 
 const PROFILES: Record<WallKind, Profile> = {
   // Painted render: chips to grey cement or to white putty, takes posters.
-  plaster: { salt: 0.45, rust: 0.8, corrode: 0, growth: 0.8, soot: 0.85, wear: 1, poster: 1, fade: 0.8, stain: 1, runoff: 1, stainTint: [0.66, 0.6, 0.5], wetDark: 0.6, wetRough: 0.24, dark: [0.62, 0.6, 0.56], light: [1.32, 1.3, 1.22] },
+  plaster: { salt: 0.45, rust: 0.8, corrode: 0, growth: 0.8, soot: 0.85, wear: 1, poster: 1, fade: 0.8, stain: 1, runoff: 1, stainTint: [0.66, 0.6, 0.5], wetDark: 0.6, wetRough: 0.24, dark: [0.62, 0.6, 0.56], light: [1.32, 1.3, 1.22], cavityAO: 0.35, ridge: 0 },
   // Glazed tiles: salts weep out of the grout; a lost tile shows the mortar bed.
-  tiles: { salt: 0.5, rust: 0.7, corrode: 0, growth: 0.6, soot: 0.7, wear: 0.35, poster: 0, fade: 0.3, stain: 0.3, runoff: 0.6, stainTint: [0.8, 0.78, 0.74], wetDark: 0.88, wetRough: 0.1, dark: [0.7, 0.7, 0.68], light: [1.25, 1.2, 1.1] },
+  tiles: { salt: 0.5, rust: 0.7, corrode: 0, growth: 0.6, soot: 0.7, wear: 0.35, poster: 0, fade: 0.3, stain: 0.3, runoff: 0.6, stainTint: [0.8, 0.78, 0.74], wetDark: 0.88, wetRough: 0.1, dark: [0.7, 0.7, 0.68], light: [1.25, 1.2, 1.1], cavityAO: 0.4, ridge: 0 },
   // Cedar: silvers in the sun, rots dark at the foot, splinters pale.
-  cedar: { salt: 0, rust: 0.55, corrode: 0, growth: 0.9, soot: 0.6, wear: 0.3, poster: 0, fade: 1, stain: 0.7, runoff: 0.6, stainTint: [0.62, 0.55, 0.5], wetDark: 0.62, wetRough: 0.3, dark: [0.45, 0.36, 0.3], light: [1.35, 1.15, 0.95] },
+  cedar: { salt: 0, rust: 0.55, corrode: 0, growth: 0.9, soot: 0.6, wear: 0.3, poster: 0, fade: 1, stain: 0.7, runoff: 0.6, stainTint: [0.62, 0.55, 0.5], wetDark: 0.62, wetRough: 0.3, dark: [0.45, 0.36, 0.3], light: [1.35, 1.15, 0.95], cavityAO: 0.45, ridge: 0 },
   // Corrugated iron: paint flakes to rust or to dull galvanising.
-  iron: { salt: 0, rust: 1.3, corrode: 1, growth: 0.4, soot: 0.6, wear: 0.9, poster: 0, fade: 0.7, stain: 0.6, runoff: 0.45, stainTint: [0.86, 0.6, 0.42], wetDark: 0.9, wetRough: 0.14, dark: [0.95, 0.5, 0.26], light: [1.05, 1.05, 1.08] },
+  iron: { salt: 0, rust: 1.3, corrode: 1, growth: 0.4, soot: 0.6, wear: 0.9, poster: 0, fade: 0.7, stain: 0.6, runoff: 0.45, stainTint: [0.86, 0.6, 0.42], wetDark: 0.9, wetRough: 0.14, dark: [0.95, 0.5, 0.26], light: [1.05, 1.05, 1.08], cavityAO: 0.3, ridge: 1 },
   // Bare concrete: salts, algae and soot all take hold; spalls are shallow.
-  concrete: { salt: 1, rust: 0.9, corrode: 0, growth: 1, soot: 1, wear: 0.25, poster: 1, fade: 0.3, stain: 0.9, runoff: 1, stainTint: [0.68, 0.66, 0.62], wetDark: 0.58, wetRough: 0.22, dark: [0.72, 0.71, 0.68], light: [1.15, 1.14, 1.1] },
+  concrete: { salt: 1, rust: 0.9, corrode: 0, growth: 1, soot: 1, wear: 0.25, poster: 1, fade: 0.3, stain: 0.9, runoff: 1, stainTint: [0.68, 0.66, 0.62], wetDark: 0.58, wetRough: 0.22, dark: [0.72, 0.71, 0.68], light: [1.15, 1.14, 1.1], cavityAO: 0.35, ridge: 0 },
 };
 
 /** Best guess at what a wall is made of when the caller does not say. */
@@ -289,7 +296,9 @@ const vec3 K_STAIN_TINT = ${v3(p.stainTint)};
 const float K_WET_DARK = ${f(p.wetDark)};
 const float K_WET_ROUGH = ${f(p.wetRough)};
 const vec3 K_DARK = ${v3(p.dark)};
-const vec3 K_LIGHT = ${v3(p.light)};`;
+const vec3 K_LIGHT = ${v3(p.light)};
+const float K_CAVITY_AO = ${f(p.cavityAO)};
+const float K_RIDGE = ${f(p.ridge)};`;
 }
 
 const PARS = /* glsl */ `
@@ -306,6 +315,10 @@ float wCover = 0.0;  // non-metal layers over the base material
 float wFlat = 0.0;   // how far the base relief is buried
 float wRough = 1.0;
 float wTop = 0.0;    // rain lying on an upward face
+float wRust = 0.0;   // bare rust: dull and rough even in the rain
+float wAO = 1.0;     // indirect light reaching troughs, joints and pores
+float wSpecAO = 1.0;
+float wRidgeAA = 0.0; // corrugation too fine to resolve: its spread becomes roughness
 float wHash(vec2 p) {
   vec3 p3 = fract(vec3(p.xyx) * 0.1031);
   p3 += dot(p3, p3.yzx + 33.33);
@@ -354,6 +367,8 @@ const AGEING = /* glsl */ `
     float lumMean = dot(texture2D(map, vMapUv, 4.0).rgb, lw);
     cavity = smoothstep(0.08, 0.35, (lumMean - lumHere) / max(lumMean, 0.02));
   #endif
+  wAO = 1.0 - K_CAVITY_AO * cavity;
+  wSpecAO = 1.0 - K_CAVITY_AO * 1.3 * cavity;
 
   // Sun-bleached: upper floors fade toward a chalky grey, in patches.
   float sun = smoothstep(floorH * 0.9, floorH * 2.6, y) * smoothstep(0.4, 0.65, blotch * 0.6 + broad.b * 0.4);
@@ -447,6 +462,7 @@ const AGEING = /* glsl */ `
   diffuseColor.rgb *= mix(vec3(1.0), vec3(0.92, 0.55, 0.3), rust * 0.85);
   diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.3, 0.12, 0.04), rust * 0.25);
   wCover = max(wCover, rust);
+  wRust = rust;
 
   // Rain runs from each floor line downward, fading as it goes; grime at
   // the foot; broad patchy discolouration.
@@ -502,7 +518,47 @@ const AGEING = /* glsl */ `
     diffuseColor.rgb *= mix(vec3(1.0), vec3(0.9, 0.52, 0.28), lapRust * 0.9);
     diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.22, 0.09, 0.03) * (0.7 + 0.6 * micro), lapRust * lapRun * 0.3);
     wCover = max(wCover, lapRust);
+    wRust = max(wRust, lapRust * smoothstep(0.3, 0.7, lapRun + lapLine + bottom));
   }
+
+  // Corrugation. The normal map's tangent-x slope fits 0.54 cos(psi) with
+  // psi = 2 pi (15 u) + 1.09 (15 ridges a tile), so the height is -sin(psi).
+  // Indirect light (the baked probes, the street capture) cannot see the
+  // relief, so without this the sheet reads as a flat panel away from the
+  // lamps: the troughs are shut in on both sides and see little sky or
+  // street, the crests see it all. Sheets were replaced over the years, so
+  // each one weathered to its own shade, and the paint is thinnest and most
+  // chalked on the crests where the rain scours it.
+  #ifdef USE_MAP
+  if (K_RIDGE > 0.0) {
+    float ru = vMapUv.x * 15.0;
+    float crest = 0.5 - 0.5 * sin(6.2831853 * ru + 1.0915);
+    wRidgeAA = smoothstep(0.2, 0.55, fwidth(ru));
+    crest = mix(crest, 0.6, wRidgeAA);
+    float trough = 1.0 - smoothstep(0.0, 0.75, crest);
+    wAO *= 1.0 - 0.6 * trough;
+    wSpecAO *= 1.0 - 0.75 * trough;
+    // Dirt settles in the troughs; the crests are scoured a shade paler.
+    diffuseColor.rgb *= mix(0.72, 1.06, crest);
+    float sc = floor(h / 0.82), sr = floor((y - 0.25) / 1.8);
+    float age = wHash(vec2(sc * 1.7 + 11.0, sr * 3.3 + 2.0));
+    float tone = 0.62 + 0.62 * age;
+    vec3 shift = age > 0.8 ? vec3(0.88, 0.95, 1.08) : age < 0.25 ? vec3(1.08, 0.98, 0.86) : vec3(1.0);
+    diffuseColor.rgb *= tone * shift;
+    // Darker toward the foot, where splash and soil cling.
+    diffuseColor.rgb *= 0.72 + 0.28 * smoothstep(0.0, 2.2, y);
+    // Chalked, dry-looking paint is paler and dull; the rain sheets down in
+    // rivulets that stay glassy; so the glints break up instead of striping
+    // the whole wall evenly.
+    float chalk = smoothstep(0.35, 0.72, broad.g * 0.55 + mid.b * 0.3 + age * 0.3);
+    float rivulet = smoothstep(0.5, 0.78, fib) * smoothstep(0.4, 0.75, streak);
+    diffuseColor.rgb *= 1.0 + 0.18 * chalk;
+    wRough = mix(0.62, 1.6, chalk) * (1.0 - 0.45 * rivulet);
+    // Rust is its own colour, not a stain on the paint: a mid red-brown that
+    // holds its brightness on the darkened sheet.
+    diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.2, 0.085, 0.035) * (0.65 + 0.7 * micro) * (0.8 + 0.4 * crest), wRust * 0.55);
+  }
+  #endif
 
   // Efflorescence: salts carried out by the water dry white under the
   // ledges, along a ragged rising-damp tide line, and in the joints of the
@@ -549,6 +605,8 @@ const AGEING = /* glsl */ `
 
 const ROUGHNESS = /* glsl */ `
 roughnessFactor = clamp(roughnessFactor * wRough, 0.05, 1.0);
+roughnessFactor = mix(roughnessFactor, 0.88, wRust * K_RIDGE);
+roughnessFactor = mix(roughnessFactor, max(roughnessFactor, 0.55), wRidgeAA);
 roughnessFactor = mix(roughnessFactor, 0.97, wMatte * 0.8);
 roughnessFactor = mix(roughnessFactor, 0.6, wPaper);
 roughnessFactor = mix(roughnessFactor, min(roughnessFactor, 0.4), wetness);
@@ -575,7 +633,8 @@ export function weathered(material: MeshStandardMaterial, w: Weather): void {
       .replace("#include <map_fragment>", `#include <map_fragment>\n${AGEING}`)
       .replace("#include <roughnessmap_fragment>", `#include <roughnessmap_fragment>\n${ROUGHNESS}`)
       .replace("#include <metalnessmap_fragment>", "#include <metalnessmap_fragment>\nmetalnessFactor *= 1.0 - clamp(wCover, 0.0, 1.0);")
-      .replace("#include <normal_fragment_maps>", "#include <normal_fragment_maps>\nnormal = normalize(mix(normal, nonPerturbedNormal, wFlat));");
+      .replace("#include <normal_fragment_maps>", "#include <normal_fragment_maps>\nnormal = normalize(mix(normal, nonPerturbedNormal, wFlat));")
+      .replace("#include <aomap_fragment>", "#include <aomap_fragment>\nreflectedLight.indirectDiffuse *= wAO;\nreflectedLight.indirectSpecular *= clamp(wSpecAO, 0.0, 1.0);");
   };
   material.customProgramCacheKey = () => `weathered-${kind()}-${w.floor}-${w.amount}`;
 }
