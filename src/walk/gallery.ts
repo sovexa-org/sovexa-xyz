@@ -50,6 +50,7 @@ import {
   SRGBColorSpace,
   UniformsLib,
   UniformsUtils,
+  Vector2,
   Vector3,
 } from "three";
 import { mergeGeometries } from "three/examples/jsm/utils/BufferGeometryUtils.js";
@@ -708,7 +709,10 @@ export function gallery(o: GalleryOptions): Gallery {
   const sheen = new MeshStandardMaterial({
     color: "#000000",
     normalMap: wet.normal,
-    roughness: 0.05,
+    // Gentle: at full strength the beads bend the street's reflection onto
+    // its dark parts and punch black holes in it.
+    normalScale: new Vector2(0.3, 0.3),
+    roughness: 0.14,
     metalness: 0,
     transparent: true,
     opacity: 0.55,

@@ -59,18 +59,20 @@ a temporary pre-tick and revert it.
 
 ## Open deficiencies (update after every review)
 
-- Rain near the camera reads as fat dashes (rain.ts, in progress).
-- The gallery window is flat and evenly lit (in progress).
-- People: wide stance, over-wide arm swing, outerwear reads as sweaters,
-  per-frame cost (pedestrians.ts, in progress).
-- The GI bake predates facade detail, shopfronts, signage and the gallery
-  rework; rebake after the above lands.
-- From the reference gap analysis, ranked by visual impact:
-  1. Murky mid-tones with no true darks: the hemisphere fill, a stale bake, and lamps that clip the ground to white.
-  2. Post too glowy and saturated: bloom about 0.7, saturation 1.05, plus the halo, the mist and the purple sky stacking up.
-  3. Rain visible against dark walls and sky.
-  4. Reflections form broad white sheets instead of vertical coloured streaks, and the pavements don't read as wet.
-  5. Big walls lack low-frequency run-off stains.
-  6. Signs are uniformly bright and pristine.
+Last full review: v38 (all eleven views, after the rain, tone, wet, weathering,
+signs, gallery and people passes and a fresh GI bake).
+
+Resolved in that round: fat near-camera rain, the flat gallery box, the
+bow-legged people and sweater-like outerwear, murky mid-tones and glowy post,
+white reflection sheets, pristine uniform signs, the stale bake, and the black
+specks on the gallery glass (bead normals bending the reflection onto dark
+texels; now softened).
+
+Still open:
+- Rain is faint where no lamp is ahead (by design). Watch it on a real GPU.
+- At full stride the trench skirt clips the forward thigh a little, and its
+  hem is slightly wavy. With only one free model, every person is male.
+- Corrugated walls far from lamps still sit at a flat low mid-tone.
 - The far cross street overlaps the gallery volume around z -46…-55. It can't
   be seen from inside the lane.
+- The "push rbp" road text is a placeholder.
