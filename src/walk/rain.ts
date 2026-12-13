@@ -12,6 +12,7 @@
 import {
   AdditiveBlending,
   Color,
+  DoubleSide,
   InstancedBufferAttribute,
   InstancedBufferGeometry,
   Mesh,
@@ -124,6 +125,7 @@ export function drizzle(halos: Light[], halfStreet: number) {
     transparent: true,
     depthWrite: false,
     blending: AdditiveBlending,
+    side: DoubleSide,
     fog: false,
   });
   const lines = new Mesh(geometry, material);
