@@ -59,8 +59,9 @@
  * shader into a suit jacket, a trench coat, a zipped jacket or a raincoat
  * (lapels, plackets, buttons, belt, pockets, seams and a weave in the normal;
  * see TAILOR), and coats get a skirt below the hips skinned to the pelvis and
- * thighs (see buildCoat). Wet: hems soaked dark and glossy, damp hair, a sheen
- * on the skin, glossy shoes, shoulders soaked on those without an umbrella.
+ * thighs, giving way where a stride swings a leg into it (see buildCoat). Wet:
+ * hems soaked dark and glossy, damp hair, a sheen on the skin, glossy shoes,
+ * shoulders soaked on those without an umbrella.
  * They sample the baked light probes like the street, receive shadows and cast
  * none. Past 12 m a simplified set of meshes on the same skeleton is drawn,
  * and posed one frame in three (carried along rigidly in between).
@@ -1621,8 +1622,21 @@ void tailor(inout vec3 col, inout float h, inout float rough, bool frontFacing) 
 }
 `;
 
-/** A person's own copy of one of the model's materials: tinted, wet, faded. */
-function dressMaterial(kind: string, src: MeshStandardMaterial, look: Look, fade: { value: number }): MeshStandardMaterial {
+/** A coat skirt's axis (z, bind pose), its clearance over the legs, and the width of its easing in (model units). */
+const COAT_CZ = 0.012;
+const COAT_MARGIN = 0.014;
+const COAT_EASE = 0.045;
+
+/** The legs as a coat's skirt sees them, in its (posed) model space: per leg
+ * high on the thigh, the knee and down the calf; and the radii there. */
+interface CoatLegs {
+  joints: Vector3[];
+  radii: Vector3;
+}
+
+/** A person's own copy of one of the model's materials: tinted, wet, faded.
+ * With `legs`, the clothes' material for a coat's skirt (see buildCoat). */
+function dressMaterial(kind: string, src: MeshStandardMaterial, look: Look, fade: { value: number }, legs?: CoatLegs): MeshStandardMaterial {
   const uniforms: Record<string, { value: unknown }> = { uFade: fade };
   let vert = "";
   let vertMain = "";
@@ -1631,6 +1645,7 @@ function dressMaterial(kind: string, src: MeshStandardMaterial, look: Look, fade
   let afterColor = "";
   let afterRough = "";
   let afterNormal = "";
+  let afterSkin = "";
   let mat: MeshStandardMaterial;
   const exposed = look.umbrella === null;
   switch (kind) {
@@ -1675,6 +1690,40 @@ function dressMaterial(kind: string, src: MeshStandardMaterial, look: Look, fade
       uniforms.uTie = { value: new Color(look.tie) };
       vert = "attribute vec4 _part;\nvarying vec4 vPart;\nvarying vec3 vBindP;\nvarying vec3 vBindN;";
       vertMain = "vPart = _part;\nvBindP = position;\nvBindN = normal;";
+      if (legs) {
+        // The skirt gives way to the legs where skinning leaves a thigh (or a
+        // knee) in it: each leg two tapered capsules, hip to knee and down the
+        // calf; a vertex inside one (or nearly) is moved out of it, level (so
+        // the hem stays level), easing in. Not the rows tucked under the top.
+        uniforms.uLeg = { value: legs.joints };
+        uniforms.uLegR = { value: legs.radii };
+        vert += "\nuniform vec3 uLeg[6];\nuniform vec3 uLegR;";
+        afterSkin = `
+          {
+            // Out along the coat's own outward direction (skinned like the cloth).
+            vec4 rd = bindMatrix * vec4(normalize(vec3(position.x, 0.0, position.z - ${COAT_CZ.toFixed(3)})), 0.0);
+            vec3 od = (bindMatrixInverse * (boneMatX * rd * skinWeight.x + boneMatY * rd * skinWeight.y + boneMatZ * rd * skinWeight.z + boneMatW * rd * skinWeight.w)).xyz;
+            vec3 o = normalize(vec3(od.x, 0.0, od.z) + vec3(0.0, 0.0, 1e-5));
+            float push = 0.0;
+            for (int s = 0; s < 2; s++) {
+              float most = 0.0;
+              for (int g = 0; g < 2; g++) {
+                vec3 a = uLeg[s * 3 + g];
+                vec3 ab = uLeg[s * 3 + g + 1] - a;
+                float t = clamp(dot(transformed - a, ab) / dot(ab, ab), 0.0, 1.0);
+                vec3 d = transformed - a - ab * t;
+                float dl = max(length(d), 1e-5);
+                float r = (g == 0 ? mix(uLegR.x, uLegR.y, t) : mix(uLegR.y, uLegR.z, t)) + ${COAT_MARGIN.toFixed(3)};
+                // How far out along o to clear the leg (moving out along o
+                // takes it away from the leg's axis at the rate d/|d|·o).
+                float need = (r - dl) / max(dot(d, o) / dl, 0.6);
+                most = max(most, need > ${COAT_EASE.toFixed(3)} ? need : max(0.0, need + ${COAT_EASE.toFixed(3)}) * max(0.0, need + ${COAT_EASE.toFixed(3)}) / ${(4 * COAT_EASE).toFixed(3)});
+              }
+              push += most;
+            }
+            transformed += o * push * smoothstep(0.9, 0.87, position.y);
+          }`;
+      }
       frag = `uniform vec3 uTop, uBottom, uLining, uScalp;\nuniform vec4 uRough;\nuniform float uSoak;\nvarying vec4 vPart;\n${TAILOR}`;
       afterColor = `
         float wetHem = (1.0 - smoothstep(0.1, 0.38, vBindP.y)) * vPart.g;
@@ -1702,10 +1751,14 @@ function dressMaterial(kind: string, src: MeshStandardMaterial, look: Look, fade
         }`;
     }
   }
-  mat.name = `lane-sam-${kind}`;
+  const name = legs ? `${kind}-coat` : kind;
+  mat.name = `lane-sam-${name}`;
   mat.onBeforeCompile = (shader) => {
     Object.assign(shader.uniforms, uniforms);
-    shader.vertexShader = shader.vertexShader.replace("#include <common>", `#include <common>\n${vert}`).replace("#include <begin_vertex>", `#include <begin_vertex>\n${vertMain}`);
+    shader.vertexShader = shader.vertexShader
+      .replace("#include <common>", `#include <common>\n${vert}`)
+      .replace("#include <begin_vertex>", `#include <begin_vertex>\n${vertMain}`)
+      .replace("#include <skinning_vertex>", `#include <skinning_vertex>\n${afterSkin}`);
     let f = shader.fragmentShader
       .replace("#include <common>", `#include <common>\nuniform float uFade;\n${frag}`)
       .replace("#include <clipping_planes_fragment>", `#include <clipping_planes_fragment>\n${DITHER}`);
@@ -1715,7 +1768,7 @@ function dressMaterial(kind: string, src: MeshStandardMaterial, look: Look, fade
     if (afterNormal) f = f.replace("#include <normal_fragment_maps>", `#include <normal_fragment_maps>\n${afterNormal}`);
     shader.fragmentShader = f;
   };
-  mat.customProgramCacheKey = () => `lane-sam-${kind}`;
+  mat.customProgramCacheKey = () => `lane-sam-${name}`;
   return mat;
 }
 
@@ -1797,13 +1850,75 @@ function faceMask(face: SkinnedMesh): SkinnedMesh {
   return mask;
 }
 
+/** Bind (mesh-space) position of a bone's origin. */
+function bindPos(mesh: SkinnedMesh, bone: number, out = new Vector3()): Vector3 {
+  return out.setFromMatrixPosition(new Matrix4().copy(mesh.skeleton.boneInverses[bone]).invert().premultiply(mesh.bindMatrix.clone().invert()));
+}
+
+/** The legs as a coat sees them, from the trousers in the bind pose: per leg
+ * the middle of the thigh high up and at the knee (in the thigh's frame) and
+ * of the calf (in the calf's); and the radii there, the larger leg's, at the
+ * 90th percentile (so a crease does not count). */
+function legShape(clothes: SkinnedMesh): { local: Vector3[]; radii: Vector3 } {
+  const g = clothes.geometry;
+  const P = g.attributes.position;
+  const T = g.attributes._part;
+  const sk = clothes.skeleton;
+  const bi = (n: string) => sk.bones.findIndex((b) => b.name === n);
+  const radii = new Vector3();
+  const local: Vector3[] = [];
+  const bands: [number, number, number][] = [
+    [0, 0.25, 0.45],
+    [0, 0.85, 1.05],
+    [1, 0.2, 0.45],
+  ];
+  const v = new Vector3();
+  const ab = new Vector3();
+  for (const s of ["l", "r"] as const) {
+    const sx = s === "l" ? 1 : -1;
+    const ids = [bi(`thigh_${s}`), bi(`calf_${s}`), bi(`foot_${s}`)];
+    const pts = ids.map((b) => bindPos(clothes, b));
+    for (const [seg, t0, t1] of bands) {
+      const a = pts[seg];
+      ab.subVectors(pts[seg + 1], a);
+      const band: Vector3[] = [];
+      for (let i = 0; i < P.count; i++) {
+        if (T.getComponent(i, 1) < 0.5 || P.getX(i) * sx < 0.015) continue;
+        v.fromBufferAttribute(P, i);
+        const t = v.clone().sub(a).dot(ab) / ab.lengthSq();
+        if (t >= t0 && t <= t1) band.push(v.clone());
+      }
+      const c = new Vector3();
+      for (const q of band) c.add(q);
+      c.divideScalar(Math.max(1, band.length));
+      const d = band.map((q) => {
+        q.sub(c);
+        return q.addScaledVector(ab, -q.dot(ab) / ab.lengthSq()).length();
+      });
+      d.sort((p, q) => p - q);
+      const k = local.length % 3;
+      radii.setComponent(k, Math.max(radii.getComponent(k), d.length ? d[Math.floor(d.length * 0.9)] : 0.07));
+      // Into the frame of the bone it moves with.
+      local.push(c.applyMatrix4(clothes.bindMatrix).applyMatrix4(sk.boneInverses[ids[seg]]));
+    }
+  }
+  return { local, radii };
+}
+
 /** A coat's skirt below the top's hem: a ring stack round the hips and legs,
  * built from the clothes in their bind pose (inside the top above its hem,
- * clear of the trousers below it, flaring toward the bottom) and skinned to
- * the pelvis and, more and more toward the bottom, to the thigh on its side,
- * so it swings with the stride. A suit jacket's fronts part below the button.
- * Drawn with the clothes' own material (it is "top" in the part mask), so the
- * coat's seams and edges run on down it: one more draw call. */
+ * clear of the trousers below it, easing toward the bottom into a smooth,
+ * slightly flared oval: the hem ring is level, its vertices evenly spaced).
+ * Skinned to the top's own weights at the hem, giving way downward to the
+ * pelvis and the thighs: the front panels follow the thigh on their side
+ * (the middle both), the back panels mostly the pelvis, all with a smooth
+ * falloff round the ring, so the hem swings without twisting or lifting.
+ * Where skinning leaves a thigh or a knee in it (the stride's forward thigh
+ * under the panel ahead of it), the shader moves the cloth out over the leg
+ * (see dressMaterial, and CoatLegs, set each pose).
+ * A suit jacket's fronts part below the button. Drawn with a copy of the
+ * clothes' material (it is "top" in the part mask), so the coat's seams and
+ * edges run on down it: one more draw call. */
 function buildCoat(clothes: SkinnedMesh, look: Look): SkinnedMesh {
   const g = clothes.geometry;
   const P = g.attributes.position;
@@ -1815,7 +1930,7 @@ function buildCoat(clothes: SkinnedMesh, look: Look): SkinnedMesh {
   const THIGH_L = bi("thigh_l");
   const THIGH_R = bi("thigh_r");
   const SEG = 40;
-  const CZ = 0.012;
+  const CZ = COAT_CZ;
   const bin = (x: number, z: number) => ((Math.round((Math.atan2(x, z - CZ) / TAU) * SEG) % SEG) + SEG) % SEG;
   /** Largest radius per angle of one part's vertices in a band of heights, widened to the neighbouring angles. */
   const profile = (part: number, y0: number, y1: number) => {
@@ -1864,43 +1979,92 @@ function buildCoat(clothes: SkinnedMesh, look: Look): SkinnedMesh {
   const part: number[] = [];
   const radius = new Float32Array(SEG);
   const tmpR = new Float32Array(SEG);
+  const fit = new Float32Array(SEG);
+  const arc = new Float32Array(SEG + 1);
   const wt = new Map<number, number>();
+  /** The ring's radius at any angle (linear between the samples). */
+  const radiusAt = (a: number) => {
+    const f = ((((a / TAU) * SEG) % SEG) + SEG) % SEG;
+    const k = Math.floor(f);
+    return radius[k] + (radius[(k + 1) % SEG] - radius[k]) * (f - k);
+  };
   for (const y of rows) {
     const t = clamp((0.9 - y) / (0.9 - bottom), 0, 1);
+    // From the top's hem shape to a smooth oval, over the first hand's breadth.
+    const ease = smooth(0, 1, (0.885 - y) / 0.2);
     const legs = y < 0.9 ? profile(1, y - 0.03, y + 0.03) : null;
     for (let j = 0; j < SEG; j++) {
       let r: number;
       if (y > 0.95) r = rTop[j] - 0.008;
       else if (y > 0.9) r = rHem[j] - 0.002;
-      else r = Math.max(rHem[j] + 0.006 + look.flare * t ** 1.4, legs![j] + 0.03 + 0.016 * t);
+      else r = Math.max(rHem[j] + 0.006 + look.flare * t ** 1.3, legs![j] + 0.03 + 0.016 * t);
       radius[j] = r;
     }
-    // Smooth round the ring: a coat hangs, it does not cling.
     if (y < 0.9) {
+      // Smooth round the ring: a coat hangs, it does not cling.
       for (let pass = 0; pass < 3; pass++) {
         for (let j = 0; j < SEG; j++) tmpR[j] = 0.5 * radius[j] + 0.25 * (radius[(j + 1) % SEG] + radius[(j + SEG - 1) % SEG]);
         radius.set(tmpR);
       }
+      // Lower down, an oval (the first harmonics) laid over all of it, so the
+      // hem line runs level and smooth, with no lobes where the legs are.
+      let lift = 0;
+      for (let j = 0; j < SEG; j++) fit[j] = 0;
+      for (let h = 0; h <= 2; h++) {
+        let c = 0;
+        let s = 0;
+        for (let j = 0; j < SEG; j++) {
+          const a = (j / SEG) * TAU * h;
+          c += radius[j] * Math.cos(a);
+          s += radius[j] * Math.sin(a);
+        }
+        const k = (h ? 2 : 1) / SEG;
+        for (let j = 0; j < SEG; j++) {
+          const a = (j / SEG) * TAU * h;
+          fit[j] += k * (c * Math.cos(a) + s * Math.sin(a));
+        }
+      }
+      for (let j = 0; j < SEG; j++) lift = Math.max(lift, radius[j] - fit[j]);
+      for (let j = 0; j < SEG; j++) radius[j] += (fit[j] + lift - radius[j]) * ease;
     }
-    for (let j = 0; j <= SEG; j++) {
-      const k = j % SEG;
-      const r = radius[k];
-      const a = (j / SEG) * TAU;
+    // Vertices evenly spaced along the ring (toward the hem; equal angles at the top, to meet the top's hem).
+    arc[0] = 0;
+    for (let j = 0; j < SEG; j++) {
+      const a0 = (j / SEG) * TAU;
+      const a1 = ((j + 1) / SEG) * TAU;
+      const r0 = radius[j];
+      const r1 = radius[(j + 1) % SEG];
+      arc[j + 1] = arc[j] + Math.hypot(r1 * Math.sin(a1) - r0 * Math.sin(a0), r1 * Math.cos(a1) - r0 * Math.cos(a0));
+    }
+    for (let j = 0, seg = 0; j <= SEG; j++) {
+      const s = (arc[SEG] * j) / SEG;
+      while (seg < SEG - 1 && arc[seg + 1] < s) seg++;
+      const even = ((seg + (s - arc[seg]) / Math.max(arc[seg + 1] - arc[seg], 1e-6)) / SEG) * TAU;
+      const a = j === SEG ? TAU : (j / SEG) * TAU + (even - (j / SEG) * TAU) * ease;
+      const r = radiusAt(a);
       const x = r * Math.sin(a);
       const z = CZ + r * Math.cos(a);
+      const k = bin(x, z);
       pos.push(x, y, z);
       const src = y > 0.95 ? atTop[k] : atHem[k];
       uv.push(UV.getX(atHem[k]), UV.getY(atHem[k]) - (0.9 - y) * 0.22);
       // The top's own weights at the hem, giving way toward the bottom to the
-      // pelvis and the thigh on its side (the middle between both).
-      const leg = smooth(0, 1, clamp((0.885 - y) / 0.25, 0, 1));
-      const wl = smooth(-0.55, 0.55, x / Math.max(r, 1e-3));
+      // pelvis and the thighs: a front panel follows the thigh on its side
+      // (the middle, both), a back panel mostly hangs from the pelvis.
+      const leg = smooth(0, 1, (0.885 - y) / 0.28);
+      const sa = Math.sin(a);
+      const ca = Math.cos(a);
+      const front = smooth(-0.55, 0.75, ca);
+      const follow = leg * (0.15 + 0.3 * front);
+      const sideL = smooth(-0.62, 0.62, sa);
+      const wl = follow * sideL;
+      const wr = follow * (1 - sideL);
       wt.clear();
       const add = (b: number, w: number) => w > 0 && wt.set(b, (wt.get(b) ?? 0) + w);
       for (let c = 0; c < 4; c++) add(SI.getComponent(src, c), SW.getComponent(src, c) * (1 - leg));
-      add(PELVIS, leg * 0.05);
-      add(THIGH_L, leg * 0.95 * wl);
-      add(THIGH_R, leg * 0.95 * (1 - wl));
+      add(PELVIS, leg - wl - wr);
+      add(THIGH_L, wl);
+      add(THIGH_R, wr);
       const top4 = [...wt.entries()].sort((p, q) => q[1] - p[1]).slice(0, 4);
       const sum = top4.reduce((acc, e) => acc + e[1], 0) || 1;
       for (let c = 0; c < 4; c++) {
@@ -1958,6 +2122,8 @@ interface Body {
   armIdle: { l: Quaternion[]; r: Quaternion[] };
   /** Thigh, calf, foot. */
   leg: { l: Bone[]; r: Bone[] };
+  /** A coat's skirt, its uniforms of the legs, and their points in the thighs' and calves' frames. */
+  coat: { mesh: SkinnedMesh; legs: CoatLegs; local: Vector3[] } | null;
   feet: [number, number];
   /** Animation time not yet given to the mixer (the far LOD poses less often). */
   pending: number;
@@ -2009,10 +2175,15 @@ function makeBody(rig: Rig, look: Look, phase: number): Body {
     face.parent!.add(mask);
     meshes.push(mask);
   }
+  let coatRig: Body["coat"] = null;
   if (look.hem > 0) {
     // The coat's skirt serves both levels of detail.
     const clothes = lods[0].find((m) => m.name === "clothes")!;
     const coat = buildCoat(clothes, look);
+    const shape = legShape(clothes);
+    const legs: CoatLegs = { joints: shape.local.map(() => new Vector3()), radii: shape.radii };
+    coat.material = dressMaterial("clothes", clothes.material as MeshStandardMaterial, look, fade, legs);
+    coatRig = { mesh: coat, legs, local: shape.local };
     coat.receiveShadow = true;
     coat.boundingSphere = bounds.clone();
     clothes.parent!.add(coat);
@@ -2062,6 +2233,7 @@ function makeBody(rig: Rig, look: Look, phase: number): Body {
     arm,
     armIdle,
     leg,
+    coat: coatRig,
     feet: [0, 0],
     pending: 0,
     lastRoot: new Matrix4(),
@@ -2469,6 +2641,16 @@ export function lanePeople(seed = 19): LanePeople {
     }
   };
 
+  /** A coat's legs: high on the thigh, the knee and down the calf, as posed, in the coat's model space. */
+  const coatLegs = (body: Body) => {
+    const c = body.coat!;
+    M.copy(c.mesh.matrixWorld).invert();
+    for (let i = 0; i < 6; i++) {
+      const [thigh, calf] = body.leg[i < 3 ? "l" : "r"];
+      c.legs.joints[i].copy(c.local[i]).applyMatrix4((i % 3 < 2 ? thigh : calf).matrixWorld).applyMatrix4(M);
+    }
+  };
+
   /** Pose one person's model and fill `mats` with their props' matrices. */
   function pose(p: Person, body: Body, t: number, dt: number): void {
     const L = p.look;
@@ -2493,6 +2675,7 @@ export function lanePeople(seed = 19): LanePeople {
     const bn = body.bone;
 
     legs(body, p.m);
+    if (body.coat) coatLegs(body);
 
     // Head: a glance at the player, eyes up to the shop window.
     turnWorld(bn.neck_01, UP, p.headYaw * 0.35);
