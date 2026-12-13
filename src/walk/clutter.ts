@@ -674,7 +674,7 @@ export function groundClutter(seed = 1): Group {
             // Water stands against the wall foot (the strip falls toward it).
             float atWall = smoothstep(${(STREET.half - 0.12).toFixed(2)}, ${(STREET.half - 0.02).toFixed(2)}, abs(vFilmXZ.x));
             filmWater = clamp(smoothstep(0.55, 0.75, n) + atWall * 0.6, 0.0, 1.0);
-            diffuseColor.a = mix(0.62, 0.86, filmWater);
+            diffuseColor.a = mix(0.7, 0.9, filmWater);
           }`,
         )
         .replace(

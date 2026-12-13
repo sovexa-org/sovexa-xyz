@@ -83,7 +83,9 @@
     try {
       useProbeData(assets.light);
       lab.fill.intensity = 0;
-      probeUniforms.probeGain.value = 1;
+      // A little under unity: the bake is the only ambient, and the lane
+      // should fall to near black away from its lamps and signs.
+      probeUniforms.probeGain.value = 0.75;
     } catch (error) {
       console.warn(error);
     }

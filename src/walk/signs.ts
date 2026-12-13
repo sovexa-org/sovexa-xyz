@@ -65,7 +65,7 @@ const HERO_INTENSITY = 1.6;
 /** Below this it is a shuttered shop's fascia: usually dark. */
 const CLOSED_INTENSITY = 0.8;
 /** Diffuse albedo of the face (milky acrylic or a neon's backer). */
-const ALBEDO = { acrylic: 0.55, neon: 0.3 };
+const ALBEDO = { acrylic: 0.45, neon: 0.3 };
 
 const hash = (a: number, b = 0) => {
   const x = Math.sin(a * 127.1 + b * 311.7) * 43758.5453;

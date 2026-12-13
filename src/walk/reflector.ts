@@ -216,7 +216,7 @@ const REFL_SAT = 1.2;
 /** Share of the lights' direct glossy lobe kept on damp tarmac and in water.
  * That lobe is round and broad on rough tarmac; the lamps and lit windows are
  * in the reflection target already, which smears them into streaks. */
-const DIRECT_SPEC = [0.3, 0.5];
+const DIRECT_SPEC = [0.25, 0.25];
 /** Albedo multiplier of fully damp tarmac (Lagarde: porous asphalt darkens
  * to roughly half when soaked). Standing water goes to WATER_DARK. */
 const DAMP_DARK = 0.68;

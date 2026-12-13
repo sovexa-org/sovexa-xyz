@@ -490,17 +490,16 @@ const AGEING = /* glsl */ `
   // the cut edge and the screws; the vertical laps and the bottom edge rust too.
   if (K_CORRODE > 0.0) {
     float sheetW = 0.82, sheetH = 1.8;
-    float col = floor(h / sheetW);
-    float ly = (y + 0.35 * wHash(vec2(col, 3.0))) / sheetH;
+    float ly = (y - 0.25) / sheetH;
     float below = (1.0 - fract(ly)) * sheetH; // metres below the lap above
     float lapLine = 1.0 - smoothstep(0.0, 0.02 + 0.02 * micro, below);
-    float lapRun = exp(-below / (0.1 + 0.45 * smoothstep(0.4, 0.75, fib)))
-      * smoothstep(0.4, 0.66, fib * 0.7 + fine * 0.3);
+    float strand = smoothstep(0.44, 0.7, fib * 0.75 + fine * 0.25);
+    float lapRun = exp(-below / (0.15 + 0.8 * strand)) * (0.25 + 0.75 * strand);
     float dv = (0.5 - abs(fract(h / sheetW) - 0.5)) * sheetW;
     float vLap = (1.0 - smoothstep(0.0, 0.02 + 0.04 * fine, dv)) * smoothstep(0.45, 0.6, fine);
     float bottom = 1.0 - smoothstep(0.04, 0.35 + 0.35 * fine, y);
-    float lapRust = clamp(lapLine * 0.6 + lapRun * 0.75 + vLap * 0.4 + bottom * 0.8, 0.0, 1.0) * K_CORRODE * amount;
-    diffuseColor.rgb *= mix(vec3(1.0), vec3(0.9, 0.52, 0.28), lapRust * 0.8);
+    float lapRust = clamp(lapLine * 0.6 + lapRun * 0.9 + vLap * 0.4 + bottom * 0.8, 0.0, 1.0) * K_CORRODE * min(1.0, amount * 1.6);
+    diffuseColor.rgb *= mix(vec3(1.0), vec3(0.9, 0.52, 0.28), lapRust * 0.9);
     diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.22, 0.09, 0.03) * (0.7 + 0.6 * micro), lapRust * lapRun * 0.3);
     wCover = max(wCover, lapRust);
   }

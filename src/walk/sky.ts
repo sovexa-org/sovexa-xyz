@@ -239,7 +239,7 @@ export function cloudSky(options: CloudSkyOptions = {}): CloudSky {
       scale: new Uniform(scale),
       drift: new Uniform(drift),
       billowShade: new Uniform(options.billowShade ?? 0.55),
-      glowZenith: new Uniform(options.glowZenith ?? new Color(0.011, 0.012, 0.016)),
+      glowZenith: new Uniform(options.glowZenith ?? new Color(0.014, 0.015, 0.02)),
       glowHorizon: new Uniform(options.glowHorizon ?? new Color(0.07, 0.045, 0.034)),
       gapZenith: new Uniform(options.gapZenith ?? new Color(0.005, 0.007, 0.013)),
       gapHorizon: new Uniform(options.gapHorizon ?? new Color(0.018, 0.02, 0.028)),

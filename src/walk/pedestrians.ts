@@ -47,15 +47,23 @@
  * umbrella-and-tote commuter and the rider pushing his bike, relaxed for the
  * others) played at the speed they travel, so the feet do not slide, and
  * cross-faded with the idle when they stop at a door or wait. After the mixer,
- * the arms are posed on top: two-bone IK holds the umbrella hand steady in
- * front of the chest with the fingers closed round the shaft (or on the
- * bike's bar), and a bag damps its arm's swing. Variety comes from per-person
+ * the legs and arms are posed on top: the rig's feet (free bones, set wide
+ * apart like its splayed bind pose) are brought in under the hips and the legs
+ * re-solved to them with two-bone IK, knees forward; two-bone IK holds the
+ * umbrella hand steady in front of the chest with the fingers closed round the
+ * shaft (or on the bike's bar), a bag damps its arm's swing, and a free arm's
+ * swing is damped and kept in by the side. Variety comes from per-person
  * materials (top, trousers, shoes, skin and hair tints), size and build, and
  * what they wear over the model: hood, flat cap, helmet, a mask fitted to the
- * face, the delivery box. Wet: hems soaked dark and glossy, damp hair, a sheen
+ * face, the delivery box. The model's long-sleeved top is tailored in the
+ * shader into a suit jacket, a trench coat, a zipped jacket or a raincoat
+ * (lapels, plackets, buttons, belt, pockets, seams and a weave in the normal;
+ * see TAILOR), and coats get a skirt below the hips skinned to the pelvis and
+ * thighs (see buildCoat). Wet: hems soaked dark and glossy, damp hair, a sheen
  * on the skin, glossy shoes, shoulders soaked on those without an umbrella.
  * They sample the baked light probes like the street, receive shadows and cast
- * none. Past 12 m a simplified set of meshes on the same skeleton is drawn.
+ * none. Past 12 m a simplified set of meshes on the same skeleton is drawn,
+ * and posed one frame in three (carried along rigidly in between).
  *
  * Umbrellas: a ribbed canopy with sagging panels and a scalloped rim, ribs and
  * tips, shaft and J handle; clear vinyl (translucent, clearcoat) or dark
@@ -67,9 +75,16 @@
  * fade on the model and the props alike, so everything stays opaque and cheap.
  *
  * Draw calls: six per visible person (skin, eyes, brows, hair, clothes,
- * shoes; seven with the mask), and for everyone together: worn and carried
- * props (1), vinyl canopies (1), dark canopies (1), drips and splashes (1),
- * blob shadows (1). Nothing casts shadows. */
+ * shoes; one more for a mask, one more for a coat's skirt), and for everyone together:
+ * worn and carried props (1), vinyl canopies (1), dark canopies (1), drips and
+ * splashes (1), blob shadows (1). Nothing casts shadows.
+ *
+ * Per frame on the CPU: one skeleton per person (shared by all its meshes, so
+ * the bone matrices are flattened and uploaded once), clips pruned of the
+ * tracks that never move, a clip that would not show not evaluated, nobody
+ * posed while faded out, the figures' matrices updated by the pose and skipped
+ * by the renderer's scene pass, only changed vertex ranges uploaded, and no
+ * allocation. */
 import {
   type AnimationAction,
   type AnimationClip,
