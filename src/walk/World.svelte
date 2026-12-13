@@ -13,6 +13,7 @@
   import { installProbes, probeUniforms, useProbeData } from "./probes";
   import { FilmEffect } from "./film";
   import { HaloEffect, MotionBlurEffect } from "./lens";
+  import { MistEffect } from "./mist";
   import { SanitizeEffect } from "./sanitize";
   import { buildStreet } from "./street";
   import type { Terminal } from "./layout";
@@ -137,8 +138,11 @@
   ao.configuration.halfRes = true;
   ao.setQualityMode("Medium");
   composer.addPass(ao);
-  // Mist glowing around the lamps, then the shutter smear and lens fringing.
-  composer.addPass(new EffectPass(camera, new HaloEffect(camera, lab.halos), new MotionBlurEffect(camera)));
+  // Shutter smear and lens fringing first, in a pass of their own: they
+  // resample the input image, which would drop any effect merged before them.
+  composer.addPass(new EffectPass(camera, new MotionBlurEffect(camera)));
+  // Then the wet air: drifting mist banks and the glow around each lamp.
+  composer.addPass(new EffectPass(camera, new MistEffect(camera, lab.halos), new HaloEffect(camera, lab.halos)));
   composer.addPass(
     new EffectPass(
       camera,
