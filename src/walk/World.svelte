@@ -188,8 +188,8 @@
   useTask((delta) => {
     const dt = Math.min(delta, 0.05);
     if (active) player.update(dt);
-    camera.position.set(player.x, player.y, player.z);
-    camera.rotation.set(player.pitch, player.yaw, 0);
+    camera.position.set(player.eyeX, player.eyeY, player.eyeZ);
+    camera.rotation.set(player.viewPitch, player.viewYaw, player.roll);
     camera.updateMatrixWorld();
 
     camera.getWorldDirection(forward);
