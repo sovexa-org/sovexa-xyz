@@ -94,8 +94,10 @@ const MAX_HALOS = 16;
 const halo = /* glsl */ `
   #define MAX_HALOS ${MAX_HALOS}
   uniform mat4 inverseViewProjection;
+  uniform mat4 viewProjection;
   uniform vec3 eye;
   uniform float density;
+  uniform float starGain;
   uniform int haloCount;
   uniform vec3 haloPosition[MAX_HALOS];
   uniform vec3 haloColor[MAX_HALOS];
@@ -108,6 +110,7 @@ const halo = /* glsl */ `
     float t = min(length(surface), 60.0);
     vec3 d = normalize(surface);
     vec3 glow = vec3(0.0);
+    vec3 stars = vec3(0.0);
     for (int i = 0; i < MAX_HALOS; i++) {
       if (i >= haloCount) break;
       vec3 l = haloPosition[i] - eye;
@@ -121,9 +124,30 @@ const halo = /* glsl */ `
         s *= smoothstep(cone.w, haloInner[i], c);
       }
       glow += haloColor[i] * s;
+
+      // A six-bladed aperture's diffraction star on lamps in plain view,
+      // hidden when something nearer covers the light (as tokyo-platform
+      // tests its sun against the depth buffer).
+      vec4 clip = viewProjection * vec4(haloPosition[i], 1.0);
+      if (clip.w > 0.2) {
+        vec2 luv = clip.xy / clip.w * 0.5 + 0.5;
+        if (all(greaterThan(luv, vec2(-0.05))) && all(lessThan(luv, vec2(1.05)))) {
+          float seen = 0.0;
+          for (int k = 0; k < 4; k++) {
+            vec2 o = vec2(k == 0 ? 1.0 : k == 1 ? -1.0 : 0.0, k == 2 ? 1.0 : k == 3 ? -1.0 : 0.0) * texelSize * 2.0;
+            seen += step(clip.w - 0.45, -getViewZ(readDepth(clamp(luv + o, 0.0, 1.0))));
+          }
+          float facing = cone.w > -1.5 ? smoothstep(cone.w - 0.35, haloInner[i], dot(normalize(eye - haloPosition[i]), cone.xyz)) : 1.0;
+          vec2 r = (uv - luv) * vec2(texelSize.y / texelSize.x, 1.0);
+          float lr = length(r);
+          float a = atan(r.y, r.x);
+          float star = pow(abs(cos(a * 3.0 + 0.4)), 90.0) * exp(-22.0 * lr) + 0.6 * exp(-120.0 * lr);
+          stars += haloColor[i] / (clip.w * clip.w) * star * starGain * 0.25 * seen * facing;
+        }
+      }
     }
     // Isotropic phase 1/4pi, a little extra for the forward peak of droplets.
-    outputColor = vec4(inputColor.rgb + glow * density * 0.0796 * exp(-0.02 * t), inputColor.a);
+    outputColor = vec4(inputColor.rgb + glow * density * 0.0796 * exp(-0.02 * t) + stars, inputColor.a);
   }
 `;
 
@@ -140,8 +164,10 @@ export class HaloEffect extends Effect {
       attributes: EffectAttribute.DEPTH,
       uniforms: new Map<string, Uniform>([
         ["inverseViewProjection", new Uniform(new Matrix4())],
+        ["viewProjection", new Uniform(new Matrix4())],
         ["eye", new Uniform(new Vector3())],
         ["density", new Uniform(density)],
+        ["starGain", new Uniform(1)],
         ["haloCount", new Uniform(0)],
         ["haloPosition", new Uniform(Array.from({ length: MAX_HALOS }, () => new Vector3()))],
         ["haloColor", new Uniform(Array.from({ length: MAX_HALOS }, () => new Vector3()))],
@@ -155,7 +181,9 @@ export class HaloEffect extends Effect {
 
   override update(): void {
     const cam = this.camera;
-    this.matrix.multiplyMatrices(cam.projectionMatrix, cam.matrixWorldInverse).invert();
+    this.matrix.multiplyMatrices(cam.projectionMatrix, cam.matrixWorldInverse);
+    this.uniforms.get("viewProjection")!.value.copy(this.matrix);
+    this.matrix.invert();
     this.uniforms.get("inverseViewProjection")!.value.copy(this.matrix);
     this.uniforms.get("eye")!.value.copy(cam.position);
 

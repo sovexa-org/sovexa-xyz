@@ -95,6 +95,76 @@ const fragment = /* glsl */ `
   }
 `;
 
+const SPLASHES = 1400;
+const SPLASH_RADIUS = 8;
+
+// Where a drop lands, a crown of droplets jumps up and falls back within a
+// tenth of a second. Each splash reappears somewhere new every cycle.
+const splashVertex = /* glsl */ `
+  attribute vec4 seed;
+  uniform float time;
+  uniform vec3 center;
+  uniform float halfStreet;
+  varying vec2 vUv;
+  varying vec3 vWorld;
+  varying float vLife;
+
+  float hash(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
+
+  void main() {
+    float cycles = time * (1.2 + 1.6 * seed.w) + seed.z;
+    float cell = floor(cycles);
+    vLife = fract(cycles) / 0.16;
+    float R = ${SPLASH_RADIUS.toFixed(1)};
+    vec2 jitter = vec2(hash(seed.xy + cell), hash(seed.yx - cell * 1.7));
+    vec3 base = vec3(center.x + (jitter.x * 2.0 - 1.0) * R, 0.012, center.z + (jitter.y * 2.0 - 1.0) * R);
+    float inside = step(abs(base.x), halfStreet) * step(vLife, 1.0);
+    float size = (0.05 + 0.04 * seed.w) * inside;
+    vUv = position.xy + 0.5;
+    vec3 toEye = cameraPosition - base;
+    vec3 side = normalize(vec3(-toEye.z, 0.0, toEye.x));
+    vec3 p = base + side * position.x * size * 2.0 + vec3(0.0, 1.0, 0.0) * vUv.y * size;
+    vWorld = p;
+    gl_Position = projectionMatrix * viewMatrix * vec4(p, 1.0);
+  }
+`;
+
+const splashFragment = /* glsl */ `
+  #define LIGHTS ${LIGHTS}
+  uniform vec3 ambient;
+  uniform int lightCount;
+  uniform vec3 lightPosition[LIGHTS];
+  uniform vec3 lightColor[LIGHTS];
+  uniform float brightness;
+  varying vec2 vUv;
+  varying vec3 vWorld;
+  varying float vLife;
+
+  void main() {
+    if (vLife > 1.0) discard;
+    float t = vLife;
+    float a = 0.0;
+    for (int k = 0; k < 5; k++) {
+      float f = float(k) / 4.0 - 0.5;
+      vec2 drop = vec2(0.5 + f * 0.9 * t, 4.0 * t * (1.0 - t) * (0.75 - abs(f)) * 1.2 + 0.04);
+      vec2 d = (vUv - drop) * vec2(2.0, 1.0);
+      a += exp(-dot(d, d) * 900.0);
+    }
+    // The flattened ring at the foot of the crown.
+    a += 0.5 * exp(-pow((vUv.y - 0.03) * 30.0, 2.0)) * smoothstep(0.5 * t + 0.05, 0.5 * t, abs(vUv.x - 0.5)) * (1.0 - t);
+    vec3 light = ambient;
+    vec3 view = normalize(vWorld - cameraPosition);
+    for (int i = 0; i < LIGHTS; i++) {
+      if (i >= lightCount) break;
+      vec3 l = lightPosition[i] - vWorld;
+      float d2 = dot(l, l);
+      float forward = max(dot(view, l * inversesqrt(d2)), 0.0);
+      light += lightColor[i] * (0.4 + 2.0 * pow(forward, 6.0)) / (d2 + 0.25);
+    }
+    gl_FragColor = vec4(light * a * brightness * (1.0 - t * 0.5), 1.0);
+  }
+`;
+
 export function drizzle(halos: Light[], halfStreet: number) {
   const geometry = new InstancedBufferGeometry();
   const quad = new PlaneGeometry(1, 1);
@@ -131,6 +201,39 @@ export function drizzle(halos: Light[], halfStreet: number) {
   const lines = new Mesh(geometry, material);
   lines.frustumCulled = false;
   lines.renderOrder = 10;
+
+  const splashGeometry = new InstancedBufferGeometry();
+  splashGeometry.index = quad.index;
+  splashGeometry.setAttribute("position", quad.getAttribute("position"));
+  const splashSeeds = new Float32Array(SPLASHES * 4);
+  for (let i = 0; i < splashSeeds.length; i++) splashSeeds[i] = Math.random();
+  splashGeometry.setAttribute("seed", new InstancedBufferAttribute(splashSeeds, 4));
+  splashGeometry.instanceCount = SPLASHES;
+  const u0 = material.uniforms;
+  const splashMaterial = new ShaderMaterial({
+    vertexShader: splashVertex,
+    fragmentShader: splashFragment,
+    // Shared uniform objects: the splashes follow the same clock and lights.
+    uniforms: {
+      time: u0.time,
+      center: u0.center,
+      halfStreet: u0.halfStreet,
+      ambient: u0.ambient,
+      lightCount: u0.lightCount,
+      lightPosition: u0.lightPosition,
+      lightColor: u0.lightColor,
+      brightness: { value: 0.5 },
+    },
+    transparent: true,
+    depthWrite: false,
+    blending: AdditiveBlending,
+    side: DoubleSide,
+    fog: false,
+  });
+  const splashes = new Mesh(splashGeometry, splashMaterial);
+  splashes.frustumCulled = false;
+  splashes.renderOrder = 10;
+  lines.add(splashes);
 
   let time = 0;
   const v = new Vector3();
