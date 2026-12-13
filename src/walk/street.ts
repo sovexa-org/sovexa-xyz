@@ -53,6 +53,7 @@ import {
 } from "./layout";
 import { floorReflection, reflective } from "./reflector";
 import { drizzle } from "./rain";
+import { steam } from "./steam";
 import { bicycle, menuBoard } from "./props";
 import { weathered } from "./weathering";
 import { roomWindow, tickInteriors } from "./interior";
@@ -111,6 +112,7 @@ export function buildStreet(assets: Assets, scene: Scene): Street {
   scene.fog = new FogExp2("#2a3144", 0.016);
   const root = new Group();
   const halos: Light[] = [];
+  const vents: Vector3[] = [];
   const rand = stream(20261213);
   const animated: ((t: number, dt: number) => void)[] = [];
 
@@ -405,6 +407,8 @@ export function buildStreet(assets: Assets, scene: Scene): Street {
 
     if (lot.kind === "izakaya" || lot.kind === "yakitori" || lot.kind === "kissa" || lot.kind === "ramen") {
       const warm = lot.kind === "kissa" ? "#ffd59a" : "#ffb874";
+      // Kitchen exhaust above the door.
+      if (lot.kind === "ramen" || lot.kind === "yakitori") vents.push(local(L / 2 - 0.55, 2.95, 0.3));
       // Sliding doors: frosted, lit from inside, behind a timber lattice.
       const interior = document.createElement("canvas");
       interior.width = 256;
@@ -962,6 +966,8 @@ export function buildStreet(assets: Assets, scene: Scene): Street {
   root.add(intro);
 
   const rain = drizzle(halos, STREET.half - 0.15);
+  const plume = steam(vents);
+  root.add(plume.mesh);
   root.add(rain.lines);
 
   let time = 0;
@@ -970,6 +976,7 @@ export function buildStreet(assets: Assets, scene: Scene): Street {
     rainTime.value = time;
     tickInteriors(time);
     rain.update(dt, px, pz);
+    plume.update(time);
     for (const fn of animated) fn(time, dt);
     for (const p of painters) {
       const near = Math.hypot(px - p.terminal.x, pz - p.terminal.z) < 10;
@@ -978,5 +985,5 @@ export function buildStreet(assets: Assets, scene: Scene): Street {
     }
   }
 
-  return { root, screens, update, transient: [rain.lines, reflector], fill, halos };
+  return { root, screens, update, transient: [rain.lines, plume.mesh, reflector], fill, halos };
 }

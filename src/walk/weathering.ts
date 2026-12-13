@@ -75,7 +75,7 @@ export function weathered(material: MeshStandardMaterial, w: Weather): void {
     shader.fragmentShader = shader.fragmentShader
       .replace(
         "#include <common>",
-        "#include <common>\nuniform sampler2D grime;\nuniform float floorH;\nuniform float amount;\nvarying vec3 vWorldPos;",
+        "#include <common>\nuniform sampler2D grime;\nuniform float floorH;\nuniform float amount;\nvarying vec3 vWorldPos;\nfloat wetness = 0.0;",
       )
       .replace(
         "#include <map_fragment>",
@@ -94,12 +94,19 @@ export function weathered(material: MeshStandardMaterial, w: Weather): void {
           float dirt = clamp(runs * 0.55 + base * 0.45 + (blotch - 0.5) * 0.5 + (fine - 0.5) * 0.25, 0.0, 1.0);
           diffuseColor.rgb *= mix(vec3(1.0), vec3(0.58, 0.56, 0.52), dirt * amount);
           diffuseColor.rgb *= 0.92 + 0.16 * blotch;
+          // Wet: the splash zone at the foot of every wall soaks dark and
+          // glossy, with a ragged top edge; fresh runs below the ledges
+          // are damp too. Water darkens a surface by filling its pores.
+          float splash = 1.0 - smoothstep(0.18, 0.42, y + (fine - 0.5) * 0.35 + (blotch - 0.5) * 0.2);
+          wetness = clamp(max(splash, runs * 0.55), 0.0, 1.0);
+          diffuseColor.rgb *= mix(1.0, 0.62, wetness);
         }`,
       )
       .replace(
         "#include <roughnessmap_fragment>",
         `#include <roughnessmap_fragment>
-        roughnessFactor = clamp(roughnessFactor * (0.9 + 0.2 * texture2D(grime, vWorldPos.zy * 0.2).r), 0.05, 1.0);`,
+        roughnessFactor = clamp(roughnessFactor * (0.9 + 0.2 * texture2D(grime, vWorldPos.zy * 0.2).r), 0.05, 1.0);
+        roughnessFactor = mix(roughnessFactor, min(roughnessFactor, 0.22), wetness);`,
       );
   };
   material.customProgramCacheKey = () => `weathered-${w.floor}-${w.amount}`;
