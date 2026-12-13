@@ -1,0 +1,2227 @@
+/** People in the lane: now and then someone walks in from the near street,
+ * comes out of a shop or a block of flats, and walks the lane under the rain.
+ *
+ * Five regulars, each with a few errands:
+ *  - a salaryman in a charcoal suit with a clear vinyl umbrella and a
+ *    briefcase, going home into the flats on the left or coming out of the
+ *    flats on the right;
+ *  - a woman in a beige trench and a mask, dark umbrella, tote on her
+ *    shoulder, in or out of the kissa, or into the yakitori;
+ *  - a delivery rider pushing a mamachari with a box on his back, who stops at
+ *    a block of flats, waits and turns back;
+ *  - someone in an olive raincoat with the hood up, hands in pockets, who walks
+ *    to the end, looks at the Sovexa window for a while and turns back, or
+ *    goes into the ramen shop;
+ *  - an older regular in a quilted jacket and flat cap with a clear umbrella,
+ *    who closes it under the eave and slides into the izakaya or the ramen
+ *    shop (or comes out of the izakaya).
+ *
+ * Paths: rails along the lane at |x| = 1.45 (1.3 for the rider, whose bike is
+ * on his right, toward the middle), clear of every collider in layout.ts and
+ * umbrellas.ts, with rounded corners into the doors and round the corners of
+ * the near street. A person follows the rail with a lateral offset that the
+ * avoidance sets: anything ahead within 4.5 m (the player, another person, a
+ * bike) is passed with a smooth sidestep when the lane has room at that point,
+ * otherwise they slow and stop about a metre short; a hard check never lets a
+ * step bring them within 0.72 m of the player. Blocked for 6 s, they give up:
+ * turn round and leave, or go back indoors. At most two are out at once.
+ *
+ * Bodies: original low-poly figures built from elliptical ring stacks (coat
+ * with a skirt that follows the thighs, tapered limbs, shoes, head with jaw,
+ * nose, ears and hair or hood, cap or helmet), skinned on the CPU to 21 rigid
+ * or two-bone-blended joints: a walk cycle with hip and knee swing, heel
+ * strike and toe-off, pelvis height from the stance leg (so the body bobs),
+ * pelvis and chest counter-rotation, arm swing; the umbrella hand is placed by
+ * two-bone IK, the umbrella rides a lagging spring and tips away from anyone
+ * passing close; bags swing on a lag. Wet hems and cuffs are darker and
+ * glossier (vertex colour and per-vertex roughness).
+ *
+ * Umbrellas: a ribbed canopy with sagging panels and a scalloped rim, ribs and
+ * tips, shaft and J handle; clear vinyl (translucent, clearcoat) or dark
+ * fabric, both beaded with a droplet normal map. They close and lower before a
+ * door and open on the way out. Drips run off the rib tips and footsteps
+ * splash (one line-segment pool). Blob shadows sit under people and the bike.
+ *
+ * Appearing and vanishing (near street out of sight, doorways) uses a dithered
+ * fade, so everything stays opaque and cheap.
+ *
+ * Draw calls: bodies (1), vinyl canopies (1), dark canopies (1), drips and
+ * splashes (1), blob shadows (1). Nothing casts shadows; bodies receive them. */
+import {
+  BoxGeometry,
+  BufferAttribute,
+  BufferGeometry,
+  Color,
+  type ColorRepresentation,
+  CylinderGeometry,
+  DataTexture,
+  DoubleSide,
+  DynamicDrawUsage,
+  Group,
+  LinearFilter,
+  LinearMipmapLinearFilter,
+  LineBasicMaterial,
+  LineSegments,
+  type Material,
+  Matrix4,
+  Mesh,
+  MeshBasicMaterial,
+  MeshPhysicalMaterial,
+  MeshStandardMaterial,
+  type Object3D,
+  Quaternion,
+  RepeatWrapping,
+  RGBAFormat,
+  SphereGeometry,
+  TorusGeometry,
+  Vector2,
+  Vector3,
+} from "three";
+import { type Box, colliders } from "./layout";
+import { rainyPropColliders } from "./umbrellas";
+
+export interface LanePeople {
+  /** World-space group; add it at the origin. */
+  group: Group;
+  /** Advance people, umbrellas, drips. `t` elapsed seconds, `dt` frame step, player ground position. */
+  tick(t: number, dt: number, playerX: number, playerZ: number): void;
+  /** Hide these for reflection captures and the GI bake. */
+  transient: Object3D[];
+}
+
+/* ------------------------------------------------------------------ utils */
+
+type Rng = () => number;
+
+function mulberry(seed: number): Rng {
+  let a = seed >>> 0 || 1;
+  return () => {
+    a = (a + 0x6d2b79f5) >>> 0;
+    let t = a;
+    t = Math.imul(t ^ (t >>> 15), t | 1);
+    t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
+}
+
+const range = (rng: Rng, a: number, b: number) => a + (b - a) * rng();
+const clamp = (x: number, a: number, b: number) => Math.min(b, Math.max(a, x));
+const smooth = (a: number, b: number, x: number) => {
+  const t = clamp((x - a) / (b - a), 0, 1);
+  return t * t * (3 - 2 * t);
+};
+const TAU = Math.PI * 2;
+const wrapPi = (a: number) => a - TAU * Math.round(a / TAU);
+const bump = (x: number, c: number, w: number) => Math.exp(-((wrapPi(x - c) / w) ** 2));
+
+const UP = new Vector3(0, 1, 0);
+const DOWN = new Vector3(0, -1, 0);
+const XAXIS = new Vector3(1, 0, 0);
+const ZAXIS = new Vector3(0, 0, 1);
+
+/* ------------------------------------------------------------------ plan */
+
+/** The near cross street: people walk along its lane-side edge, out of sight past |x| = 4.6. */
+const NEAR_Z = 14.45;
+const SPAWN_X = 4.6;
+/** Lane rails (|x|): walkers and the rider (whose bike is on his right, toward the middle). */
+const RAIL_X = 1.45;
+const BIKE_X = 1.3;
+/** The facades' gutter strip begins here; the walls at |x| = 3. */
+const KERB_X = 2.68;
+const PLAYER_R = 0.35;
+/** Never closer than this to the player (centre to centre). */
+const HARD = 0.72;
+const LOOK = 4.5;
+const MARGIN = 0.42;
+const MAX_OUT = 2;
+
+interface Door {
+  side: -1 | 1;
+  z: number;
+  /** |x| under the eave or portal canopy, where umbrellas are closed or opened. */
+  eave: number;
+  /** Seconds to slide or unlock the door. */
+  pause: number;
+}
+
+/** Door centres (street.ts: eateries' sliding doors at the lot centre, flats'
+ * entrances at lot-local x = L/2 - 1.3), kept clear of menu boards and stands. */
+const DOORS = {
+  izakaya: { side: -1, z: -1.6, eave: 2.25, pause: 0.7 },
+  kissa: { side: 1, z: -8.5, eave: 2.25, pause: 0.7 },
+  ramen: { side: -1, z: -19.3, eave: 2.25, pause: 0.7 },
+  yakitori: { side: 1, z: -20.0, eave: 2.25, pause: 0.7 },
+  flatsL: { side: -1, z: -26.7, eave: 2.0, pause: 1.3 },
+  flatsR: { side: 1, z: -25.3, eave: 2.0, pause: 1.3 },
+} satisfies Record<string, Door>;
+type DoorName = keyof typeof DOORS;
+
+const groundAt = (x: number, z: number) => (z < 14 ? 0.04 * smooth(KERB_X - 0.05, KERB_X + 0.05, Math.abs(x)) : 0);
+
+/* ------------------------------------------------------------------ rails */
+
+interface Rail {
+  x: Float32Array;
+  z: Float32Array;
+  s: Float32Array;
+  len: number;
+}
+
+interface RailPoint {
+  x: number;
+  z: number;
+  hx: number;
+  hz: number;
+}
+
+/** A polyline with its corners rounded (quadratic, up to `radius`), sampled every 5 cm. */
+function makeRail(pts: [number, number][], radius = 0.8): Rail {
+  const out: [number, number][] = [pts[0]];
+  const push = (x: number, z: number) => {
+    const [px, pz] = out[out.length - 1];
+    const d = Math.hypot(x - px, z - pz);
+    const n = Math.max(1, Math.ceil(d / 0.05));
+    for (let i = 1; i <= n; i++) out.push([px + ((x - px) * i) / n, pz + ((z - pz) * i) / n]);
+  };
+  for (let i = 1; i < pts.length - 1; i++) {
+    const [ax, az] = pts[i - 1];
+    const [px, pz] = pts[i];
+    const [bx, bz] = pts[i + 1];
+    const la = Math.hypot(px - ax, pz - az);
+    const lb = Math.hypot(bx - px, bz - pz);
+    const d = Math.min(radius, la / 2, lb / 2);
+    if (d < 1e-3) {
+      push(px, pz);
+      continue;
+    }
+    const sx = px + ((ax - px) / la) * d;
+    const sz = pz + ((az - pz) / la) * d;
+    const ex = px + ((bx - px) / lb) * d;
+    const ez = pz + ((bz - pz) / lb) * d;
+    push(sx, sz);
+    const n = Math.max(2, Math.ceil((2 * d) / 0.05));
+    for (let j = 1; j <= n; j++) {
+      const t = j / n;
+      const u = 1 - t;
+      out.push([u * u * sx + 2 * u * t * px + t * t * ex, u * u * sz + 2 * u * t * pz + t * t * ez]);
+    }
+  }
+  push(pts[pts.length - 1][0], pts[pts.length - 1][1]);
+  const x = new Float32Array(out.length);
+  const z = new Float32Array(out.length);
+  const s = new Float32Array(out.length);
+  out.forEach(([px, pz], i) => {
+    x[i] = px;
+    z[i] = pz;
+    if (i) s[i] = s[i - 1] + Math.hypot(px - out[i - 1][0], pz - out[i - 1][1]);
+  });
+  return { x, z, s, len: s[out.length - 1] };
+}
+
+function railAt(r: Rail, s: number, out: RailPoint): RailPoint {
+  const n = r.s.length;
+  const t = clamp(s, 0, r.len);
+  let lo = 0;
+  let hi = n - 1;
+  while (hi - lo > 1) {
+    const mid = (lo + hi) >> 1;
+    if (r.s[mid] <= t) lo = mid;
+    else hi = mid;
+  }
+  const seg = r.s[hi] - r.s[lo] || 1;
+  const f = (t - r.s[lo]) / seg;
+  out.x = r.x[lo] + (r.x[hi] - r.x[lo]) * f;
+  out.z = r.z[lo] + (r.z[hi] - r.z[lo]) * f;
+  // Heading over a short window, so it turns smoothly through the corners.
+  const a = Math.max(0, lo - 2);
+  const b = Math.min(n - 1, hi + 2);
+  const dx = r.x[b] - r.x[a];
+  const dz = r.z[b] - r.z[a];
+  const l = Math.hypot(dx, dz) || 1;
+  out.hx = dx / l;
+  out.hz = dz / l;
+  return out;
+}
+
+/** Arc length at the rail sample nearest (x, z). */
+function railS(r: Rail, x: number, z: number): number {
+  let best = 0;
+  let bd = Infinity;
+  for (let i = 0; i < r.s.length; i++) {
+    const d = (r.x[i] - x) ** 2 + (r.z[i] - z) ** 2;
+    if (d < bd) {
+      bd = d;
+      best = i;
+    }
+  }
+  return r.s[best];
+}
+
+/* --------------------------------------------------------------- skeleton */
+
+const PELVIS = 1;
+const CHEST = 2;
+const HEAD = 3;
+const L_THIGH = 4;
+const L_SHIN = 5;
+const L_FOOT = 6;
+const R_THIGH = 7;
+const R_SHIN = 8;
+const R_FOOT = 9;
+const L_UARM = 10;
+const L_FARM = 11;
+const L_HAND = 12;
+const R_UARM = 13;
+const R_FARM = 14;
+const R_HAND = 15;
+const UMB = 16;
+const BAG = 17;
+const BIKE = 18;
+const F_WHEEL = 19;
+const R_WHEEL = 20;
+const NB = 21;
+
+/** Rest joints for a 1.72 m figure facing +z (left is +x), metres. */
+const JOINT: Vector3[] = [];
+for (let i = 0; i < NB; i++) JOINT.push(new Vector3());
+JOINT[PELVIS].set(0, 0.96, 0);
+JOINT[CHEST].set(0, 1.16, 0);
+JOINT[HEAD].set(0, 1.5, 0);
+for (const s of [1, -1]) {
+  const [th, sh, ft, ua, fa, hd] = s > 0 ? [L_THIGH, L_SHIN, L_FOOT, L_UARM, L_FARM, L_HAND] : [R_THIGH, R_SHIN, R_FOOT, R_UARM, R_FARM, R_HAND];
+  JOINT[th].set(0.09 * s, 0.93, 0);
+  JOINT[sh].set(0.09 * s, 0.505, 0);
+  JOINT[ft].set(0.09 * s, 0.085, 0);
+  JOINT[ua].set(0.183 * s, 1.425, -0.01);
+  JOINT[fa].set(0.183 * s, 1.15, -0.01);
+  JOINT[hd].set(0.183 * s, 0.9, -0.01);
+}
+const LT = 0.425;
+const LS = 0.42;
+const ANK = 0.085;
+const LA = 0.275;
+const LF = 0.25;
+/** Bones whose geometry is authored in their own frame (not scaled by height). */
+const LOCAL_BONES = new Set([UMB, BAG, BIKE, F_WHEEL, R_WHEEL]);
+
+/* --------------------------------------------------------------- geometry */
+
+interface Ring {
+  y: number;
+  rx: number;
+  rz?: number;
+  x?: number;
+  z?: number;
+}
+
+/** A closed stack of elliptical rings, listed top to bottom, normals outward. */
+function rings(list: Ring[], seg = 14, capTop = true, capBottom = true): BufferGeometry {
+  const pos: number[] = [];
+  const idx: number[] = [];
+  for (const r of list) {
+    for (let j = 0; j < seg; j++) {
+      const a = (j / seg) * TAU;
+      pos.push((r.x ?? 0) + r.rx * Math.cos(a), r.y, (r.z ?? 0) + (r.rz ?? r.rx) * Math.sin(a));
+    }
+  }
+  for (let i = 0; i < list.length - 1; i++) {
+    for (let j = 0; j < seg; j++) {
+      const a = i * seg + j;
+      const b = i * seg + ((j + 1) % seg);
+      const c = (i + 1) * seg + j;
+      const d = (i + 1) * seg + ((j + 1) % seg);
+      idx.push(a, b, c, b, d, c);
+    }
+  }
+  if (capTop) {
+    const t = pos.length / 3;
+    const r = list[0];
+    pos.push(r.x ?? 0, r.y, r.z ?? 0);
+    for (let j = 0; j < seg; j++) idx.push(t, (j + 1) % seg, j);
+  }
+  if (capBottom) {
+    const t = pos.length / 3;
+    const L = list.length - 1;
+    const r = list[L];
+    pos.push(r.x ?? 0, r.y, r.z ?? 0);
+    for (let j = 0; j < seg; j++) idx.push(t, L * seg + j, L * seg + ((j + 1) % seg));
+  }
+  const g = new BufferGeometry();
+  g.setAttribute("position", new BufferAttribute(new Float32Array(pos), 3));
+  g.setIndex(idx);
+  g.computeVertexNormals();
+  return g;
+}
+
+/** A tapered limb hanging from (x, top, z), rounded at both ends. */
+function limb(x: number, top: number, z: number, len: number, r0: number, r1: number, mid = (r0 + r1) / 2, depth = 1): BufferGeometry {
+  const R = (y: number, r: number): Ring => ({ y, rx: r, rz: r * depth, x, z });
+  return rings(
+    [R(top + r0 * 0.75, r0 * 0.45), R(top + r0 * 0.4, r0 * 0.88), R(top, r0), R(top - len * 0.35, mid), R(top - len, r1), R(top - len - r1 * 0.4, r1 * 0.88), R(top - len - r1 * 0.78, r1 * 0.4)],
+    10,
+  );
+}
+
+function ellipsoid(rx: number, ry: number, rz: number, cx: number, cy: number, cz: number, ws = 14, hs = 10, thetaLength = Math.PI, phiStart = 0, phiLength = TAU): BufferGeometry {
+  const g = new SphereGeometry(1, ws, hs, phiStart, phiLength, 0, thetaLength);
+  g.applyMatrix4(new Matrix4().makeScale(rx, ry, rz).setPosition(cx, cy, cz));
+  return g;
+}
+
+/** A cylinder from a to b. */
+function tube(a: Vector3, b: Vector3, r0: number, r1 = r0, seg = 6): BufferGeometry {
+  const d = b.clone().sub(a);
+  const len = d.length();
+  const g = new CylinderGeometry(r1, r0, len, seg, 1, false);
+  const q = new Quaternion().setFromUnitVectors(UP, d.normalize());
+  g.applyMatrix4(new Matrix4().compose(a.clone().add(b).multiplyScalar(0.5), q, new Vector3(1, 1, 1)));
+  return g;
+}
+
+function box(w: number, h: number, d: number, x: number, y: number, z: number, rx = 0): BufferGeometry {
+  const g = new BoxGeometry(w, h, d);
+  g.applyMatrix4(new Matrix4().makeRotationX(rx).setPosition(x, y, z));
+  return g;
+}
+
+/** Turn a shell inside out (for the inner face of a hood). */
+function flip(g: BufferGeometry): BufferGeometry {
+  const idx = g.index!.array;
+  const out: number[] = [];
+  for (let i = 0; i < idx.length; i += 3) out.push(idx[i], idx[i + 2], idx[i + 1]);
+  g.setIndex(out);
+  const n = g.attributes.normal;
+  for (let i = 0; i < n.count; i++) n.setXYZ(i, -n.getX(i), -n.getY(i), -n.getZ(i));
+  return g;
+}
+
+/** Vertex data for one draw call's share of one person. */
+interface PartData {
+  pos: Float32Array;
+  nrm: Float32Array;
+  /** Positions and normals with the umbrella closed (equal to pos/nrm elsewhere). */
+  cpos: Float32Array;
+  cnrm: Float32Array;
+  col: Float32Array;
+  rough: Float32Array;
+  uv: Float32Array;
+  b0: Uint8Array;
+  b1: Uint8Array;
+  w: Float32Array;
+  idx: Uint32Array;
+  count: number;
+}
+
+type BoneSpec = number | ((p: Vector3) => [number, number, number]);
+interface AddOpts {
+  bone: BoneSpec;
+  color: ColorRepresentation | ((p: Vector3, n: Vector3) => Color);
+  rough: number | ((p: Vector3, n: Vector3) => number);
+  /** Map an open-umbrella vertex (and normal) to its closed place, in place. */
+  closed?: (p: Vector3, n: Vector3) => void;
+}
+
+class Acc {
+  pos: number[] = [];
+  nrm: number[] = [];
+  cpos: number[] = [];
+  cnrm: number[] = [];
+  col: number[] = [];
+  rough: number[] = [];
+  uv: number[] = [];
+  b0: number[] = [];
+  b1: number[] = [];
+  w: number[] = [];
+  idx: number[] = [];
+  constructor(private k: number) {}
+
+  add(geo: BufferGeometry, o: AddOpts): void {
+    if (!geo.attributes.normal) geo.computeVertexNormals();
+    const pa = geo.attributes.position;
+    const na = geo.attributes.normal;
+    const ua = geo.attributes.uv;
+    const base = this.pos.length / 3;
+    const v = new Vector3();
+    const n = new Vector3();
+    const cv = new Vector3();
+    const cn = new Vector3();
+    const c = new Color();
+    for (let i = 0; i < pa.count; i++) {
+      v.fromBufferAttribute(pa, i);
+      n.fromBufferAttribute(na, i);
+      const [b0, b1, w] = typeof o.bone === "number" ? [o.bone, o.bone, 0] : o.bone(v);
+      if (typeof o.color === "function") c.copy(o.color(v, n));
+      else c.set(o.color);
+      const r = typeof o.rough === "function" ? o.rough(v, n) : o.rough;
+      cv.copy(v);
+      cn.copy(n);
+      o.closed?.(cv, cn);
+      const s = LOCAL_BONES.has(b0) ? 1 : this.k;
+      this.pos.push(v.x * s, v.y * s, v.z * s);
+      this.cpos.push(cv.x * s, cv.y * s, cv.z * s);
+      this.nrm.push(n.x, n.y, n.z);
+      this.cnrm.push(cn.x, cn.y, cn.z);
+      this.col.push(c.r, c.g, c.b);
+      this.rough.push(r);
+      this.uv.push(ua ? ua.getX(i) : 0, ua ? ua.getY(i) : 0);
+      this.b0.push(b0);
+      this.b1.push(b1);
+      this.w.push(w);
+    }
+    if (geo.index) for (let i = 0; i < geo.index.count; i++) this.idx.push(base + geo.index.getX(i));
+    else for (let i = 0; i < pa.count; i++) this.idx.push(base + i);
+    geo.dispose();
+  }
+
+  data(): PartData {
+    return {
+      pos: new Float32Array(this.pos),
+      nrm: new Float32Array(this.nrm),
+      cpos: new Float32Array(this.cpos),
+      cnrm: new Float32Array(this.cnrm),
+      col: new Float32Array(this.col),
+      rough: new Float32Array(this.rough),
+      uv: new Float32Array(this.uv),
+      b0: new Uint8Array(this.b0),
+      b1: new Uint8Array(this.b1),
+      w: new Float32Array(this.w),
+      idx: new Uint32Array(this.idx),
+      count: this.pos.length / 3,
+    };
+  }
+}
+
+/* ------------------------------------------------------------------ looks */
+
+type Hair = "short" | "bob" | "cap" | "hood" | "helmet";
+type Role = "salaryman" | "woman" | "rider" | "hood" | "regular";
+
+interface Look {
+  role: Role;
+  height: number;
+  speed: number;
+  coat: string;
+  coatRough: number;
+  hem: number;
+  flare: number;
+  bulk: number;
+  trousers: string;
+  trouserRough: number;
+  shoes: string;
+  boots: boolean;
+  skin: string;
+  hair: Hair;
+  hairColor: string;
+  umbrella: "clear" | "dark" | null;
+  umbrellaColor: string;
+  bag: "briefcase" | "tote" | "box" | null;
+  bike: boolean;
+  /** Arm pose for the hand without the umbrella. */
+  pockets: boolean;
+  thinLegs: boolean;
+  trips: Trip[];
+}
+
+type Trip = `in:${DoorName}` | `out:${DoorName}` | `deliver:${"flatsL" | "flatsR"}` | "far";
+
+const LOOKS: Look[] = [
+  {
+    role: "salaryman", height: 1.73, speed: 1.42, coat: "#26282e", coatRough: 0.78, hem: 0.74, flare: 0.012, bulk: 0,
+    trousers: "#1e2026", trouserRough: 0.72, shoes: "#0c0c0e", boots: false, skin: "#c39a7d", hair: "short", hairColor: "#141210",
+    umbrella: "clear", umbrellaColor: "#e6eef2", bag: "briefcase", bike: false, pockets: false, thinLegs: false,
+    trips: ["in:flatsL", "out:flatsR"],
+  },
+  {
+    role: "woman", height: 1.6, speed: 1.22, coat: "#8a7859", coatRough: 0.7, hem: 0.5, flare: 0.07, bulk: -0.012,
+    trousers: "#1b1819", trouserRough: 0.5, shoes: "#17120f", boots: true, skin: "#d2a98d", hair: "bob", hairColor: "#2b1d16",
+    umbrella: "dark", umbrellaColor: "#1c2338", bag: "tote", bike: false, pockets: false, thinLegs: true,
+    trips: ["out:kissa", "in:kissa", "in:yakitori"],
+  },
+  {
+    role: "rider", height: 1.76, speed: 1.02, coat: "#1f2b39", coatRough: 0.36, hem: 0.82, flare: 0.0, bulk: 0.018,
+    trousers: "#121417", trouserRough: 0.34, shoes: "#3a3a3d", boots: false, skin: "#b88c6c", hair: "helmet", hairColor: "#2a2d32",
+    umbrella: null, umbrellaColor: "#000000", bag: "box", bike: true, pockets: false, thinLegs: false,
+    trips: ["deliver:flatsR", "deliver:flatsL"],
+  },
+  {
+    role: "hood", height: 1.68, speed: 1.34, coat: "#46503e", coatRough: 0.3, hem: 0.58, flare: 0.06, bulk: 0.008,
+    trousers: "#23252b", trouserRough: 0.7, shoes: "#121212", boots: true, skin: "#c9a083", hair: "hood", hairColor: "#46503e",
+    umbrella: null, umbrellaColor: "#000000", bag: null, bike: false, pockets: true, thinLegs: false,
+    trips: ["far", "in:ramen"],
+  },
+  {
+    role: "regular", height: 1.66, speed: 1.12, coat: "#2a2f29", coatRough: 0.62, hem: 0.8, flare: 0.0, bulk: 0.022,
+    trousers: "#4a4a4d", trouserRough: 0.78, shoes: "#1b1612", boots: false, skin: "#bf9376", hair: "cap", hairColor: "#3b352d",
+    umbrella: "clear", umbrellaColor: "#dde8ee", bag: null, bike: false, pockets: false, thinLegs: false,
+    trips: ["in:izakaya", "in:ramen", "out:izakaya"],
+  },
+];
+
+/** The umbrella hand: right for everyone carrying one. */
+const UMB_SIDE = -1;
+
+/** Clear canopy: radius, apex height above the grip, drop to the rim. */
+const CANOPY_R = 0.52;
+const APEX = 0.88;
+const DROP = 0.27;
+
+/** Canopy height at fraction v of the radius, angle a (8 ribs). */
+function canopyPoint(v: number, a: number, out: Vector3): Vector3 {
+  const g = Math.abs(Math.sin(4 * a)); // 0 on a rib, 1 mid-panel
+  const r = CANOPY_R * v * (1 - 0.05 * g * v);
+  const y = APEX - DROP * v ** 1.7 - 0.02 * g * Math.sin(Math.PI * v) + 0.03 * g * v ** 6;
+  return out.set(r * Math.cos(a), y, r * Math.sin(a));
+}
+
+/** Where a canopy point goes when the umbrella is closed: folded down the shaft. */
+function closeCanopy(p: Vector3, n: Vector3): void {
+  const r = Math.hypot(p.x, p.z);
+  const a = Math.atan2(p.z, p.x);
+  const v = clamp(r / CANOPY_R, 0, 1.05);
+  const g = Math.abs(Math.sin(4 * a));
+  const rc = 0.008 + 0.03 * Math.sin(Math.PI * Math.min(v, 1) * 0.85 + 0.15) * (0.55 + 0.45 * g);
+  const below = APEX - p.y;
+  const yc = APEX + 0.005 - v * 0.6 - below * 0.1;
+  p.set(rc * Math.cos(a), yc, rc * Math.sin(a));
+  n.set(Math.cos(a), 0.12, Math.sin(a)).normalize();
+}
+
+interface Built {
+  body: PartData;
+  vinyl: PartData;
+  canopy: PartData;
+}
+
+function buildPerson(look: Look): Built {
+  const k = look.height / 1.72;
+  const body = new Acc(k);
+  const vinyl = new Acc(k);
+  const canopy = new Acc(k);
+  const C = (hex: string) => new Color(hex);
+  const tmp = new Color();
+  const wetBand = (y: number, hem: number, band = 0.12) => 1 - smooth(hem, hem + band, y);
+  const covered = look.umbrella !== null;
+
+  // ---- coat / jacket: chest and pelvis blended, skirt following the thighs
+  const coatC = C(look.coat);
+  const b = look.bulk;
+  const torso: Ring[] = [
+    { y: 1.505, rx: 0.06, rz: 0.056 },
+    { y: 1.48, rx: 0.1 + b * 0.3, rz: 0.074, z: -0.005 },
+    { y: 1.455, rx: 0.165 + b, rz: 0.095 + b * 0.5, z: -0.01 },
+    { y: 1.43, rx: 0.205 + b, rz: 0.112 + b * 0.7, z: -0.012 },
+    { y: 1.39, rx: 0.218 + b, rz: 0.124 + b, z: -0.01 },
+    { y: 1.33, rx: 0.212 + b, rz: 0.132 + b, z: -0.004 },
+    { y: 1.22, rx: 0.196 + b, rz: 0.132 + b },
+    { y: 1.1, rx: 0.178 + b, rz: 0.121 + b },
+    { y: 0.98, rx: 0.188 + b, rz: 0.126 + b },
+    { y: 0.9, rx: 0.198 + b, rz: 0.131 + b },
+  ];
+  const hem = look.hem;
+  for (const t of [0.34, 0.67, 1]) {
+    const y = 0.9 - (0.9 - hem) * t;
+    if (y < 0.9 - 1e-3) torso.push({ y, rx: 0.198 + b + look.flare * t, rz: 0.131 + b + look.flare * 0.85 * t });
+  }
+  torso.push({ y: hem + 0.012, rx: 0.19 + b + look.flare, rz: 0.124 + b + look.flare * 0.85 });
+  const coatBone = (p: Vector3): [number, number, number] => {
+    if (p.y >= 0.97) return [PELVIS, CHEST, smooth(0.98, 1.16, p.y)];
+    const w = smooth(0.94, Math.min(hem, 0.7), p.y) * 0.8 * smooth(0.0, 0.11, Math.abs(p.x));
+    return [PELVIS, p.x >= 0 ? L_THIGH : R_THIGH, w];
+  };
+  const quilted = look.role === "regular";
+  const coatColor = (p: Vector3, n: Vector3) => {
+    tmp.copy(coatC);
+    if (quilted) tmp.multiplyScalar(0.86 + 0.14 * Math.abs(Math.sin(p.y * 34)));
+    if (look.role === "woman" && Math.abs(p.y - 1.08) < 0.022) tmp.multiplyScalar(0.62); // belt
+    if (look.role === "rider" && Math.abs(p.y - 1.17) < 0.018) tmp.setRGB(0.55, 0.57, 0.6); // reflective band
+    tmp.multiplyScalar(1 - 0.38 * wetBand(p.y, hem));
+    if (!covered && n.y > 0.35) tmp.multiplyScalar(0.8);
+    return tmp;
+  };
+  const coatRough = (p: Vector3, n: Vector3) => {
+    let r = look.coatRough * (1 - 0.35 * wetBand(p.y, hem));
+    if (!covered && n.y > 0.35) r *= 0.55;
+    return r;
+  };
+  body.add(rings(torso, 18), { bone: coatBone, color: coatColor, rough: coatRough });
+
+  // Shirt and tie in the jacket's opening.
+  if (look.role === "salaryman") {
+    body.add(ellipsoid(0.05, 0.085, 0.012, 0, 1.39, 0.122, 8, 6), { bone: CHEST, color: "#d9dadc", rough: 0.6 });
+    body.add(box(0.034, 0.24, 0.012, 0, 1.3, 0.131, -0.08), { bone: CHEST, color: "#3a1418", rough: 0.5 });
+  }
+  if (look.role === "woman") {
+    // Collar turned up.
+    body.add(rings([{ y: 1.545, rx: 0.075, rz: 0.07 }, { y: 1.5, rx: 0.085, rz: 0.08 }, { y: 1.47, rx: 0.1, rz: 0.085 }], 14, false, false), {
+      bone: CHEST, color: coatC.clone().multiplyScalar(0.9), rough: 0.7,
+    });
+  }
+  if (look.bag === "box") {
+    // Insulated delivery box on the back, and its shoulder straps.
+    body.add(box(0.42, 0.44, 0.27, 0, 1.22, -0.27), { bone: CHEST, color: (p) => tmp.set(p.y > 1.43 ? "#3b3d41" : "#1d1e21"), rough: 0.45 });
+    for (const s of [1, -1]) body.add(box(0.045, 0.34, 0.014, 0.1 * s, 1.3, 0.135, -0.12), { bone: CHEST, color: "#1a1a1c", rough: 0.6 });
+  }
+
+  // ---- legs
+  const trouC = C(look.trousers);
+  const legScale = look.thinLegs ? 0.82 : 1;
+  for (const s of [1, -1]) {
+    const x = 0.09 * s;
+    const [th, sh, ft] = s > 0 ? [L_THIGH, L_SHIN, L_FOOT] : [R_THIGH, R_SHIN, R_FOOT];
+    const trouserColor = (p: Vector3) => tmp.copy(trouC).multiplyScalar(1 - 0.4 * wetBand(p.y, 0.08, 0.16));
+    const trouserRough = (p: Vector3) => look.trouserRough * (1 - 0.35 * wetBand(p.y, 0.08, 0.16));
+    body.add(
+      rings(
+        [
+          { y: 1.0, rx: 0.06 * legScale, x },
+          { y: 0.97, rx: 0.085 * legScale, x },
+          { y: 0.9, rx: 0.088 * legScale, x },
+          { y: 0.75, rx: 0.076 * legScale, x },
+          { y: 0.57, rx: 0.06 * legScale, x },
+          { y: 0.505, rx: 0.056 * legScale, x },
+          { y: 0.48, rx: 0.05 * legScale, x },
+          { y: 0.46, rx: 0.03 * legScale, x },
+        ],
+        10,
+      ),
+      { bone: th, color: trouserColor, rough: trouserRough },
+    );
+    const cuff = look.thinLegs ? 0.038 : 0.052;
+    body.add(
+      rings(
+        [
+          { y: 0.555, rx: 0.035 * legScale, x },
+          { y: 0.535, rx: 0.054 * legScale, x },
+          { y: 0.42, rx: 0.056 * legScale, x, z: -0.006 },
+          { y: 0.27, rx: 0.046 * legScale, x },
+          { y: 0.12, rx: (look.thinLegs ? 0.034 : 0.05) * legScale, x },
+          { y: 0.075, rx: cuff * legScale, x },
+          { y: 0.07, rx: 0.02, x },
+        ],
+        10,
+      ),
+      { bone: sh, color: trouserColor, rough: trouserRough },
+    );
+    // Shoes (and boot shafts), glossy with wet.
+    const shoeC = C(look.shoes);
+    const shoeRough = look.role === "rider" ? 0.55 : 0.28;
+    body.add(ellipsoid(0.046, 0.04, 0.115, x, 0.04, 0.06, 10, 7), { bone: ft, color: shoeC, rough: shoeRough });
+    body.add(ellipsoid(0.044, 0.05, 0.07, x, 0.052, -0.02, 10, 7), { bone: ft, color: shoeC, rough: shoeRough });
+    if (look.boots) {
+      body.add(limb(x, 0.24, 0, 0.17, 0.05 * legScale + 0.006, 0.046, undefined, 1.05), { bone: sh, color: shoeC, rough: 0.25 });
+    }
+  }
+
+  // ---- arms
+  for (const s of [1, -1]) {
+    const x = 0.183 * s;
+    const [ua, fa, hd] = s > 0 ? [L_UARM, L_FARM, L_HAND] : [R_UARM, R_FARM, R_HAND];
+    const sleeve = (p: Vector3, n: Vector3) => {
+      tmp.copy(coatC);
+      if (quilted) tmp.multiplyScalar(0.86 + 0.14 * Math.abs(Math.sin(p.y * 34)));
+      if (!covered && n.y > 0.35) tmp.multiplyScalar(0.8);
+      return tmp;
+    };
+    body.add(limb(x, 1.43, -0.01, 0.29, 0.06 + b * 0.6, 0.049 + b * 0.5), { bone: ua, color: sleeve, rough: look.coatRough });
+    body.add(limb(x, 1.16, -0.01, 0.245, 0.049 + b * 0.5, 0.043 + b * 0.4), { bone: fa, color: sleeve, rough: look.coatRough });
+    const grip = (look.umbrella && s === UMB_SIDE) || (look.bag === "briefcase" && s === 1) || (look.bike && s === -1);
+    if (grip) body.add(ellipsoid(0.036, 0.05, 0.045, x, 0.855, 0.0, 10, 8), { bone: hd, color: look.skin, rough: 0.55 });
+    else body.add(ellipsoid(0.027, 0.078, 0.046, x, 0.835, 0.0, 10, 8), { bone: hd, color: look.skin, rough: 0.55 });
+  }
+
+  // ---- head
+  const skin = look.skin;
+  body.add(limb(0, 1.56, 0.0, 0.1, 0.044, 0.048), { bone: HEAD, color: skin, rough: 0.55 });
+  body.add(ellipsoid(0.083, 0.106, 0.097, 0, 1.628, 0.008, 16, 12), { bone: HEAD, color: skin, rough: 0.5 });
+  body.add(ellipsoid(0.066, 0.058, 0.07, 0, 1.566, 0.03, 12, 8), { bone: HEAD, color: skin, rough: 0.5 });
+  body.add(ellipsoid(0.013, 0.022, 0.018, 0, 1.612, 0.103, 6, 5), { bone: HEAD, color: skin, rough: 0.5 });
+  for (const s of [1, -1]) body.add(ellipsoid(0.012, 0.027, 0.019, 0.083 * s, 1.618, 0.0, 6, 5), { bone: HEAD, color: skin, rough: 0.5 });
+  const hairC = C(look.hairColor);
+  const tilt = (g: BufferGeometry, a: number, cy: number) => {
+    g.translate(0, -cy, 0);
+    g.applyMatrix4(new Matrix4().makeRotationX(a));
+    g.translate(0, cy, 0);
+    return g;
+  };
+  switch (look.hair) {
+    case "short":
+      body.add(tilt(ellipsoid(0.09, 0.113, 0.105, 0, 1.636, -0.002, 16, 10, Math.PI * 0.56), -0.42, 1.636), { bone: HEAD, color: hairC, rough: 0.5 });
+      break;
+    case "bob": {
+      body.add(tilt(ellipsoid(0.095, 0.114, 0.108, 0, 1.636, -0.006, 16, 12, Math.PI * 0.6), -0.32, 1.636), { bone: HEAD, color: hairC, rough: 0.45 });
+      // The back and sides fall to the jaw, open at the face.
+      body.add(ellipsoid(0.1, 0.12, 0.108, 0, 1.6, -0.008, 16, 10, Math.PI * 0.78, Math.PI / 2 + 1.05, TAU - 2.1), { bone: HEAD, color: hairC, rough: 0.45 });
+      // Mask.
+      body.add(ellipsoid(0.072, 0.048, 0.052, 0, 1.574, 0.062, 12, 8, Math.PI, Math.PI / 2 - 1.2, 2.4), { bone: HEAD, color: "#e4e6e8", rough: 0.85 });
+      break;
+    }
+    case "cap":
+      body.add(tilt(ellipsoid(0.088, 0.112, 0.104, 0, 1.632, 0, 14, 10, Math.PI * 0.55), -0.35, 1.632), { bone: HEAD, color: "#6b6b6b", rough: 0.6 });
+      body.add(ellipsoid(0.1, 0.07, 0.118, 0, 1.672, 0.01, 16, 8, Math.PI * 0.5), { bone: HEAD, color: hairC, rough: 0.8 });
+      body.add(ellipsoid(0.075, 0.01, 0.06, 0, 1.677, 0.1, 12, 4), { bone: HEAD, color: hairC.clone().multiplyScalar(0.8), rough: 0.8 });
+      break;
+    case "helmet":
+      body.add(ellipsoid(0.112, 0.105, 0.135, 0, 1.655, -0.006, 16, 10, Math.PI * 0.52), { bone: HEAD, color: hairC, rough: 0.22 });
+      body.add(box(0.2, 0.012, 0.03, 0, 1.655, 0.12, 0.3), { bone: HEAD, color: "#15171a", rough: 0.4 });
+      break;
+    case "hood": {
+      // A thick hood shell open at the face, with a stiff peak.
+      const open = 1.15;
+      const shell = () => ellipsoid(1, 1, 1, 0, 0, 0, 18, 12, Math.PI * 0.78, Math.PI / 2 + open, TAU - 2 * open);
+      const place = (g: BufferGeometry, sc: number) => g.applyMatrix4(new Matrix4().makeScale(0.122 * sc, 0.138 * sc, 0.13 * sc).setPosition(0, 1.632, -0.016));
+      const hoodColor = (_p: Vector3, n: Vector3) => tmp.copy(coatC).multiplyScalar(n.y > 0.3 ? 0.78 : 1);
+      body.add(place(shell(), 1), { bone: HEAD, color: hoodColor, rough: 0.26 });
+      body.add(place(flip(shell()), 0.93), { bone: HEAD, color: coatC.clone().multiplyScalar(0.5), rough: 0.6 });
+      body.add(tilt(ellipsoid(0.085, 0.07, 0.11, 0, 1.68, -0.01, 14, 8, Math.PI * 0.5), -0.3, 1.66), { bone: HEAD, color: "#18140f", rough: 0.5 });
+      body.add(box(0.15, 0.012, 0.05, 0, 1.742, 0.1, 0.35), { bone: HEAD, color: coatC, rough: 0.3 });
+      break;
+    }
+  }
+
+  // ---- bags (BAG bone, authored at the pivot)
+  if (look.bag === "briefcase") {
+    const handle = new TorusGeometry(0.042, 0.008, 6, 10, Math.PI);
+    handle.rotateY(Math.PI / 2);
+    handle.translate(0, -0.05, 0);
+    body.add(handle, { bone: BAG, color: "#141415", rough: 0.4 });
+    body.add(box(0.085, 0.29, 0.4, 0, -0.195, 0), { bone: BAG, color: "#101012", rough: 0.42 });
+    body.add(box(0.088, 0.02, 0.405, 0, -0.08, 0), { bone: BAG, color: "#2a2a2c", rough: 0.3 });
+  } else if (look.bag === "tote") {
+    for (const z of [0.06, -0.06]) body.add(box(0.008, 0.4, 0.025, 0.035, -0.2, z), { bone: BAG, color: "#9c927c", rough: 0.85 });
+    body.add(box(0.075, 0.36, 0.36, 0.05, -0.55, 0), { bone: BAG, color: (p) => tmp.set("#b3a88f").multiplyScalar(1 - 0.35 * wetBand(p.y, -0.73, 0.06)), rough: 0.9 });
+  }
+
+  // ---- umbrella (UMB bone: grip at the origin, shaft up +y)
+  if (look.umbrella) {
+    const clear = look.umbrella === "clear";
+    const plastic = clear ? "#e7ecee" : "#141416";
+    const metal = clear ? "#c9cfd3" : "#2a2b2e";
+    const grip = new CylinderGeometry(0.0135, 0.0135, 0.15, 8);
+    grip.translate(0, -0.05, 0);
+    body.add(grip, { bone: UMB, color: plastic, rough: 0.3 });
+    const hook = new TorusGeometry(0.035, 0.012, 6, 10, Math.PI);
+    hook.rotateZ(Math.PI);
+    hook.rotateY(Math.PI / 2);
+    hook.translate(0, -0.125, 0.035);
+    body.add(hook, { bone: UMB, color: plastic, rough: 0.3 });
+    body.add(tube(new Vector3(0, 0.02, 0), new Vector3(0, APEX + 0.05, 0), 0.0065, 0.006, 6), { bone: UMB, color: metal, rough: 0.35 });
+    // Canopy: 8 panels, sagging between the ribs, the rim scalloped.
+    const NR = 8;
+    const SEG = 48;
+    const pos: number[] = [];
+    const uv: number[] = [];
+    const idx: number[] = [];
+    const p = new Vector3();
+    pos.push(0, APEX + 0.004, 0);
+    uv.push(0, 0);
+    for (let i = 1; i <= NR; i++) {
+      const v = i / NR;
+      for (let j = 0; j <= SEG; j++) {
+        const a = (j / SEG) * TAU;
+        canopyPoint(v, a, p);
+        pos.push(p.x, p.y, p.z);
+        uv.push((j / SEG) * 8, v * 2.6);
+      }
+    }
+    const row = SEG + 1;
+    for (let j = 0; j < SEG; j++) idx.push(0, 1 + j + 1, 1 + j);
+    for (let i = 0; i < NR - 1; i++) {
+      for (let j = 0; j < SEG; j++) {
+        const a = 1 + i * row + j;
+        const bb = a + 1;
+        const c = a + row;
+        const d = c + 1;
+        idx.push(a, bb, c, bb, d, c);
+      }
+    }
+    const cg = new BufferGeometry();
+    cg.setAttribute("position", new BufferAttribute(new Float32Array(pos), 3));
+    cg.setAttribute("uv", new BufferAttribute(new Float32Array(uv), 2));
+    cg.setIndex(idx);
+    cg.computeVertexNormals();
+    // The seam column: share normals across it so the canopy shades smoothly.
+    const n = cg.attributes.normal;
+    for (let i = 0; i < NR; i++) {
+      const a = 1 + i * row;
+      const bb = a + SEG;
+      const nx = n.getX(a) + n.getX(bb);
+      const ny = n.getY(a) + n.getY(bb);
+      const nz = n.getZ(a) + n.getZ(bb);
+      const l = Math.hypot(nx, ny, nz) || 1;
+      n.setXYZ(a, nx / l, ny / l, nz / l);
+      n.setXYZ(bb, nx / l, ny / l, nz / l);
+    }
+    const col = C(look.umbrellaColor);
+    (clear ? vinyl : canopy).add(cg, { bone: UMB, color: col, rough: 0.2, closed: closeCanopy });
+    // Ribs under the canopy, and their tips.
+    const q = new Vector3();
+    for (let r = 0; r < 8; r++) {
+      const a = (r / 8) * TAU;
+      for (let i = 0; i < 4; i++) {
+        canopyPoint(0.05 + (i / 4) * 0.95, a, p);
+        canopyPoint(0.05 + ((i + 1) / 4) * 0.95, a, q);
+        p.y -= 0.006;
+        q.y -= 0.006;
+        body.add(tube(p.clone(), q.clone(), 0.003, 0.003, 4), { bone: UMB, color: metal, rough: 0.35, closed: closeCanopy });
+      }
+      canopyPoint(1, a, p);
+      body.add(ellipsoid(0.007, 0.012, 0.007, p.x, p.y - 0.006, p.z, 5, 4), { bone: UMB, color: plastic, rough: 0.3, closed: closeCanopy });
+    }
+    // Runner and stretchers' hub on the shaft.
+    body.add(tube(new Vector3(0, APEX - 0.32, 0), new Vector3(0, APEX - 0.25, 0), 0.012, 0.01, 6), { bone: UMB, color: plastic, rough: 0.35 });
+  }
+
+  // ---- bicycle (BIKE / wheel bones, bike-local: centreline x = 0, +z forward)
+  if (look.bike) {
+    const frame = "#2e3a48";
+    const V = (x: number, y: number, z: number) => new Vector3(x, y, z);
+    const RA = V(0, 0.33, -0.55);
+    const FA = V(0, 0.33, 0.47);
+    const BB = V(0, 0.28, -0.08);
+    const ST = V(0, 0.78, -0.25);
+    const HTt = V(0, 0.86, 0.3);
+    const HTb = V(0, 0.68, 0.35);
+    const LOW = V(0, 0.42, 0.14);
+    const add = (g: BufferGeometry, c: string, r = 0.4) => body.add(g, { bone: BIKE, color: c, rough: r });
+    add(tube(BB, ST, 0.017), frame);
+    add(tube(BB, LOW, 0.02), frame);
+    add(tube(LOW, HTb, 0.02), frame);
+    add(tube(HTb, HTt, 0.021), frame);
+    for (const s of [1, -1]) {
+      add(tube(BB, V(0.045 * s, RA.y, RA.z), 0.009), frame);
+      add(tube(V(0, 0.74, -0.27), V(0.045 * s, RA.y, RA.z), 0.008), frame);
+      add(tube(HTb, V(0.045 * s, FA.y, FA.z), 0.011), "#8d939a", 0.3);
+    }
+    add(tube(HTt, V(0, 0.99, 0.27), 0.014), "#8d939a", 0.3);
+    add(tube(V(0, 0.99, 0.27), V(0.13, 0.995, 0.27), 0.011), "#8d939a", 0.3);
+    add(tube(V(0, 0.99, 0.27), V(-0.13, 0.995, 0.27), 0.011), "#8d939a", 0.3);
+    for (const s of [1, -1]) {
+      add(tube(V(0.13 * s, 0.995, 0.27), V(0.26 * s, 0.995, 0.19), 0.011), "#8d939a", 0.3);
+      add(tube(V(0.25 * s, 0.995, 0.196), V(0.3 * s, 0.995, 0.164), 0.017), "#111214", 0.6);
+    }
+    add(tube(ST, V(0, 0.9, -0.29), 0.012), "#8d939a", 0.3);
+    add(ellipsoid(0.075, 0.035, 0.13, 0, 0.93, -0.29, 10, 6), "#111113", 0.35);
+    // Mudguards, chain guard, rear rack, front basket.
+    for (const z of [RA.z, FA.z]) {
+      const g = new TorusGeometry(0.355, 0.022, 3, 18, 2.3);
+      g.applyMatrix4(new Matrix4().makeScale(1, 1, 1.6));
+      g.rotateZ(Math.PI / 2 - 1.15);
+      g.rotateY(Math.PI / 2);
+      g.translate(0, 0.33, z);
+      add(g, "#a4a9ae", 0.25);
+    }
+    add(box(0.012, 0.09, 0.46, 0.055, 0.31, -0.3), "#1d2026", 0.4);
+    add(box(0.15, 0.012, 0.32, 0, 0.73, -0.5), "#1d2026", 0.4);
+    add(tube(V(0, 0.73, -0.36), V(0.04, 0.4, -0.5), 0.006), "#1d2026");
+    const basket = "#26282b";
+    add(box(0.36, 0.008, 0.27, 0, 0.82, 0.52), basket);
+    add(box(0.36, 0.22, 0.008, 0, 0.92, 0.385), basket);
+    add(box(0.36, 0.22, 0.008, 0, 0.92, 0.655), basket);
+    for (const s of [1, -1]) add(box(0.008, 0.22, 0.27, 0.18 * s, 0.92, 0.52), basket);
+    // Wheels (own bones, axle at the origin).
+    for (const bone of [F_WHEEL, R_WHEEL]) {
+      const w = (g: BufferGeometry, c: string, r: number) => body.add(g, { bone, color: c, rough: r });
+      const tyre = new TorusGeometry(0.33, 0.022, 6, 32);
+      tyre.rotateY(Math.PI / 2);
+      w(tyre, "#0e0e0f", 0.45);
+      const rim = new TorusGeometry(0.305, 0.008, 4, 32);
+      rim.rotateY(Math.PI / 2);
+      w(rim, "#b9bec3", 0.2);
+      const hub = new CylinderGeometry(0.02, 0.02, 0.1, 8);
+      hub.rotateZ(Math.PI / 2);
+      w(hub, "#9aa0a6", 0.3);
+      for (let i = 0; i < 16; i++) {
+        const sp = box(0.003, 0.3, 0.003, (i % 2 ? 1 : -1) * 0.018, 0.155, 0);
+        sp.applyMatrix4(new Matrix4().makeRotationX((i / 16) * TAU));
+        w(sp, "#b9bec3", 0.25);
+      }
+    }
+  }
+
+  return { body: body.data(), vinyl: vinyl.data(), canopy: canopy.data() };
+}
+
+/* -------------------------------------------------------------- materials */
+
+/** Beads of rain on the canopies: a tileable normal map. */
+function dropletNormals(seed: number): DataTexture {
+  const n = 128;
+  const rng = mulberry(seed ^ 0x5eed);
+  const hgt = new Float32Array(n * n);
+  const bumpAt = (cx: number, cy: number, r: number, amp: number) => {
+    for (let y = Math.floor(cy - r); y <= cy + r; y++) {
+      for (let x = Math.floor(cx - r); x <= cx + r; x++) {
+        const d2 = ((x - cx) ** 2 + (y - cy) ** 2) / (r * r);
+        if (d2 >= 1) continue;
+        const i = ((y + n) % n) * n + ((x + n) % n);
+        hgt[i] = Math.max(hgt[i], amp * Math.pow(1 - d2, 0.6));
+      }
+    }
+  };
+  for (let i = 0; i < 260; i++) {
+    const r = 0.8 + Math.pow(rng(), 3) * 3.2;
+    bumpAt(rng() * n, rng() * n, r, r * 0.6);
+  }
+  for (let i = 0; i < 6; i++) {
+    let x = rng() * n;
+    let y = rng() * n;
+    const len = 10 + rng() * 30;
+    for (let t = 0; t < len; t++) {
+      bumpAt(x, y, 1.2, 0.8);
+      y += 1;
+      x += (rng() - 0.5) * 0.8;
+    }
+    bumpAt(x, y, 2.6, 1.8);
+  }
+  const data = new Uint8Array(n * n * 4);
+  const at = (x: number, y: number) => hgt[((y + n) % n) * n + ((x + n) % n)];
+  for (let y = 0; y < n; y++) {
+    for (let x = 0; x < n; x++) {
+      const dx = (at(x - 1, y) - at(x + 1, y)) * 0.9;
+      const dy = (at(x, y - 1) - at(x, y + 1)) * 0.9;
+      const l = Math.hypot(dx, dy, 1);
+      const i = (y * n + x) * 4;
+      data[i] = ((dx / l) * 0.5 + 0.5) * 255;
+      data[i + 1] = ((dy / l) * 0.5 + 0.5) * 255;
+      data[i + 2] = ((1 / l) * 0.5 + 0.5) * 255;
+      data[i + 3] = 255;
+    }
+  }
+  const tex = new DataTexture(data, n, n, RGBAFormat);
+  tex.wrapS = tex.wrapT = RepeatWrapping;
+  tex.generateMipmaps = true;
+  tex.minFilter = LinearMipmapLinearFilter;
+  tex.magFilter = LinearFilter;
+  tex.needsUpdate = true;
+  return tex;
+}
+
+/** A soft round blob, black with falling alpha. */
+function blobTexture(): DataTexture {
+  const n = 64;
+  const data = new Uint8Array(n * n * 4);
+  for (let y = 0; y < n; y++) {
+    for (let x = 0; x < n; x++) {
+      const r = Math.hypot((x + 0.5) / n - 0.5, (y + 0.5) / n - 0.5) * 2;
+      data[(y * n + x) * 4 + 3] = Math.round(255 * (1 - smooth(0.15, 1, r)) ** 1.6);
+    }
+  }
+  const tex = new DataTexture(data, n, n, RGBAFormat);
+  tex.magFilter = LinearFilter;
+  tex.minFilter = LinearFilter;
+  tex.needsUpdate = true;
+  return tex;
+}
+
+/** Per-vertex fade (dithered, or alpha for see-through materials) and, for the
+ * bodies, per-vertex roughness. */
+function patch(mat: MeshStandardMaterial, key: string, rough: boolean, alphaFade: boolean): void {
+  mat.onBeforeCompile = (shader) => {
+    shader.vertexShader = shader.vertexShader
+      .replace("#include <common>", `#include <common>\nattribute float aFade;\nvarying float vFade;\n${rough ? "attribute float aRough;\nvarying float vRough;" : ""}`)
+      .replace("#include <begin_vertex>", `#include <begin_vertex>\nvFade = aFade;\n${rough ? "vRough = aRough;" : ""}`);
+    let frag = shader.fragmentShader.replace("#include <common>", `#include <common>\nvarying float vFade;\n${rough ? "varying float vRough;" : ""}`);
+    frag = alphaFade
+      ? frag.replace("#include <color_fragment>", "#include <color_fragment>\ndiffuseColor.a *= vFade;")
+      : frag.replace(
+          "#include <clipping_planes_fragment>",
+          `#include <clipping_planes_fragment>
+          if (vFade < 0.999) {
+            float ign = fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(0.06711056, 0.00583715))));
+            if (ign >= vFade) discard;
+          }`,
+        );
+    if (rough) frag = frag.replace("#include <roughnessmap_fragment>", "float roughnessFactor = vRough;");
+    shader.fragmentShader = frag;
+  };
+  mat.customProgramCacheKey = () => `lane-people-${key}`;
+}
+
+/* ----------------------------------------------------------- dynamic mesh */
+
+interface Slot {
+  data: PartData;
+  /** First vertex of this person in the shared buffers. */
+  start: number;
+}
+
+/** One draw call's shared buffers, each person a fixed vertex range. */
+class Batch {
+  geo = new BufferGeometry();
+  pos: Float32Array;
+  nrm: Float32Array;
+  fade: Float32Array;
+  index: Uint32Array;
+  slots: Slot[] = [];
+  constructor(parts: PartData[], rough: boolean) {
+    let total = 0;
+    let tri = 0;
+    for (const d of parts) {
+      this.slots.push({ data: d, start: total });
+      total += d.count;
+      tri += d.idx.length;
+    }
+    const n = Math.max(total, 1);
+    this.pos = new Float32Array(n * 3);
+    this.nrm = new Float32Array(n * 3);
+    this.fade = new Float32Array(n);
+    const col = new Float32Array(n * 3);
+    const uv = new Float32Array(n * 2);
+    const ro = new Float32Array(n);
+    for (const s of this.slots) {
+      col.set(s.data.col, s.start * 3);
+      uv.set(s.data.uv, s.start * 2);
+      ro.set(s.data.rough, s.start);
+    }
+    this.index = new Uint32Array(Math.max(tri, 3));
+    const g = this.geo;
+    g.setAttribute("position", new BufferAttribute(this.pos, 3).setUsage(DynamicDrawUsage));
+    g.setAttribute("normal", new BufferAttribute(this.nrm, 3).setUsage(DynamicDrawUsage));
+    g.setAttribute("aFade", new BufferAttribute(this.fade, 1).setUsage(DynamicDrawUsage));
+    g.setAttribute("color", new BufferAttribute(col, 3));
+    g.setAttribute("uv", new BufferAttribute(uv, 2));
+    if (rough) g.setAttribute("aRough", new BufferAttribute(ro, 1));
+    g.setIndex(new BufferAttribute(this.index, 1));
+    g.setDrawRange(0, 0);
+  }
+
+  /** Draw only these people. */
+  show(active: boolean[]): void {
+    let n = 0;
+    this.slots.forEach((s, i) => {
+      if (!active[i]) return;
+      const src = s.data.idx;
+      for (let j = 0; j < src.length; j++) this.index[n + j] = src[j] + s.start;
+      n += src.length;
+    });
+    this.geo.setDrawRange(0, n);
+    this.geo.index!.needsUpdate = true;
+  }
+
+  /** Skin one person into the shared buffers. */
+  skin(i: number, mats: Float32Array, open: number, fade: number): void {
+    const { data: d, start } = this.slots[i];
+    if (!d.count) return;
+    const P = this.pos;
+    const N = this.nrm;
+    for (let v = 0; v < d.count; v++) {
+      const i3 = v * 3;
+      let px = d.pos[i3];
+      let py = d.pos[i3 + 1];
+      let pz = d.pos[i3 + 2];
+      let nx = d.nrm[i3];
+      let ny = d.nrm[i3 + 1];
+      let nz = d.nrm[i3 + 2];
+      const b0 = d.b0[v];
+      if (b0 === UMB && open < 1) {
+        px = d.cpos[i3] + (px - d.cpos[i3]) * open;
+        py = d.cpos[i3 + 1] + (py - d.cpos[i3 + 1]) * open;
+        pz = d.cpos[i3 + 2] + (pz - d.cpos[i3 + 2]) * open;
+        nx = d.cnrm[i3] + (nx - d.cnrm[i3]) * open;
+        ny = d.cnrm[i3 + 1] + (ny - d.cnrm[i3 + 1]) * open;
+        nz = d.cnrm[i3 + 2] + (nz - d.cnrm[i3 + 2]) * open;
+      }
+      let m = b0 * 16;
+      let ox = mats[m] * px + mats[m + 4] * py + mats[m + 8] * pz + mats[m + 12];
+      let oy = mats[m + 1] * px + mats[m + 5] * py + mats[m + 9] * pz + mats[m + 13];
+      let oz = mats[m + 2] * px + mats[m + 6] * py + mats[m + 10] * pz + mats[m + 14];
+      let mx = mats[m] * nx + mats[m + 4] * ny + mats[m + 8] * nz;
+      let my = mats[m + 1] * nx + mats[m + 5] * ny + mats[m + 9] * nz;
+      let mz = mats[m + 2] * nx + mats[m + 6] * ny + mats[m + 10] * nz;
+      const w = d.w[v];
+      if (w > 0) {
+        m = d.b1[v] * 16;
+        const u = 1 - w;
+        ox = ox * u + w * (mats[m] * px + mats[m + 4] * py + mats[m + 8] * pz + mats[m + 12]);
+        oy = oy * u + w * (mats[m + 1] * px + mats[m + 5] * py + mats[m + 9] * pz + mats[m + 13]);
+        oz = oz * u + w * (mats[m + 2] * px + mats[m + 6] * py + mats[m + 10] * pz + mats[m + 14]);
+        mx = mx * u + w * (mats[m] * nx + mats[m + 4] * ny + mats[m + 8] * nz);
+        my = my * u + w * (mats[m + 1] * nx + mats[m + 5] * ny + mats[m + 9] * nz);
+        mz = mz * u + w * (mats[m + 2] * nx + mats[m + 6] * ny + mats[m + 10] * nz);
+      }
+      const l = 1 / (Math.hypot(mx, my, mz) || 1);
+      const o3 = (start + v) * 3;
+      P[o3] = ox;
+      P[o3 + 1] = oy;
+      P[o3 + 2] = oz;
+      N[o3] = mx * l;
+      N[o3 + 1] = my * l;
+      N[o3 + 2] = mz * l;
+    }
+    this.fade.fill(fade, start, start + d.count);
+  }
+
+  /** Upload the ranges of the people drawn this frame. */
+  commit(active: boolean[]): void {
+    const attrs = [this.geo.attributes.position, this.geo.attributes.normal, this.geo.attributes.aFade] as BufferAttribute[];
+    for (const a of attrs) a.clearUpdateRanges();
+    this.slots.forEach((s, i) => {
+      if (!active[i] || !s.data.count) return;
+      for (const a of attrs) a.addUpdateRange(s.start * a.itemSize, s.data.count * a.itemSize);
+    });
+    for (const a of attrs) a.needsUpdate = true;
+  }
+}
+
+/* ---------------------------------------------------------------- people */
+
+interface Pause {
+  s: number;
+  time: number;
+}
+
+interface Leg {
+  rail: Rail;
+  end: "vanish" | "wait";
+  wait: number;
+  fadeIn: number;
+  fadeOut: number;
+  pauses: Pause[];
+  /** Umbrella wanted closed for s >= closeFrom or s < openFrom. */
+  closeFrom: number;
+  openFrom: number;
+  /** Before this s (coming out of a door), a long block sends them back in. */
+  emerging: number;
+  door: Door | null;
+  /** Slow to a stop at the end (door, waiting spot) rather than walking off. */
+  arrive: boolean;
+  lookUp: boolean;
+}
+
+interface Person {
+  look: Look;
+  k: number;
+  index: number;
+  active: boolean;
+  leg: Leg | null;
+  s: number;
+  off: number;
+  v: number;
+  x: number;
+  z: number;
+  yaw: number;
+  yawRate: number;
+  phase: number;
+  /** Walk amplitude 0..1. */
+  m: number;
+  pauseIdx: number;
+  pauseT: number;
+  waitT: number;
+  blockedT: number;
+  ghostT: number;
+  fade: number;
+  umbOpen: number;
+  umbLow: number;
+  ax: number;
+  az: number;
+  vax: number;
+  vaz: number;
+  bagA: number;
+  headYaw: number;
+  wheelA: number;
+  away: number;
+  cooldown: number;
+  lastTrip: string;
+  seed: number;
+  /** Lateral extents (left/right of the heading) and front/back, metres. */
+  eL: number;
+  eR: number;
+  front: number;
+  back: number;
+}
+
+function leg(pts: [number, number][], o: Partial<Leg> = {}): Leg {
+  return {
+    rail: makeRail(pts),
+    end: "vanish",
+    wait: 0,
+    fadeIn: 0,
+    fadeOut: 0,
+    pauses: [],
+    closeFrom: Infinity,
+    openFrom: -Infinity,
+    emerging: -1,
+    door: null,
+    arrive: false,
+    lookUp: false,
+    ...o,
+  };
+}
+
+/** From the near street (out of sight round the corner) to a lane rail at x = side * laneX. */
+const fromNear = (side: -1 | 1, laneX: number, rider: boolean): [number, number][] =>
+  rider
+    ? // Bike on his right: he comes along from +x with the bike toward the buildings.
+      [[SPAWN_X, NEAR_Z + 0.15], [1.2, NEAR_Z + 0.15], [side * laneX, 12.6]]
+    : [[side * SPAWN_X, NEAR_Z], [side * 2.15, NEAR_Z], [side * laneX, 12.8]];
+
+/** From a lane rail out to the near street. */
+const toNear = (side: -1 | 1, laneX: number, rider: boolean): [number, number][] =>
+  rider ? [[side * laneX, 12.6], [-1.2, NEAR_Z + 0.15], [-SPAWN_X, NEAR_Z + 0.15]] : [[side * laneX, 12.8], [side * 2.15, NEAR_Z], [side * SPAWN_X, NEAR_Z]];
+
+function doorIn(d: Door, from: [number, number][]): Leg {
+  const sd = d.side;
+  const pts: [number, number][] = [...from, [sd * RAIL_X, d.z + 0.75], [sd * 2.2, d.z], [sd * 2.62, d.z], [sd * 3.45, d.z]];
+  const L = leg(pts, { door: d, arrive: true });
+  const r = L.rail;
+  const sDoor = railS(r, sd * 2.62, d.z);
+  L.pauses = [{ s: sDoor, time: d.pause }];
+  L.closeFrom = railS(r, sd * 2.2, d.z) - 0.9;
+  L.fadeOut = r.len - railS(r, sd * 2.72, d.z);
+  return L;
+}
+
+function doorOut(d: Door, rider: boolean): Leg {
+  const sd = d.side;
+  const pts: [number, number][] = [[sd * 3.45, d.z], [sd * 2.62, d.z], [sd * d.eave, d.z], [sd * RAIL_X, d.z + 0.75], ...toNear(sd, RAIL_X, rider)];
+  const L = leg(pts, { door: d });
+  const r = L.rail;
+  const sOpen = railS(r, sd * d.eave, d.z);
+  L.pauses = [{ s: sOpen, time: 0.25 }];
+  L.openFrom = sOpen;
+  L.emerging = sOpen;
+  L.fadeIn = 0.75;
+  L.fadeOut = 0.8;
+  return L;
+}
+
+/** Turn round from (x, z) and leave by the near street, keeping left. */
+function uturn(x: number, z: number, rider: boolean): Leg {
+  const lx = rider ? BIKE_X : RAIL_X;
+  const pts: [number, number][] = [[x, z]];
+  if (z < 11.6) pts.push([lx, Math.min(z + 0.8, 11.6)]);
+  pts.push(...toNear(1, lx, rider));
+  if (pts.length > 1 && Math.hypot(pts[1][0] - x, pts[1][1] - z) < 0.05) pts.splice(1, 1);
+  return leg(pts, { fadeOut: 0.8 });
+}
+
+function tripLeg(trip: Trip, rng: Rng): Leg {
+  const [kind, where] = trip.split(":") as [string, DoorName | undefined];
+  if (kind === "in") {
+    const d = DOORS[where!];
+    return doorIn(d, fromNear(d.side, RAIL_X, false));
+  }
+  if (kind === "out") return doorOut(DOORS[where!], false);
+  if (kind === "deliver") {
+    const pts: [number, number][] =
+      where === "flatsR"
+        ? [...fromNear(-1, BIKE_X, true), [-BIKE_X, -21.5], [0.3, -25.3], [1.3, -25.3]]
+        : [...fromNear(-1, BIKE_X, true), [-BIKE_X, -25.9], [-1.4, -26.7], [-1.75, -26.7]];
+    return leg(pts, { end: "wait", wait: range(rng, 6, 10), arrive: true, fadeIn: 0.8 });
+  }
+  // far: walk to the end and look at the shop window.
+  return leg([...fromNear(-1, RAIL_X, false), [-RAIL_X, -39.5], [-0.45, -42.6], [-0.45, -43.55]], {
+    end: "wait",
+    wait: range(rng, 5, 9),
+    arrive: true,
+    lookUp: true,
+    fadeIn: 0.8,
+  });
+}
+
+/* ------------------------------------------------------------------- main */
+
+export function lanePeople(seed = 19): LanePeople {
+  const rng = mulberry(seed);
+  const group = new Group();
+  group.name = "lane-people";
+
+  // Obstacles: layout colliders and the rainy props, as boxes.
+  const boxes: Box[] = [...colliders(), ...rainyPropColliders().map(([minX, minZ, maxX, maxZ]) => ({ minX, minZ, maxX, maxZ }))];
+
+  // ---- people and their geometry
+  const people: Person[] = LOOKS.map((look, index) => ({
+    look,
+    k: look.height / 1.72,
+    index,
+    active: false,
+    leg: null,
+    s: 0,
+    off: 0,
+    v: 0,
+    x: 0,
+    z: 0,
+    yaw: 0,
+    yawRate: 0,
+    phase: rng() * TAU,
+    m: 0,
+    pauseIdx: 0,
+    pauseT: 0,
+    waitT: 0,
+    blockedT: 0,
+    ghostT: 0,
+    fade: 0,
+    umbOpen: 1,
+    umbLow: 0,
+    ax: 0,
+    az: 0,
+    vax: 0,
+    vaz: 0,
+    bagA: 0,
+    headYaw: 0,
+    wheelA: 0,
+    away: 0,
+    cooldown: 0,
+    lastTrip: "",
+    seed: rng() * 100,
+    eL: 0.3,
+    eR: look.bike ? 0.84 : 0.3,
+    front: look.bike ? 0.88 : 0.3,
+    back: look.bike ? 0.92 : 0.3,
+  }));
+  const built = LOOKS.map(buildPerson);
+  const bodyBatch = new Batch(built.map((b) => b.body), true);
+  const vinylBatch = new Batch(built.map((b) => b.vinyl), false);
+  const canopyBatch = new Batch(built.map((b) => b.canopy), false);
+
+  const drops = dropletNormals(seed);
+  const bodyMat = new MeshStandardMaterial({ vertexColors: true, roughness: 1, metalness: 0 });
+  patch(bodyMat, "body", true, false);
+  const vinylMat = new MeshPhysicalMaterial({
+    vertexColors: true,
+    roughness: 0.1,
+    metalness: 0,
+    transparent: true,
+    opacity: 0.3,
+    side: DoubleSide,
+    depthWrite: false,
+    normalMap: drops,
+    normalScale: new Vector2(0.7, 0.7),
+    clearcoat: 1,
+    clearcoatRoughness: 0.05,
+    ior: 1.5,
+  });
+  patch(vinylMat, "vinyl", false, true);
+  const canopyMat = new MeshPhysicalMaterial({
+    vertexColors: true,
+    roughness: 0.32,
+    metalness: 0,
+    side: DoubleSide,
+    normalMap: drops,
+    normalScale: new Vector2(0.55, 0.55),
+    clearcoat: 0.7,
+    clearcoatRoughness: 0.12,
+  });
+  patch(canopyMat, "canopy", false, false);
+
+  const meshes: Mesh[] = [];
+  const addMesh = (b: Batch, mat: Material, name: string, order = 0) => {
+    const mesh = new Mesh(b.geo, mat);
+    mesh.name = name;
+    mesh.frustumCulled = false;
+    mesh.castShadow = false;
+    mesh.receiveShadow = true;
+    mesh.renderOrder = order;
+    group.add(mesh);
+    meshes.push(mesh);
+    return mesh;
+  };
+  addMesh(bodyBatch, bodyMat, "lane-people-bodies");
+  addMesh(canopyBatch, canopyMat, "lane-people-canopies");
+  addMesh(vinylBatch, vinylMat, "lane-people-vinyl", 3);
+
+  // ---- blob shadows: a quad under each person and one under the bike
+  const NQ = people.length * 2;
+  const shPos = new Float32Array(NQ * 4 * 3);
+  const shCol = new Float32Array(NQ * 4 * 4).fill(1);
+  const shUv = new Float32Array(NQ * 4 * 2);
+  const shIdx: number[] = [];
+  for (let q = 0; q < NQ; q++) {
+    shUv.set([0, 0, 1, 0, 1, 1, 0, 1], q * 8);
+    const o = q * 4;
+    shIdx.push(o, o + 2, o + 1, o, o + 3, o + 2);
+  }
+  const shGeo = new BufferGeometry();
+  shGeo.setAttribute("position", new BufferAttribute(shPos, 3).setUsage(DynamicDrawUsage));
+  shGeo.setAttribute("color", new BufferAttribute(shCol, 4).setUsage(DynamicDrawUsage));
+  shGeo.setAttribute("uv", new BufferAttribute(shUv, 2));
+  shGeo.setIndex(shIdx);
+  const shadows = new Mesh(
+    shGeo,
+    new MeshBasicMaterial({ map: blobTexture(), vertexColors: true, transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -4 }),
+  );
+  shadows.name = "lane-people-shadows";
+  shadows.frustumCulled = false;
+  shadows.renderOrder = 1;
+  group.add(shadows);
+  let shN = 0;
+  const blob = (x: number, z: number, hx: number, hz: number, len: number, wid: number, alpha: number) => {
+    if (shN >= NQ) return;
+    const y = groundAt(x, z) + 0.006;
+    const rx = -hz;
+    const rz = hx;
+    const corners = [
+      [-wid, -len],
+      [wid, -len],
+      [wid, len],
+      [-wid, len],
+    ];
+    corners.forEach(([a, b], i) => {
+      shPos.set([x + rx * a + hx * b, y, z + rz * a + hz * b], (shN * 4 + i) * 3);
+      shCol.set([1, 1, 1, alpha], (shN * 4 + i) * 4);
+    });
+    shN++;
+  };
+
+  // ---- drips and splashes: short line segments
+  const MAXP = 120;
+  const pp = new Float32Array(MAXP * 3);
+  const pv = new Float32Array(MAXP * 3);
+  const plife = new Float32Array(MAXP);
+  const pkind = new Uint8Array(MAXP);
+  const lnPos = new Float32Array(MAXP * 6);
+  const lnCol = new Float32Array(MAXP * 8);
+  const lnGeo = new BufferGeometry();
+  lnGeo.setAttribute("position", new BufferAttribute(lnPos, 3).setUsage(DynamicDrawUsage));
+  lnGeo.setAttribute("color", new BufferAttribute(lnCol, 4).setUsage(DynamicDrawUsage));
+  const lines = new LineSegments(lnGeo, new LineBasicMaterial({ vertexColors: true, transparent: true, depthWrite: false }));
+  lines.name = "lane-people-drips";
+  lines.frustumCulled = false;
+  lines.renderOrder = 2;
+  group.add(lines);
+  const spawnDrop = (x: number, y: number, z: number, vx: number, vy: number, vz: number, life: number, kind: number) => {
+    for (let i = 0; i < MAXP; i++) {
+      if (plife[i] > 0) continue;
+      pp.set([x, y, z], i * 3);
+      pv.set([vx, vy, vz], i * 3);
+      plife[i] = life;
+      pkind[i] = kind;
+      return;
+    }
+  };
+
+  // ---- pose scratch
+  const mats = new Float32Array(NB * 16);
+  const M = new Matrix4();
+  const tq2 = new Quaternion();
+  const yawQ = new Quaternion();
+  const pelvQ = new Quaternion();
+  const chestQ = new Quaternion();
+  const q1 = new Quaternion();
+  const q2 = new Quaternion();
+  const qUp = new Quaternion();
+  const qDown = new Quaternion();
+  const ONE = new Vector3(1, 1, 1);
+  const v1 = new Vector3();
+  const v2 = new Vector3();
+  const v3 = new Vector3();
+  const rootP = new Vector3();
+  const pelvP = new Vector3();
+  const chestP = new Vector3();
+  const elbow = new Vector3();
+  const wrist = new Vector3();
+  const pole = new Vector3();
+  const ankles = [new Vector3(), new Vector3()];
+  const umbP = new Vector3();
+  const umbQ = new Quaternion();
+  const bikeP = new Vector3();
+  const bikeQ = new Quaternion();
+  const ry = (a: number) => tq2.setFromAxisAngle(UP, a);
+  const rx = (a: number) => tq2.setFromAxisAngle(XAXIS, a);
+  const rz = (a: number) => tq2.setFromAxisAngle(ZAXIS, a);
+
+  /** Skin matrix of a bone: at `p` with rotation `q`, its rest joint `j` (scaled). */
+  const setBone = (b: number, p: Vector3, q: Quaternion, j: Vector3 | null) => {
+    M.compose(p, q, ONE);
+    if (j) {
+      v3.copy(j).applyQuaternion(q);
+      M.elements[12] = p.x - v3.x;
+      M.elements[13] = p.y - v3.y;
+      M.elements[14] = p.z - v3.z;
+    }
+    mats.set(M.elements, b * 16);
+  };
+  const J = (b: number, k: number) => v1.copy(JOINT[b]).multiplyScalar(k);
+
+  /** Two-bone IK: elbow and clamped wrist for shoulder S, target T. */
+  const ik = (S: Vector3, T: Vector3, a: number, b: number, hint: Vector3) => {
+    const dir = v2.copy(T).sub(S);
+    let d = dir.length() || 1e-4;
+    dir.divideScalar(d);
+    d = clamp(d, Math.abs(a - b) + 1e-3, a + b - 1e-3);
+    wrist.copy(S).addScaledVector(dir, d);
+    const cosA = clamp((a * a + d * d - b * b) / (2 * a * d), -1, 1);
+    const sinA = Math.sqrt(1 - cosA * cosA);
+    const perp = v3.copy(hint).addScaledVector(dir, -hint.dot(dir));
+    if (perp.lengthSq() < 1e-8) perp.set(0, 0, -1);
+    perp.normalize();
+    elbow.copy(S).addScaledVector(dir, a * cosA).addScaledVector(perp, a * sinA);
+  };
+  /** World rotation pointing a limb's rest axis (-y) along `dir`, keeping the body's yaw. */
+  const aim = (dir: Vector3, out: Quaternion) => {
+    v3.copy(dir).normalize().applyQuaternion(q1.copy(yawQ).invert());
+    out.setFromUnitVectors(DOWN, v3);
+    return out.premultiply(yawQ);
+  };
+  const ribTip = new Vector3();
+
+  /** Pose one person: fill `mats` with their skinning matrices. */
+  function pose(p: Person, t: number, dt: number): void {
+    const L = p.look;
+    const k = p.k;
+    const m = p.m;
+    const stride = k * (0.75 + 0.45 * L.speed);
+    const A = Math.asin(clamp((stride * 0.85) / (4 * 0.93 * k), 0, 0.9)) * m;
+    const phi = p.phase;
+    yawQ.setFromAxisAngle(UP, p.yaw);
+    rootP.set(p.x, groundAt(p.x, p.z), p.z);
+
+    // Legs: hip swing, knee flexion in swing with a small stance bend, feet.
+    const hips = [A * Math.sin(phi), A * Math.sin(phi + Math.PI)];
+    const knee = (f: number) => 0.06 + m * (0.95 * Math.pow(Math.max(0, Math.cos(f + 0.5)), 1.5) + 0.15 * Math.max(0, Math.sin(2 * (f - Math.PI / 2))));
+    const kn = [knee(phi), knee(phi + Math.PI)];
+    const footPitch = (f: number) => m * (-0.3 * bump(f, Math.PI / 2, 0.4) + 0.5 * bump(f, 1.45 * Math.PI, 0.35));
+    const ext = (h: number, kk: number) => LT * k * Math.cos(h) + LS * k * Math.cos(h - kk);
+    const hipY = Math.max(ext(hips[0], kn[0]), ext(hips[1], kn[1])) + ANK * k;
+    const sway = -0.018 * m * Math.cos(phi);
+    const pelvYaw = (-0.1 * A) / 0.33 * Math.sin(phi);
+    const chestYaw = (0.07 * A) / 0.33 * Math.sin(phi);
+    const lean = 0.03 + 0.025 * p.v;
+    const roll = 0.025 * m * Math.cos(phi);
+
+    pelvP.copy(rootP).add(v1.set(sway, hipY + 0.03 * k, 0).applyQuaternion(yawQ));
+    pelvQ.copy(yawQ).multiply(ry(pelvYaw)).multiply(rx(lean)).multiply(rz(roll));
+    setBone(PELVIS, pelvP, pelvQ, J(PELVIS, k));
+    chestQ.copy(yawQ).multiply(ry(chestYaw)).multiply(rx(lean * 1.6)).multiply(rz(-roll * 0.6));
+    chestP.copy(pelvP).add(v1.copy(JOINT[CHEST]).sub(JOINT[PELVIS]).multiplyScalar(k).applyQuaternion(pelvQ));
+    setBone(CHEST, chestP, chestQ, J(CHEST, k));
+    v2.copy(JOINT[HEAD]).sub(JOINT[CHEST]).multiplyScalar(k).applyQuaternion(chestQ).add(chestP);
+    q1.copy(yawQ).multiply(ry(p.headYaw - chestYaw * 0.6)).multiply(rx(p.leg?.lookUp && p.waitT > 0 ? -0.2 : 0.06));
+    setBone(HEAD, v2, q1, J(HEAD, k));
+
+    const legBones = [
+      [L_THIGH, L_SHIN, L_FOOT],
+      [R_THIGH, R_SHIN, R_FOOT],
+    ];
+    for (let s = 0; s < 2; s++) {
+      const [th, sh, ft] = legBones[s];
+      const hipP = v2.copy(JOINT[th]).sub(JOINT[PELVIS]).multiplyScalar(k).applyQuaternion(pelvQ).add(pelvP);
+      q1.copy(yawQ).multiply(ry(pelvYaw)).multiply(rx(-hips[s]));
+      setBone(th, hipP, q1, J(th, k));
+      const kneeP = hipP.add(v1.set(0, -LT * k, 0).applyQuaternion(q1));
+      q2.copy(q1).multiply(rx(kn[s]));
+      setBone(sh, kneeP, q2, J(sh, k));
+      const ankP = ankles[s].copy(kneeP).add(v1.set(0, -LS * k, 0).applyQuaternion(q2));
+      q1.copy(yawQ).multiply(ry(pelvYaw * 0.5)).multiply(rx(footPitch(phi + s * Math.PI)));
+      setBone(ft, ankP, q1, J(ft, k));
+    }
+
+    // Arms.
+    const arms = [
+      [1, L_UARM, L_FARM, L_HAND],
+      [-1, R_UARM, R_FARM, R_HAND],
+    ];
+    const swingBase = A * 0.95;
+    let gripSet = false;
+    for (const [s, ua, fa, hd] of arms) {
+      const S = v2.copy(JOINT[ua]).sub(JOINT[CHEST]).multiplyScalar(k).applyQuaternion(chestQ).add(chestP).clone();
+      const legPhase = s > 0 ? phi : phi + Math.PI;
+      const swing = -swingBase * Math.sin(legPhase);
+      const umbHand = L.umbrella !== null && s === UMB_SIDE;
+      const bikeHand = L.bike && s === -1;
+      if (umbHand || bikeHand) {
+        let T: Vector3;
+        if (bikeHand) {
+          T = v1.set(0.26, 0.995, 0.2).applyQuaternion(bikeQ).add(bikeP).clone();
+        } else {
+          // Up: in front of the chest. Down: hanging at the side.
+          const up = v1.set(s * 0.07 * k, 0.0, 0.24 * k).applyQuaternion(chestQ).add(chestP).clone();
+          up.y += 0.012 * Math.sin(2 * phi) * m;
+          const down = v1.set(s * 0.04 * k, -(LA + LF) * k + 0.04, 0.06 * k).add(S).clone();
+          const l = smooth(0, 1, p.umbLow);
+          T = up.lerp(down, l);
+        }
+        pole.set(s * 0.6, -0.55, -0.7).applyQuaternion(yawQ);
+        ik(S, T, LA * k, LF * k, pole);
+        aim(v1.copy(elbow).sub(S), q1);
+        setBone(ua, S, q1, J(ua, k));
+        aim(v1.copy(wrist).sub(elbow), q2);
+        setBone(fa, elbow, q2, J(fa, k));
+        setBone(hd, wrist, q2, J(hd, k));
+        if (umbHand) {
+          umbP.copy(wrist).add(v1.set(0, -0.05 * k, 0).applyQuaternion(q2));
+          gripSet = true;
+        }
+      } else {
+        let sw = swing;
+        let abd = 0.09;
+        let el = 0.22 + 0.25 * Math.max(0, sw);
+        if (L.pockets) {
+          sw = 0.12 + swing * 0.15;
+          abd = 0.14;
+          el = 0.55;
+        } else if (L.bag === "briefcase" && s === 1) {
+          sw = swing * 0.45;
+          abd = 0.13;
+          el = 0.08;
+        } else if (L.bag === "tote" && s === 1) {
+          sw = 0.05 + swing * 0.2;
+          abd = 0.2;
+          el = 0.5;
+        }
+        q1.copy(chestQ).multiply(rx(-sw)).multiply(rz(s * abd));
+        setBone(ua, S, q1, J(ua, k));
+        elbow.copy(S).add(v1.set(0, -LA * k, 0).applyQuaternion(q1));
+        q2.copy(q1).multiply(rx(-el));
+        setBone(fa, elbow, q2, J(fa, k));
+        wrist.copy(elbow).add(v1.set(0, -LF * k, 0).applyQuaternion(q2));
+        setBone(hd, wrist, q2, J(hd, k));
+        if (L.bag === "briefcase" && s === 1) {
+          // The case hangs from the hand, lagging the arm's swing.
+          p.bagA += (-0.6 * sw - p.bagA) * Math.min(1, dt * 5);
+          v1.copy(wrist).add(v2.set(0, -0.05 * k, 0).applyQuaternion(q2));
+          q1.copy(yawQ).multiply(rx(p.bagA)).multiply(rz(-0.05));
+          setBone(BAG, v1, q1, null);
+        }
+        if (L.bag === "tote" && s === 1) {
+          p.bagA += (0.07 * m * Math.sin(phi - 0.6) - p.bagA) * Math.min(1, dt * 4);
+          q1.copy(yawQ).multiply(ry(chestYaw)).multiply(rz(0.12)).multiply(rx(p.bagA));
+          v1.copy(S).add(v2.set(-0.02 * k, 0.03 * k, -0.01 * k).applyQuaternion(chestQ));
+          setBone(BAG, v1, q1, null);
+        }
+      }
+    }
+
+    // Umbrella: a lagging spring on the tilt, tipped away from anyone close.
+    if (L.umbrella && gripSet) {
+      const tx = -0.26 + 0.1 * p.v + 0.03 * Math.sin(t * 0.7 + p.seed);
+      const tz = UMB_SIDE * 0.07 + 0.04 * Math.sin(t * 0.53 + p.seed * 2) + p.away * 0.32;
+      const fx = 0.9 * A * Math.sin(2 * phi);
+      const fz = 0.7 * A * Math.cos(phi) - p.yawRate * p.v * 0.08;
+      const w = 7;
+      const z = 0.3;
+      const h = Math.min(dt, 1 / 30);
+      p.vax += (w * w * (tx + fx * 0.15 - p.ax) - 2 * z * w * p.vax) * h;
+      p.vaz += (w * w * (tz + fz * 0.15 - p.az) - 2 * z * w * p.vaz) * h;
+      p.ax += p.vax * h;
+      p.az += p.vaz * h;
+      qUp.copy(yawQ).multiply(rx(p.ax)).multiply(rz(p.az));
+      qDown.copy(yawQ).multiply(rx(Math.PI - 0.5)).multiply(rz(UMB_SIDE * 0.1));
+      umbQ.slerpQuaternions(qUp, qDown, smooth(0, 1, p.umbLow));
+      setBone(UMB, umbP, umbQ, null);
+    }
+
+    // Bicycle at his right, leaning a little toward him, wheels rolling.
+    if (L.bike) {
+      setBone(BIKE, bikeP, bikeQ, null);
+      for (const [b, az] of [
+        [F_WHEEL, 0.47],
+        [R_WHEEL, -0.55],
+      ]) {
+        v1.set(0, 0.33, az).applyQuaternion(bikeQ).add(bikeP);
+        q1.copy(bikeQ).multiply(rx(p.wheelA));
+        setBone(b, v1, q1, null);
+      }
+    }
+  }
+
+  // ---- motion -------------------------------------------------------------
+  const RP: RailPoint = { x: 0, z: 0, hx: 0, hz: -1 };
+  const RA: RailPoint = { x: 0, z: 0, hx: 0, hz: -1 };
+  let clock = 0;
+  let nextSpawn = 2.5;
+  let first = true;
+
+  interface Obstacle {
+    x: number;
+    z: number;
+    r: number;
+    player: boolean;
+    owner: number;
+  }
+  const obstacles: Obstacle[] = [];
+
+  /** Ground footprint: body centre, and the bike as a segment. */
+  const bikeSeg = (p: Person, x: number, z: number, yaw: number, out: number[]) => {
+    const hx = Math.sin(yaw);
+    const hz = Math.cos(yaw);
+    // Right of the heading is (-hz, hx); the bike's centreline is 0.52 m that way.
+    const bx = x - hz * 0.52;
+    const bz = z + hx * 0.52;
+    out[0] = bx - hx * p.back;
+    out[1] = bz - hz * p.back;
+    out[2] = bx + hx * p.front;
+    out[3] = bz + hz * p.front;
+    return out;
+  };
+  const segBuf = [0, 0, 0, 0];
+  const segDist = (px: number, pz: number, s: number[]) => {
+    const dx = s[2] - s[0];
+    const dz = s[3] - s[1];
+    const l2 = dx * dx + dz * dz || 1;
+    const f = clamp(((px - s[0]) * dx + (pz - s[1]) * dz) / l2, 0, 1);
+    return Math.hypot(px - (s[0] + dx * f), pz - (s[1] + dz * f));
+  };
+  /** Distance from a point to a person's footprint (body circle centre; bike segment counted 0.25 m nearer). */
+  const footDist = (p: Person, x: number, z: number, yaw: number, px: number, pz: number) => {
+    let d = Math.hypot(px - x, pz - z);
+    if (p.look.bike) d = Math.min(d, segDist(px, pz, bikeSeg(p, x, z, yaw, segBuf)) + 0.25);
+    return d;
+  };
+
+  /** Free lateral range of the body centre in rail-offset units, at a lane-parallel point. */
+  const freeRange = (p: Person, x: number, z: number, hz: number, railX: number): [number, number] => {
+    const rxs = -hz; // right.x: +1 heading -z, -1 heading +z
+    const extPlus = rxs > 0 ? p.eR : p.eL;
+    const extMinus = rxs > 0 ? p.eL : p.eR;
+    const span = Math.max(p.front, p.back) + 0.08;
+    let lo = -KERB_X + extMinus;
+    let hi = KERB_X - extPlus;
+    for (const b of boxes) {
+      if (b.maxZ < z - span || b.minZ > z + span) continue;
+      if ((b.minX + b.maxX) / 2 < x) lo = Math.max(lo, b.maxX + extMinus + 0.05);
+      else hi = Math.min(hi, b.minX - extPlus - 0.05);
+    }
+    const a = (lo - railX) * rxs;
+    const c = (hi - railX) * rxs;
+    return [Math.min(a, c), Math.max(a, c)];
+  };
+
+  const finish = (p: Person) => {
+    p.active = false;
+    p.leg = null;
+    p.cooldown = clock + range(rng, 30, 90);
+  };
+
+  const startLeg = (p: Person, L: Leg, s = 0) => {
+    p.leg = L;
+    p.s = s;
+    p.off = 0;
+    p.pauseIdx = 0;
+    while (p.pauseIdx < L.pauses.length && L.pauses[p.pauseIdx].s < s - 1e-3) p.pauseIdx++;
+    p.pauseT = -1;
+    p.waitT = 0;
+    p.blockedT = 0;
+  };
+
+  function spawn(px: number, pz: number): boolean {
+    const idle = people.filter((p) => !p.active && clock >= p.cooldown);
+    if (!idle.length) return false;
+    const busy = people.filter((p) => p.active);
+    const order = first ? [people[1], ...idle] : idle.sort(() => rng() - 0.5);
+    for (const p of order) {
+      if (p.active || clock < p.cooldown) continue;
+      let trips = p.look.trips.filter((t) => t !== p.lastTrip);
+      if (first && p.look.role === "woman") trips = ["out:kissa"];
+      trips = trips.sort(() => rng() - 0.5);
+      for (const trip of trips) {
+        const L = tripLeg(trip, rng);
+        railAt(L.rail, Math.min(L.rail.len, 2.5), RP);
+        // Not into the player's face, nor on top of someone else's start.
+        if (Math.hypot(RP.x - px, RP.z - pz) < 2.2) continue;
+        if (busy.some((o) => Math.hypot(o.x - RP.x, o.z - RP.z) < 3)) continue;
+        if (busy.some((o) => o.leg && o.leg.rail.x[0] === L.rail.x[0] && o.s < 6)) continue;
+        startLeg(p, L);
+        p.active = true;
+        p.lastTrip = trip;
+        p.v = 0;
+        p.fade = 0;
+        p.m = 0;
+        p.umbOpen = L.openFrom > 0 ? 0 : 1;
+        p.umbLow = L.openFrom > 0 ? 1 : 0;
+        p.ax = -0.2;
+        p.az = 0;
+        p.vax = p.vaz = 0;
+        p.ghostT = 0;
+        p.away = 0;
+        railAt(L.rail, 0, RP);
+        p.x = RP.x;
+        p.z = RP.z;
+        p.yaw = Math.atan2(RP.hx, RP.hz);
+        p.yawRate = 0;
+        p.v = Math.min(p.look.speed, 0.8);
+        first = false;
+        return true;
+      }
+    }
+    return false;
+  }
+
+  function move(p: Person, dt: number, px: number, pz: number): void {
+    const L = p.leg!;
+    const r = L.rail;
+    const look = p.look;
+    railAt(r, p.s, RP);
+    const prevX = p.x;
+    const prevZ = p.z;
+    const prevYaw = p.yaw;
+
+    // Waiting at the end (a door they deliver to, the shop window).
+    if (p.waitT > 0) {
+      p.waitT -= dt;
+      p.v = Math.max(0, p.v - 3 * dt);
+      if (p.waitT <= 0) startLeg(p, uturn(p.x, p.z, look.bike));
+      faceToward(p, Math.atan2(RP.hx, RP.hz), dt);
+      return;
+    }
+
+    // Umbrella wanted closed near a door; it closes, then comes down.
+    const wantClosed = look.umbrella !== null && (p.s >= L.closeFrom || p.s < L.openFrom);
+    if (look.umbrella) {
+      if (wantClosed) {
+        if (p.umbOpen > 0) p.umbOpen = Math.max(0, p.umbOpen - dt / 0.7);
+        else p.umbLow = Math.min(1, p.umbLow + dt / 0.5);
+      } else if (p.umbLow > 0) p.umbLow = Math.max(0, p.umbLow - dt / 0.5);
+      else p.umbOpen = Math.min(1, p.umbOpen + dt / 0.9);
+    }
+    const umbReady = !look.umbrella || (wantClosed ? p.umbLow >= 1 : p.umbOpen >= 1);
+
+    // Pauses: stop on the mark for the door or the umbrella.
+    let vDes = look.speed;
+    const pause = L.pauses[p.pauseIdx];
+    if (pause) {
+      const d = pause.s - p.s;
+      if (p.pauseT < 0 && d <= 0.02) p.pauseT = pause.time;
+      if (p.pauseT >= 0) {
+        p.pauseT -= dt;
+        // The umbrella is opened before stepping out from the eave.
+        const openNow = L.openFrom > 0 && pause.s >= L.openFrom - 1e-3;
+        const ready = openNow ? !look.umbrella || p.umbOpen >= 1 : umbReady;
+        if (p.pauseT > 0 || !ready) vDes = 0;
+        else {
+          p.pauseIdx++;
+          p.pauseT = -1;
+        }
+        if (openNow && look.umbrella) {
+          // At the mark the umbrella goes up.
+          L.openFrom = Math.min(L.openFrom, p.s);
+        }
+      } else vDes = Math.min(vDes, Math.max(0.25, d * 1.3));
+    }
+    const remaining = r.len - p.s;
+    if (L.arrive) vDes = Math.min(vDes, Math.max(0.22, remaining * 0.9));
+
+    // Lateral room: only on straight runs along the lane, with no corner ahead.
+    railAt(r, Math.min(r.len, p.s + 1.6), RA);
+    const parallel = Math.abs(RP.hz) > 0.97 && Math.abs(RA.hz) > 0.97;
+    const railX = RP.x;
+    let lo: number;
+    let hi: number;
+    if (parallel) [lo, hi] = freeRange(p, railX + -RP.hz * p.off, RP.z, RP.hz, railX);
+    else {
+      lo = Math.min(0, p.off);
+      hi = Math.max(0, p.off);
+    }
+    lo = Math.min(lo, p.off);
+    hi = Math.max(hi, p.off);
+
+    // Avoidance.
+    obstacles.length = 0;
+    obstacles.push({ x: px, z: pz, r: PLAYER_R, player: true, owner: -1 });
+    for (const o of people) {
+      if (o === p || !o.active || o.fade < 0.3) continue;
+      obstacles.push({ x: o.x, z: o.z, r: 0.3, player: false, owner: o.index });
+      if (o.look.bike) {
+        bikeSeg(o, o.x, o.z, o.yaw, segBuf);
+        obstacles.push({ x: segBuf[0] * 0.75 + segBuf[2] * 0.25, z: segBuf[1] * 0.75 + segBuf[3] * 0.25, r: 0.4, player: false, owner: o.index });
+        obstacles.push({ x: segBuf[0] * 0.25 + segBuf[2] * 0.75, z: segBuf[1] * 0.25 + segBuf[3] * 0.75, r: 0.4, player: false, owner: o.index });
+      }
+    }
+    const hx = RP.hx;
+    const hz = RP.hz;
+    const rxv = -hz;
+    const rzv = hx;
+    const cx = RP.x + rxv * p.off;
+    const cz = RP.z + rzv * p.off;
+    let vCap = Infinity;
+    let blocked = false;
+    let away = 0;
+    for (const o of obstacles) {
+      const dx = o.x - cx;
+      const dz = o.z - cz;
+      const along = dx * hx + dz * hz;
+      const lat = dx * rxv + dz * rzv;
+      const dist = Math.hypot(dx, dz);
+      if (dist < 1.6 && along > -0.6) away = Math.max(-1, Math.min(1, away - Math.sign(lat) * (1 - dist / 1.6)));
+      if (along < -(p.back + o.r) || along > LOOK) continue;
+      const clearR = p.eR + o.r + MARGIN;
+      const clearL = p.eL + o.r + MARGIN;
+      const oc = p.off + lat;
+      const conflict = lat < clearR - 0.12 && lat > -(clearL - 0.12);
+      if (!conflict) {
+        if (lat >= 0) hi = Math.min(hi, Math.max(oc - clearR + 0.12, Math.min(p.off, hi)));
+        else lo = Math.max(lo, Math.min(oc + clearL - 0.12, Math.max(p.off, lo)));
+        continue;
+      }
+      // Pass with the obstacle on our right (step left) or on our left (step right).
+      const hiA = oc - clearR;
+      const loB = oc + clearL;
+      const okA = hiA >= lo;
+      const okB = loB <= hi;
+      const costA = okA ? Math.abs(clamp(0, lo, Math.min(hi, hiA)) - p.off) : Infinity;
+      const costB = okB ? Math.abs(clamp(0, Math.max(lo, loB), hi) - p.off) : Infinity;
+      const preferA = o.player ? costA <= costB : okA;
+      if (okA && (preferA || !okB)) hi = Math.min(hi, hiA);
+      else if (okB) lo = Math.max(lo, loB);
+      else blocked = true;
+      const stopAt = p.front + o.r + 0.38;
+      vCap = Math.min(vCap, Math.max(0, (along - stopAt) * 1.6));
+    }
+    p.away += (away - p.away) * Math.min(1, dt * 3);
+    let target = p.off;
+    if (lo <= hi) target = clamp(0, lo, hi);
+    else blocked = true;
+
+    // Turn toward the way we're going before striding off.
+    const yawErr = Math.abs(wrapPi(Math.atan2(hx, hz) - p.yaw));
+    if (yawErr > 0.35) vDes *= clamp(Math.cos(yawErr) * 1.3, 0.08, 1);
+
+    const vt = Math.min(vDes, vCap);
+    p.v = vt < p.v ? Math.max(vt, p.v - 3.2 * dt) : Math.min(vt, p.v + 1.1 * dt);
+    if (vCap < 0.05) p.v = Math.min(p.v, vCap + 0.02);
+    const latMax = 0.75 * dt;
+    const dOff = clamp(target - p.off, -latMax, latMax);
+
+    // Step, then refuse any step that brings them too close to the player (or into someone).
+    const oldS = p.s;
+    const oldOff = p.off;
+    p.s = Math.min(r.len, p.s + p.v * dt);
+    p.off += dOff;
+    railAt(r, p.s, RP);
+    let nx = RP.x + -RP.hz * p.off;
+    let nz = RP.z + RP.hx * p.off;
+    const dOld = footDist(p, prevX, prevZ, prevYaw, px, pz);
+    let reverted = false;
+    const tooClose = (x: number, z: number) => {
+      const d = footDist(p, x, z, prevYaw, px, pz);
+      if (d < HARD && d < dOld - 1e-6) return true;
+      if (p.ghostT > 0) return false;
+      for (const o of people) {
+        if (o === p || !o.active || o.fade < 0.3) continue;
+        const d = Math.hypot(o.x - x, o.z - z);
+        if (d < 0.62 && d < Math.hypot(o.x - prevX, o.z - prevZ) - 1e-6) return true;
+      }
+      return false;
+    };
+    if (tooClose(nx, nz)) {
+      // Try the sidestep alone.
+      p.s = oldS;
+      railAt(r, p.s, RP);
+      nx = RP.x + -RP.hz * p.off;
+      nz = RP.z + RP.hx * p.off;
+      if (tooClose(nx, nz)) {
+        p.off = oldOff;
+        nx = prevX;
+        nz = prevZ;
+      }
+      p.v = 0;
+      reverted = true;
+    }
+    p.x = nx;
+    p.z = nz;
+
+    // Facing: along the motion (sidesteps included), else the rail.
+    const mvx = p.x - prevX;
+    const mvz = p.z - prevZ;
+    const moving = Math.hypot(mvx, mvz) > 0.15 * dt;
+    const railYaw = Math.atan2(hx, hz);
+    faceToward(p, moving ? railYaw + clamp(wrapPi(Math.atan2(mvx, mvz) - railYaw), -0.6, 0.6) : railYaw, dt);
+
+    // Blocked for long: turn back, or go back indoors.
+    const stuck = (blocked || reverted || vCap < 0.1) && p.v < 0.05 && (p.pauseT < 0 || !pause);
+    p.blockedT = stuck ? p.blockedT + dt : Math.max(0, p.blockedT - dt * 0.5);
+    p.ghostT = Math.max(0, p.ghostT - dt);
+    if (p.blockedT > 6) {
+      p.blockedT = 0;
+      const nearPlayer = Math.hypot(px - p.x, pz - p.z) < 3;
+      if (L.emerging > 0 && p.s < L.emerging + 0.5 && L.door) {
+        const d = L.door;
+        const back = leg(
+          [
+            [p.x, p.z],
+            [d.side * 2.62, d.z],
+            [d.side * 3.45, d.z],
+          ],
+          { door: d, arrive: true },
+        );
+        back.closeFrom = 0;
+        back.fadeOut = back.rail.len - railS(back.rail, d.side * 2.72, d.z);
+        startLeg(p, back);
+      } else if (L.end === "wait" || L.door) {
+        if (nearPlayer || L.end === "wait") startLeg(p, uturn(p.x, p.z, look.bike));
+      } else if (!nearPlayer) p.ghostT = 2;
+    }
+
+    // Arrival.
+    if (p.s >= r.len - 1e-3) {
+      if (L.end === "wait") p.waitT = L.wait;
+      else finish(p);
+    }
+  }
+
+  /** Turn the body toward `yaw` at a walking turn rate. */
+  function faceToward(p: Person, yaw: number, dt: number): void {
+    const err = wrapPi(yaw - p.yaw);
+    const rate = clamp(err * 5, -2.4, 2.4);
+    const step = clamp(rate * dt, -Math.abs(err), Math.abs(err));
+    p.yaw = wrapPi(p.yaw + step);
+    p.yawRate = dt > 0 ? step / dt : 0;
+  }
+
+  // ---- tick ---------------------------------------------------------------
+  const activeFlags = people.map(() => false);
+  let shownKey = "";
+
+  function tick(t: number, dtIn: number, playerX: number, playerZ: number): void {
+    const dt = Math.min(Math.max(dtIn, 0), 0.1);
+    clock += dt;
+
+    if (clock >= nextSpawn) {
+      const out = people.filter((p) => p.active).length;
+      if (out < MAX_OUT && spawn(playerX, playerZ)) nextSpawn = clock + range(rng, 14, 42);
+      else nextSpawn = clock + 3;
+    }
+
+    shN = 0;
+    for (const p of people) {
+      if (!p.active) continue;
+      move(p, dt, playerX, playerZ);
+      if (!p.active) continue;
+      const L = p.leg!;
+      // Fade in from the street or a doorway, out into one.
+      const s = p.s;
+      const len = L.rail.len;
+      let f = 1;
+      if (L.fadeIn > 0) f = Math.min(f, s / L.fadeIn);
+      if (L.fadeOut > 0) f = Math.min(f, (len - s) / L.fadeOut);
+      p.fade = clamp(f, 0, 1);
+      if (p.fade <= 0 && s >= len - 1e-3 && L.end === "vanish") {
+        finish(p);
+        continue;
+      }
+      // Gait: amplitude with speed (and a few small steps when turning on the spot).
+      const turning = Math.min(1, Math.abs(p.yawRate) * 0.35);
+      const mt = Math.max(clamp(p.v / 0.6, 0, 1), turning);
+      p.m += (mt - p.m) * Math.min(1, dt * 6);
+      const stride = p.k * (0.75 + 0.45 * p.look.speed);
+      const prevPhase = p.phase;
+      p.phase = (p.phase + (TAU * (p.v + turning * 0.35)) / (stride * Math.max(p.m, 0.3)) * dt) % TAU;
+      p.wheelA += (p.v * dt) / 0.33;
+      // Head: a glance at the player when close and ahead.
+      const dx = playerX - p.x;
+      const dz = playerZ - p.z;
+      const d = Math.hypot(dx, dz);
+      const rel = wrapPi(Math.atan2(dx, dz) - p.yaw);
+      const gaze = d < 4 && Math.abs(rel) < 1.4 ? clamp(rel, -0.6, 0.6) * smooth(4, 2.5, d) : 0;
+      p.headYaw += (gaze - p.headYaw) * Math.min(1, dt * 2.5);
+
+      // Footstep splashes at heel strike.
+      for (let leg = 0; leg < 2; leg++) {
+        const c = Math.PI / 2 + leg * Math.PI;
+        const crossed = wrapPi(prevPhase - c) < 0 && wrapPi(p.phase - c) >= 0 && Math.abs(wrapPi(p.phase - prevPhase)) < 1;
+        if (crossed && p.m > 0.5 && p.fade > 0.5 && rng() < 0.6) {
+          const side = leg === 0 ? 1 : -1;
+          const fx = p.x + Math.cos(p.yaw) * 0.09 * side + Math.sin(p.yaw) * 0.16;
+          const fz = p.z - Math.sin(p.yaw) * 0.09 * side + Math.cos(p.yaw) * 0.16;
+          for (let i = 0; i < 3; i++) spawnDrop(fx, 0.02, fz, (rng() - 0.5) * 0.7, range(rng, 0.7, 1.2), (rng() - 0.5) * 0.7, 0.35, 1);
+        }
+      }
+
+      // Bike frame placement (needed by the rider's hand IK).
+      if (p.look.bike) {
+        yawQ.setFromAxisAngle(UP, p.yaw);
+        bikeP.set(-0.52, 0, 0).applyQuaternion(yawQ).add(v1.set(p.x, 0, p.z));
+        bikeQ.copy(yawQ).multiply(rz(-0.07));
+      }
+      mats.fill(0);
+      for (let b = 0; b < NB; b++) mats[b * 16] = mats[b * 16 + 5] = mats[b * 16 + 10] = mats[b * 16 + 15] = 1;
+      pose(p, t, dt);
+      const open = p.look.umbrella ? smooth(0, 1, p.umbOpen) : 1;
+      bodyBatch.skin(p.index, mats, open, p.fade);
+      vinylBatch.skin(p.index, mats, open, p.fade);
+      canopyBatch.skin(p.index, mats, open, p.fade);
+
+      // Drips off the rib tips of an open umbrella.
+      if (p.look.umbrella && p.umbOpen > 0.9 && p.fade > 0.5 && rng() < dt * 7) {
+        const a = Math.floor(rng() * 8) * (TAU / 8);
+        canopyPoint(1, a, ribTip);
+        ribTip.y -= 0.014;
+        M.compose(umbP, umbQ, ONE);
+        ribTip.applyMatrix4(M);
+        const vx = Math.sin(p.yaw) * p.v * 0.9;
+        const vz = Math.cos(p.yaw) * p.v * 0.9;
+        spawnDrop(ribTip.x, ribTip.y, ribTip.z, vx, -0.4, vz, 2, 0);
+      }
+
+      // Blob shadows.
+      const hx = Math.sin(p.yaw);
+      const hz = Math.cos(p.yaw);
+      blob(p.x + hx * 0.03, p.z + hz * 0.03, hx, hz, 0.42 * p.k, 0.34 * p.k, 0.42 * p.fade);
+      if (p.look.bike) {
+        bikeSeg(p, p.x, p.z, p.yaw, segBuf);
+        blob((segBuf[0] + segBuf[2]) / 2, (segBuf[1] + segBuf[3]) / 2, hx, hz, 1.05, 0.2, 0.3 * p.fade);
+      }
+    }
+
+    // Which people are drawn.
+    let key = "";
+    people.forEach((p, i) => {
+      activeFlags[i] = p.active;
+      key += p.active ? "1" : "0";
+    });
+    if (key !== shownKey) {
+      shownKey = key;
+      bodyBatch.show(activeFlags);
+      vinylBatch.show(activeFlags);
+      canopyBatch.show(activeFlags);
+    }
+    bodyBatch.commit(activeFlags);
+    vinylBatch.commit(activeFlags);
+    canopyBatch.commit(activeFlags);
+    shPos.fill(0, shN * 12);
+    (shGeo.attributes.position as BufferAttribute).needsUpdate = true;
+    (shGeo.attributes.color as BufferAttribute).needsUpdate = true;
+    shGeo.setDrawRange(0, shN * 6);
+
+    // Drips fall and splash; splashes rise and fall back.
+    let n = 0;
+    for (let i = 0; i < MAXP; i++) {
+      if (plife[i] <= 0) continue;
+      plife[i] -= dt;
+      const i3 = i * 3;
+      pv[i3 + 1] -= 9.8 * dt;
+      pp[i3] += pv[i3] * dt;
+      pp[i3 + 1] += pv[i3 + 1] * dt;
+      pp[i3 + 2] += pv[i3 + 2] * dt;
+      const floor = groundAt(pp[i3], pp[i3 + 2]) + 0.005;
+      if (pp[i3 + 1] < floor) {
+        if (pkind[i] === 0) for (let j = 0; j < 2; j++) spawnDrop(pp[i3], floor, pp[i3 + 2], (rng() - 0.5) * 0.5, range(rng, 0.4, 0.8), (rng() - 0.5) * 0.5, 0.2, 1);
+        plife[i] = 0;
+        continue;
+      }
+      if (plife[i] <= 0) continue;
+      const streak = pkind[i] === 0 ? 0.035 : 0.02;
+      lnPos.set([pp[i3], pp[i3 + 1], pp[i3 + 2], pp[i3] - pv[i3] * streak, pp[i3 + 1] - pv[i3 + 1] * streak, pp[i3 + 2] - pv[i3 + 2] * streak], n * 6);
+      const a = pkind[i] === 0 ? 0.55 : 0.4 * Math.min(1, plife[i] / 0.15);
+      const c = pkind[i] === 0 ? [0.62, 0.68, 0.74] : [0.72, 0.76, 0.8];
+      lnCol.set([c[0], c[1], c[2], a, c[0], c[1], c[2], 0], n * 8);
+      n++;
+    }
+    lnGeo.setDrawRange(0, n * 2);
+    (lnGeo.attributes.position as BufferAttribute).needsUpdate = true;
+    (lnGeo.attributes.color as BufferAttribute).needsUpdate = true;
+  }
+
+  // Debug view for tests: positions, footprints and state (not part of the API).
+  group.userData.lanePeople = () =>
+    people.map((p) => ({
+      role: p.look.role,
+      active: p.active,
+      x: p.x,
+      z: p.z,
+      yaw: p.yaw,
+      fade: p.fade,
+      s: p.s,
+      v: p.v,
+      off: p.off,
+      trip: p.lastTrip,
+      waiting: p.waitT > 0,
+      bike: p.look.bike ? bikeSeg(p, p.x, p.z, p.yaw, [0, 0, 0, 0]) : null,
+      door: !!p.leg?.door,
+      positions: bodyBatch.pos,
+    }));
+
+  tick(0, 0, 0, 100);
+  return { group, tick, transient: [...meshes, shadows, lines] };
+}
