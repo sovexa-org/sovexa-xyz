@@ -358,8 +358,8 @@ const ROUGHNESS = /* glsl */ `
 roughnessFactor = clamp(roughnessFactor * wRough, 0.05, 1.0);
 roughnessFactor = mix(roughnessFactor, 0.97, wMatte * 0.8);
 roughnessFactor = mix(roughnessFactor, 0.6, wPaper);
-roughnessFactor = mix(roughnessFactor, min(roughnessFactor, 0.22), wetness);
-roughnessFactor = mix(roughnessFactor, 0.16, wGloss * 0.7);`;
+roughnessFactor = mix(roughnessFactor, min(roughnessFactor, 0.4), wetness);
+roughnessFactor = mix(roughnessFactor, 0.32, wGloss * 0.6);`;
 
 /** Age a wall material: rain streaks, base grime, discolouration, salts,
  * rust, algae, soot, chipping, fading and poster remnants. */
