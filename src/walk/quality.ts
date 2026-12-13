@@ -48,6 +48,8 @@ export interface TierSettings {
   /** Fake lights on the cross streets (of 24) and how far from the eye they count. */
   junctionLights: number;
   junctionRange: number;
+  /** The gallery's traced floor reflection and soft shadows. */
+  galleryDetail: boolean;
 }
 
 /** The highest pixel ratio the scene ever renders at. */
@@ -77,6 +79,7 @@ export function tierSettings(tier: Tier): TierSettings {
         junctionLights: 24,
         // Lights reach 40 m and the camera sees 120 m: past 160 m none can show.
         junctionRange: 160,
+        galleryDetail: true,
       };
     case "medium":
       return {
@@ -98,6 +101,7 @@ export function tierSettings(tier: Tier): TierSettings {
         ao: true,
         junctionLights: 16,
         junctionRange: 90,
+        galleryDetail: true,
       };
     case "low":
       return {
@@ -119,6 +123,7 @@ export function tierSettings(tier: Tier): TierSettings {
         ao: false,
         junctionLights: 10,
         junctionRange: 60,
+        galleryDetail: false,
       };
   }
 }

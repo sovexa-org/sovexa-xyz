@@ -11,6 +11,7 @@
   import { CubeCamera, Euler, FogExp2, HalfFloatType, PerspectiveCamera, PMREMGenerator, Raycaster, Vector3, WebGLCubeRenderTarget, type DataTexture, type Mesh, type Texture, type WebGLRenderer } from "three";
   import type { Assets } from "./assets";
   import { installProbes, probeUniforms, useProbeData } from "./probes";
+  import { galleryDetail } from "./gallery";
   import { FilmEffect } from "./film";
   import { HaloEffect, MotionBlurEffect } from "./lens";
   import { MistEffect } from "./mist";
@@ -226,6 +227,7 @@
     halo.maxHalos = settings.halos;
     ao.enabled = settings.ao;
     junction.setLightBudget(settings.junctionLights, settings.junctionRange);
+    galleryDetail.value = settings.galleryDetail ? 1 : 0;
   }
   applyTier(tier);
   const monitor = new QualityMonitor(tier, pinned !== null, (next, from) => {

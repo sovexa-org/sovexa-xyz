@@ -44,7 +44,6 @@ import {
   LOTS,
   POLES,
   SHOP_Z,
-  SPECIMENS,
   STREET,
   TERMINALS,
   type Lot,
@@ -69,7 +68,7 @@ import { roomWindow, tickInteriors } from "./interior";
 import { shopInterior, shopfrontFrame, tickShopfronts } from "./shopfront";
 import { lightBox, tickSigns } from "./signs";
 import { Kit, acBracket, balcony, entrance, facadeMaterials, piers, rooftop, services, slidingWindow } from "./facade";
-import { helix, sponge, trefoil } from "./specimens";
+import { gallery } from "./gallery";
 import { vendingBank } from "./vending";
 import {
   blockDecal,
@@ -619,10 +618,6 @@ export function buildStreet(assets: Assets, scene: Scene): Street {
     const plinthBase = new Mesh(new BoxGeometry(W2 + 0.1, base, Dd + 0.05), darkMetal);
     plinthBase.position.set(0, base / 2, Dd / 2);
     case_.add(shadowed(plinthBase));
-    const back = new Mesh(new PlaneGeometry(W2, Hh), new MeshStandardMaterial({ color: "#2b2b2e", roughness: 0.7 }));
-    back.position.set(0, base + Hh / 2, 0.02);
-    back.receiveShadow = true;
-    case_.add(back);
     for (const [w, h, x, y, z] of [
       [W2 + 0.1, 0.12, 0, base + Hh + 0.06, Dd / 2],
       [0.06, Hh, -W2 / 2, base + Hh / 2, Dd],
@@ -632,48 +627,11 @@ export function buildStreet(assets: Assets, scene: Scene): Street {
       bar.position.set(x, y, z);
       case_.add(shadowed(bar));
     }
-    const front = new Mesh(new PlaneGeometry(W2, Hh), glass);
-    front.position.set(0, base + Hh / 2, Dd);
-    case_.add(front);
-    const header = new Mesh(new PlaneGeometry(W2 * 0.7, 0.42), litSign(fascia("SOVEXA 展示室", "#0b0b0d", "#f4f4f8", "SPECIMENS"), 1.4, [W2 * 0.7, 0.42]));
-    header.position.set(0, base + Hh + 0.42, 0.04);
-    group.add(header);
-
-    SPECIMENS.forEach((sp, i) => {
-      const x = (i - 1) * (W2 / 3);
-      const stand = new Mesh(new BoxGeometry(0.42, 0.55, 0.42), new MeshStandardMaterial({ color: "#1c1c1f", roughness: 0.35, metalness: 0.2 }));
-      stand.position.set(x, base + 0.275, Dd / 2);
-      case_.add(shadowed(stand));
-      let mesh: Object3D;
-      if (sp.id === "trefoil") {
-        mesh = new Mesh(trefoil(), chrome);
-        mesh.scale.setScalar(0.27);
-      } else if (sp.id === "sponge") {
-        mesh = sponge(chrome, 0.42);
-      } else {
-        mesh = new Mesh(helix(), chrome);
-        mesh.scale.setScalar(0.17);
-      }
-      shadowed(mesh);
-      mesh.position.set(x, base + 1.05, Dd / 2);
-      case_.add(mesh);
-      const rate = sp.id === "helix" ? new Vector3(0.4, 0, 0) : sp.id === "trefoil" ? new Vector3(0.12, 0.3, 0) : new Vector3(0, 0.25, 0);
-      animated.push((_t, dt) => {
-        mesh.rotation.x += rate.x * dt;
-        mesh.rotation.y += rate.y * dt;
-      });
-      const label = new Mesh(new PlaneGeometry(0.34, 0.17), new MeshStandardMaterial({ map: placard(`SPECIMEN 0${i + 1}`, sp.title, sp.note), roughness: 0.35 }));
-      label.position.set(x, base + 0.42, Dd / 2 + 0.211);
-      case_.add(label);
-      const light = new SpotLight("#fff1dc", 9, 3, 0.55, 0.6, 1.5);
-      light.position.copy(local(x, base + Hh - 0.05, Dd * 0.75));
-      light.target.position.copy(local(x, base + 0.9, Dd / 2));
-      light.castShadow = i === 1;
-      light.shadow.mapSize.set(512, 512);
-      light.shadow.bias = -0.0005;
-      root.add(light, light.target);
-    });
-    rectLight("#f4f1ea", 3, W2, Hh, local(0, base + Hh / 2, Dd + 0.05), local(0, base + Hh / 2, 4));
+    // The room, the specimens, the glass and the sign (gallery.ts).
+    const g = gallery({ width: W2, chrome, darkMetal, sign: (map, size) => litSign(map, 1.6, size) });
+    group.add(g.object);
+    animated.push(g.tick);
+    rectLight("#ffe1bd", 1.6, W2, Hh, local(0, base + Hh / 2, Dd + 0.05), local(0, base + Hh / 2, 4));
   }
 
   // ---- poles, wires, garlands --------------------------------------------
