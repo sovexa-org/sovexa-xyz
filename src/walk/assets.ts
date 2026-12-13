@@ -1,18 +1,15 @@
-/** Loads everything the lab needs before the first frame: Poly Haven models,
- * PBR surface sets and a blue-hour sky. All CC0, fetched by
- * scripts/fetch-walk-assets.py into public/walk/. */
+/** Loads everything the lab needs before the first frame: Poly Haven models
+ * and PBR surface sets. All CC0, fetched by scripts/fetch-walk-assets.py into
+ * public/walk/. The sky is procedural (sky.ts). */
 import {
-  EquirectangularReflectionMapping,
   LoadingManager,
   RepeatWrapping,
   SRGBColorSpace,
   Texture,
   TextureLoader,
-  type DataTexture,
   type Group,
 } from "three";
 import { GLTFLoader } from "three/examples/jsm/loaders/GLTFLoader.js";
-import { HDRLoader } from "three/examples/jsm/loaders/HDRLoader.js";
 
 const BASE = "/walk/";
 
@@ -45,8 +42,6 @@ export interface Surface {
 export interface Assets {
   models: Record<ModelId, Group>;
   surfaces: Record<SurfaceId, Surface>;
-  sky: Texture;
-  skyHDR: DataTexture;
   /** Baked irradiance probes, or null if the bake has not been run. */
   light: Uint16Array | null;
 }
@@ -67,7 +62,6 @@ export async function loadAssets(onProgress: (fraction: number) => void): Promis
   manager.onProgress = (_url, loaded, total) => onProgress(loaded / total);
   const textures = new TextureLoader(manager);
   const gltf = new GLTFLoader(manager);
-  const rgbe = new HDRLoader(manager);
 
   const texture = async (path: string, color: boolean) => {
     const t = await textures.loadAsync(BASE + path);
@@ -89,15 +83,6 @@ export async function loadAssets(onProgress: (fraction: number) => void): Promis
     ]);
     return [id, { map, normalMap, roughnessMap }] as const;
   });
-  const skyPromise = textures.loadAsync(`${BASE}sky/qwantani_dusk_2_puresky_bg.jpg`).then((t) => {
-    t.mapping = EquirectangularReflectionMapping;
-    t.colorSpace = SRGBColorSpace;
-    return t;
-  });
-  const hdrPromise = rgbe.loadAsync(`${BASE}sky/qwantani_dusk_2_puresky_1k.hdr`).then((t) => {
-    t.mapping = EquirectangularReflectionMapping;
-    return t;
-  });
 
   // Skipped when baking, so the bake never reads its own stale output.
   const bake = new URLSearchParams(location.search).has("bake");
@@ -108,18 +93,10 @@ export async function loadAssets(onProgress: (fraction: number) => void): Promis
         .then((b) => (b ? new Uint16Array(b) : null))
         .catch(() => null);
 
-  const [models, surfaces, sky, skyHDR, light] = await Promise.all([
-    Promise.all(modelEntries),
-    Promise.all(surfaceEntries),
-    skyPromise,
-    hdrPromise,
-    lightPromise,
-  ]);
+  const [models, surfaces, light] = await Promise.all([Promise.all(modelEntries), Promise.all(surfaceEntries), lightPromise]);
   return {
     models: Object.fromEntries(models) as Record<ModelId, Group>,
     surfaces: Object.fromEntries(surfaces) as Record<SurfaceId, Surface>,
-    sky,
-    skyHDR,
     light,
   };
 }

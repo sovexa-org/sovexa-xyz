@@ -36,7 +36,6 @@ SURFACES = [
 ]
 # The plaster photographs warm; the street wants a cooler render.
 DESATURATE = {"grey_plaster_02": 0.35}
-HDRI = "qwantani_dusk_2_puresky"
 
 
 def get(url: str) -> bytes:
@@ -105,18 +104,6 @@ def surface(asset: str, res: str) -> None:
     print("surface", asset)
 
 
-def hdri(asset: str) -> None:
-    folder = OUT / "sky"
-    folder.mkdir(parents=True, exist_ok=True)
-    entry = files(asset)
-    (folder / f"{asset}_1k.hdr").write_bytes(get(entry["hdri"]["1k"]["hdr"]["url"]))
-    # The sky over the rooftops: the tonemapped panorama at 4k.
-    image = Image.open(io.BytesIO(get(entry["tonemapped"]["url"])))
-    image.thumbnail((4096, 2048), Image.LANCZOS)
-    image.convert("RGB").save(folder / f"{asset}_bg.jpg", "JPEG", quality=84, optimize=True)
-    print("hdri", asset)
-
-
 if __name__ == "__main__":
     # With names given, fetch only those models (to add to an existing set).
     if len(sys.argv) > 1:
@@ -127,4 +114,3 @@ if __name__ == "__main__":
         model(name)
     for name, res in SURFACES:
         surface(name, res)
-    hdri(HDRI)

@@ -10,7 +10,7 @@
     SMAAPreset,
   } from "postprocessing";
   import { onMount, untrack } from "svelte";
-  import { CubeCamera, Euler, FogExp2, HalfFloatType, PerspectiveCamera, PMREMGenerator, Raycaster, Vector3, WebGLCubeRenderTarget, WebGLRenderTarget, type DataTexture, type Mesh, type Object3D, type Texture, type WebGLRenderer } from "three";
+  import { CubeCamera, FogExp2, HalfFloatType, PerspectiveCamera, PMREMGenerator, Raycaster, Vector3, WebGLCubeRenderTarget, WebGLRenderTarget, type Mesh, type Object3D, type Texture, type WebGLRenderer } from "three";
   import type { Assets } from "./assets";
   import { installProbes, probeUniforms, useProbeData } from "./probes";
   import { galleryDetail } from "./gallery";
@@ -59,17 +59,23 @@
   };
   camera.rotation.order = "YXZ";
 
-  // Blue-hour sky over the rooftops; prefiltered, it is also the ambient light.
-  // Turned so the last of the sunset glow sits at the far end of the lane.
-  const skyTurn = new Euler(0, 0.6, 0);
-  scene.background = assets.sky;
-  scene.backgroundRotation.copy(skyTurn);
-  scene.backgroundIntensity = 0.42;
+  // The night sky (sky.ts): a rain-cloud deck lit from below by the city.
+  // Its dome is the visible backdrop (it covers every pixel, so the scene
+  // needs no background texture). Rendered once into a cube map and
+  // prefiltered, the same sky is the ambient light and reflections until the
+  // street captures land, and the bake's sky.
+  const sky = cloudSky();
+  // The sky's ambient weight relative to the dome's own radiance. Chosen so
+  // the fill keeps the luminance the former dusk HDR gave (0.16 and 0.2
+  // times that map), so exposure and the bake's balance are unchanged.
+  const SKY_ENV = 14;
+  const SKY_BAKE = 17.5;
   const pmrem = new PMREMGenerator(renderer);
-  const envTarget = pmrem.fromEquirectangular(assets.skyHDR);
+  const skyCube = sky.renderCube(renderer);
+  const envTarget = pmrem.fromCubemap(skyCube.texture);
+  skyCube.dispose();
   scene.environment = envTarget.texture;
-  scene.environmentRotation.copy(skyTurn);
-  scene.environmentIntensity = 0.16;
+  scene.environmentIntensity = SKY_ENV;
 
   // Rain haze: distant lamps and signs soften into the blue-hour air.
   scene.fog = new FogExp2("#141a25", 0.011);
@@ -77,8 +83,6 @@
   const lab = buildStreet(assets, scene);
   scene.add(lab.root);
 
-  // A low rain-cloud deck lit from below by the city, over the HDR sky.
-  const sky = cloudSky();
   // Distant blocks, rooftop signs and aviation lights beyond the street ends.
   const skyline = citySkyline();
   // Cross streets past both ends of the lane, with signals and traffic.
@@ -116,7 +120,7 @@
       const data = await pathBake(lab.root, {
         rays: 256,
         bounces: 3,
-        sky: { texture: assets.skyHDR as DataTexture, turn: skyTurn.y, scale: 0.2 },
+        sky: { texture: sky.renderEquirect(renderer), turn: 0, scale: SKY_BAKE },
         skip: lab.transient,
         onProgress: (done, total) => {
           (window as unknown as { __bakeProgress: string }).__bakeProgress = `${done}/${total}`;

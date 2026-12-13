@@ -1,19 +1,23 @@
-/** Baked indirect light for the street: a dense irradiance volume down the
- * lane, after tokyo-platform's daylight.bin.
+/** Indirect light for the street: a dense irradiance volume down the lane,
+ * after tokyo-platform's daylight.bin.
  *
  * Every half metre across and along the lane (and up the facades, coarser
- * above the shopfronts) the bake records an "ambient cube": the light arriving
- * from each of the six axis directions. A surface blends the three lobes that
- * face it by the square of its normal. Unlike low-order spherical harmonics,
- * this keeps hard contrasts (a lit shopfront beside a dark doorway) without
- * ringing or negative light.
+ * above the shopfronts) the volume records an "ambient cube": the light
+ * arriving from each of the six axis directions. A surface blends the three
+ * lobes that face it by the square of its normal. Unlike low-order spherical
+ * harmonics, this keeps hard contrasts (a lit shopfront beside a dark doorway)
+ * without ringing or negative light.
  *
- * The values come from a path tracer (pathbake.ts) that follows rays through
- * the real geometry with bounces of lamp, sign, window and sky light. It runs
- * offline (scripts/bake-walk-light.mjs) and ships as public/walk/light.bin;
- * the page only samples it.
+ * The values come from a path tracer on the GPU (gi.ts) that follows rays
+ * through the real geometry with bounces of lamp, sign, window and sky light,
+ * progressively, in the first seconds after load. It writes straight into
+ * the atlas the materials sample here.
+ *
+ * Atlas layout: one RGBA half-float texel per lobe, `nx * 6` wide (six slabs
+ * of nx side by side) and `ny * nz` tall (each z slice is ny rows). The
+ * shader filters x and y in hardware and blends two slices for z.
  */
-import { Data3DTexture, DataUtils, HalfFloatType, LinearFilter, Mesh, RGBAFormat, Vector3, type Material, type Object3D } from "three";
+import { DataTexture, DataUtils, HalfFloatType, LinearFilter, Mesh, RGBAFormat, Vector3, type Material, type Object3D, type Texture } from "three";
 
 /** The grid, in world metres. y levels are uneven: fine near the ground. */
 export const GRID = {
@@ -27,11 +31,14 @@ export const GRID = {
 export const PROBE_COUNT = GRID.nx * GRID.ys.length * GRID.nz;
 /** Six lobes of RGBA half floats per probe. */
 export const HALVES_PER_PROBE = 24;
+/** The atlas, in texels. */
+export const ATLAS_WIDTH = GRID.nx * 6;
+export const ATLAS_HEIGHT = GRID.ys.length * GRID.nz;
 
 export interface ProbeUniforms {
   probeOn: { value: number };
   probeGain: { value: number };
-  probeField: { value: Data3DTexture | null };
+  probeField: { value: Texture | null };
 }
 
 export const probeUniforms: ProbeUniforms = {
@@ -55,11 +62,14 @@ const fieldGLSL = /* glsl */ `
   varying vec3 vProbePos;
   uniform float probeOn;
   uniform float probeGain;
-  uniform highp sampler3D probeField;
+  uniform highp sampler2D probeField;
   ${yGLSL}
-  vec3 probeLobe(vec3 uvw, float face) {
-    uvw.x = (face + uvw.x) / 6.0;
-    return texture(probeField, uvw).rgb;
+  // One lobe, bilinear across x and y inside two z slices, blended between them.
+  vec3 probeLobe(vec2 xy, vec2 rows, float fz, float face) {
+    float x = (face * ${GRID.nx}.0 + xy.x + 0.5) / ${ATLAS_WIDTH}.0;
+    vec3 a = texture(probeField, vec2(x, (rows.x + xy.y + 0.5) / ${ATLAS_HEIGHT}.0)).rgb;
+    vec3 b = texture(probeField, vec2(x, (rows.y + xy.y + 0.5) / ${ATLAS_HEIGHT}.0)).rgb;
+    return mix(a, b, fz);
   }
   vec3 probeIrradiance(vec3 pos, vec3 n) {
     // Step off the surface so a wall reads the air in front of it, not the
@@ -67,10 +77,13 @@ const fieldGLSL = /* glsl */ `
     vec3 q = pos + 0.2 * n;
     vec3 count = vec3(${GRID.nx}.0, ${GRID.ys.length}.0, ${GRID.nz}.0);
     vec3 g = vec3((q.x - (${GRID.x0.toFixed(3)})) / ${GRID.step.toFixed(3)}, probeY(q.y), (q.z - (${GRID.z0.toFixed(3)})) / ${GRID.step.toFixed(3)});
-    vec3 uvw = (clamp(g, vec3(0.0), count - 1.0) + 0.5) / count;
-    vec3 x = probeLobe(uvw, n.x >= 0.0 ? 0.0 : 1.0);
-    vec3 y = probeLobe(uvw, n.y >= 0.0 ? 2.0 : 3.0);
-    vec3 z = probeLobe(uvw, n.z >= 0.0 ? 4.0 : 5.0);
+    g = clamp(g, vec3(0.0), count - 1.0);
+    float z0 = floor(g.z);
+    vec2 rows = vec2(z0, min(z0 + 1.0, count.z - 1.0)) * count.y;
+    float fz = g.z - z0;
+    vec3 x = probeLobe(g.xy, rows, fz, n.x >= 0.0 ? 0.0 : 1.0);
+    vec3 y = probeLobe(g.xy, rows, fz, n.y >= 0.0 ? 2.0 : 3.0);
+    vec3 z = probeLobe(g.xy, rows, fz, n.z >= 0.0 ? 4.0 : 5.0);
     // Lobes hold cosine-weighted mean radiance; pi turns that into irradiance.
     return 3.14159265 * (x * n.x * n.x + y * n.y * n.y + z * n.z * n.z);
   }
@@ -134,17 +147,18 @@ function patch(material: Material): void {
   material.needsUpdate = true;
 }
 
-/** Upload baked lobes: half floats, laid out as the texture expects (six
- * slabs of nx side by side on x, then y, then z). */
+/** Upload precomputed lobes (half floats in the atlas layout). */
 export function useProbeData(data: Uint16Array): void {
-  if (data.length !== PROBE_COUNT * HALVES_PER_PROBE) throw new Error(`light.bin has ${data.length} values, expected ${PROBE_COUNT * HALVES_PER_PROBE}`);
-  const t = new Data3DTexture(data, GRID.nx * 6, GRID.ys.length, GRID.nz);
-  t.format = RGBAFormat;
-  t.type = HalfFloatType;
+  if (data.length !== PROBE_COUNT * HALVES_PER_PROBE) throw new Error(`probe data has ${data.length} values, expected ${PROBE_COUNT * HALVES_PER_PROBE}`);
+  const t = new DataTexture(data, ATLAS_WIDTH, ATLAS_HEIGHT, RGBAFormat, HalfFloatType);
   t.minFilter = t.magFilter = LinearFilter;
-  t.unpackAlignment = 1;
   t.needsUpdate = true;
-  probeUniforms.probeField.value = t;
+  useProbeTexture(t);
+}
+
+/** Point the materials at an atlas texture (gi.ts renders into one). */
+export function useProbeTexture(texture: Texture): void {
+  probeUniforms.probeField.value = texture;
   probeUniforms.probeOn.value = 1;
 }
 
