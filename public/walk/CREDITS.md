@@ -11,4 +11,7 @@ re-encoded by `scripts/fetch-walk-assets.py`.
   [Rollershutter Door](https://polyhaven.com/a/rollershutter_door), [Rollershutter Window 01](https://polyhaven.com/a/rollershutter_window_01),
   [Metal Trash Can](https://polyhaven.com/a/metal_trash_can), [Utility Box 01](https://polyhaven.com/a/utility_box_01),
   [Water Manhole Cover](https://polyhaven.com/a/water_manhole_cover), [Plastic Crate 01](https://polyhaven.com/a/plastic_crate_01),
-  [Trashbag](https://polyhaven.com/a/trashbag)
+  [Trashbag](https://polyhaven.com/a/trashbag), [Potted Plant 02](https://polyhaven.com/a/potted_plant_02),
+  [Potted Plant 04](https://polyhaven.com/a/potted_plant_04), [Fern 02](https://polyhaven.com/a/fern_02),
+  [Planter Box 01](https://polyhaven.com/a/planter_box_01), [Planter Box 02](https://polyhaven.com/a/planter_box_02),
+  [Planter Pot Clay](https://polyhaven.com/a/planter_pot_clay)

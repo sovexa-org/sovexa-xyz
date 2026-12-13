@@ -8,6 +8,7 @@ Model textures are re-encoded as JPEG (PNG kept only where the alpha channel
 is used) and capped at 1024 px, so the whole lab stays a reasonable download.
 """
 import io
+import sys
 import json
 import shutil
 import subprocess
@@ -22,6 +23,7 @@ MODELS = [
     "modular_electricity_poles", "exterior_aircon_unit", "rollershutter_door",
     "metal_trash_can", "utility_box_01", "water_manhole_cover", "plastic_crate_01",
     "trashbag", "rollershutter_window_01",
+    "potted_plant_02", "potted_plant_04", "fern_02", "planter_box_01", "planter_box_02", "planter_pot_clay",
 ]
 # Surface sets: (asset, resolution).
 SURFACES = [
@@ -112,6 +114,11 @@ def hdri(asset: str) -> None:
 
 
 if __name__ == "__main__":
+    # With names given, fetch only those models (to add to an existing set).
+    if len(sys.argv) > 1:
+        for name in sys.argv[1:]:
+            model(name)
+        raise SystemExit
     for name in MODELS:
         model(name)
     for name, res in SURFACES:

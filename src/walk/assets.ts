@@ -26,6 +26,12 @@ export const MODEL_IDS = [
   "plastic_crate_01",
   "trashbag",
   "rollershutter_window_01",
+  "potted_plant_02",
+  "potted_plant_04",
+  "fern_02",
+  "planter_box_01",
+  "planter_box_02",
+  "planter_pot_clay",
 ] as const;
 export type ModelId = (typeof MODEL_IDS)[number];
 

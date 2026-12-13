@@ -21,6 +21,7 @@ import {
   Object3D,
   PlaneGeometry,
   Quaternion,
+  SphereGeometry,
   SRGBColorSpace,
   Vector3,
 } from "three";
@@ -78,7 +79,9 @@ export interface FacadeMats {
   frosted: Material;
   cloth: Material[];
   letterbox: Material;
-  rust: Material;
+  gasPipe: Material;
+  valve: Material;
+  duct: Material;
 }
 
 export function facadeMaterials(base: Pick<FacadeMats, "aluminium" | "concrete" | "darkMetal" | "pvc" | "blackWire">): FacadeMats {
@@ -91,7 +94,9 @@ export function facadeMaterials(base: Pick<FacadeMats, "aluminium" | "concrete" 
     frosted: new MeshStandardMaterial({ color: "#9aa4ad", roughness: 0.25, metalness: 0.1, transparent: true, opacity: 0.55 }),
     cloth,
     letterbox: new MeshStandardMaterial({ map: letterboxTexture(), metalness: 0.55, roughness: 0.45 }),
-    rust: new MeshStandardMaterial({ color: "#6b4e3a", roughness: 0.8, metalness: 0.4 }),
+    gasPipe: new MeshStandardMaterial({ color: "#a8a493", roughness: 0.45, metalness: 0.65 }),
+    valve: new MeshStandardMaterial({ color: "#b8331f", roughness: 0.5 }),
+    duct: new MeshStandardMaterial({ color: "#e4ddc8", roughness: 0.55 }),
   };
 }
 
@@ -195,24 +200,67 @@ export function balcony(kit: Kit, M: FacadeMats, L: number, y0: number, units: n
 /** Gas and electricity meters by the ground floor, with pipes, and conduit
  * plus a cable bundle running up the facade. */
 export function services(kit: Kit, M: FacadeMats, x: number, H: number, rand: () => number): void {
-  // Gas meters with their U-bends.
+  const r = 0.014, z = 0.055;
+  const joint = (jx: number, jy: number, jz = z) => kit.add(M.gasPipe, new SphereGeometry(r * 1.45, 8, 6), jx, jy, jz);
+  const clip = (cx: number, cy: number) => kit.box(M.darkMetal, 0.05, 0.022, 0.04, cx, cy, 0.03);
+  // Gas: a riser out of the ground into a header, a drop into the top of
+  // each meter and an outlet back into the wall beside it.
   const n = 1 + Math.floor(rand() * 3);
+  const pitch = 0.34, headY = 1.92, meterY = 1.33, meterTop = meterY + 0.14;
+  const riserX = x - 0.18;
+  kit.box(M.concrete, 0.16, 0.08, 0.14, riserX, 0.04, 0.07);
+  kit.rod(M.gasPipe, r, headY, riserX, headY / 2, z);
+  joint(riserX, headY);
+  const lastIn = x + (n - 1) * pitch - 0.06;
+  kit.rod(M.gasPipe, r, lastIn - riserX, (riserX + lastIn) / 2, headY, z, "x");
+  for (let y = 0.5; y < headY - 0.2; y += 0.55) clip(riserX, y);
   for (let i = 0; i < n; i++) {
-    const mx = x + i * 0.32;
-    kit.box(M.board, 0.24, 0.28, 0.14, mx, 1.35, 0.1);
-    kit.box(M.darkMetal, 0.12, 0.06, 0.01, mx, 1.4, 0.172);
-    kit.rod(M.rust, 0.018, 1.2, mx - 0.07, 0.6, 0.06);
-    kit.rod(M.rust, 0.018, 0.5, mx + 0.07, 1.75, 0.06);
+    const mx = x + i * pitch;
+    kit.box(M.board, 0.24, 0.28, 0.14, mx, meterY, 0.1);
+    kit.box(M.darkMetal, 0.12, 0.06, 0.01, mx, meterY + 0.04, 0.172);
+    kit.box(M.darkMetal, 0.26, 0.03, 0.03, mx, meterY - 0.155, 0.04);
+    // Inlet drop from the header.
+    const ix = mx - 0.06, ox = mx + 0.06;
+    joint(ix, headY);
+    kit.rod(M.gasPipe, r, headY - meterTop, ix, (headY + meterTop) / 2, z + 0.045);
+    kit.rod(M.gasPipe, r, 0.045, ix, headY, z + 0.0225, "z");
+    joint(ix, headY, z + 0.045);
+    // Outlet up and into the wall, with a little valve handle.
+    kit.rod(M.gasPipe, r, 0.2, ox, meterTop + 0.1, z + 0.045);
+    joint(ox, meterTop + 0.2, z + 0.045);
+    kit.rod(M.gasPipe, r, z + 0.045, ox, meterTop + 0.2, (z + 0.045) / 2, "z");
+    kit.box(M.valve, 0.07, 0.015, 0.02, ox, meterTop + 0.07, z + 0.075);
   }
-  kit.rod(M.rust, 0.022, n * 0.32 + 0.2, x + (n - 1) * 0.16, 2.0, 0.06, "x");
   // Electricity meter in a grey box, conduit up from it.
-  const ex = x + n * 0.32 + 0.2;
+  const ex = x + n * pitch + 0.2;
   kit.box(M.pvc, 0.22, 0.32, 0.12, ex, 1.6, 0.08);
   kit.box(M.frosted, 0.14, 0.12, 0.01, ex, 1.66, 0.145);
-  kit.rod(M.pvc, 0.025, H - 1.75, ex, 1.75 + (H - 1.75) / 2, 0.05);
+  kit.rod(M.pvc, 0.022, H - 1.75, ex, 1.75 + (H - 1.75) / 2, 0.05);
+  for (let y = 2.4; y < H; y += 0.9) kit.box(M.pvc, 0.07, 0.025, 0.06, ex, y, 0.035);
   // Cable bundle from the pole side, stapled to the wall.
-  for (let i = 0; i < 3; i++) kit.rod(M.blackWire, 0.008, H - 2.4, ex + 0.08 + i * 0.022, 2.4 + (H - 2.4) / 2, 0.025);
-  for (let y = 2.6; y < H; y += 0.8) kit.box(M.darkMetal, 0.1, 0.02, 0.03, ex + 0.1, y, 0.03);
+  for (let i = 0; i < 3; i++) kit.rod(M.blackWire, 0.007, H - 2.4, ex + 0.08 + i * 0.02, 2.4 + (H - 2.4) / 2, 0.022);
+  for (let y = 2.6; y < H; y += 0.8) kit.box(M.darkMetal, 0.09, 0.015, 0.03, ex + 0.1, y, 0.03);
+}
+
+/** Two L-frame wall brackets with diagonal braces under an outdoor air-
+ * conditioner unit sitting at height y, plus the ivory refrigerant duct
+ * that runs from its side into the wall. */
+export function acBracket(kit: Kit, M: FacadeMats, x: number, y: number, depth: number, side: 1 | -1): void {
+  const drop = 0.34;
+  for (const s of [-1, 1]) {
+    const bx = x + s * 0.2;
+    kit.box(M.darkMetal, 0.035, 0.035, depth, bx, y - 0.018, depth / 2);
+    kit.box(M.darkMetal, 0.04, drop + 0.04, 0.012, bx, y - drop / 2, 0.006);
+    const run = depth - 0.05, len = Math.hypot(run, drop - 0.03);
+    kit.add(M.darkMetal, new BoxGeometry(0.03, len, 0.03), bx, y - 0.03 - (drop - 0.03) / 2, 0.02 + run / 2, -Math.atan2(run, drop - 0.03), 0, 0);
+  }
+  // Refrigerant duct: out of the unit's side, along, then into the wall.
+  const dx = x + side * 0.36, dy = y + 0.16;
+  kit.box(M.duct, 0.08, 0.08, depth * 0.55, dx, dy, depth * 0.55 / 2 + 0.02);
+  kit.box(M.duct, 0.12, 0.08, 0.08, x + side * 0.31, dy, depth * 0.55);
+  kit.box(M.duct, 0.11, 0.11, 0.03, dx, dy, 0.015);
+  // Drain hose hanging from the bottom.
+  kit.rod(M.blackWire, 0.008, 0.45, x - side * 0.15, y - 0.25, depth * 0.6);
 }
 
 /** A railing along the roof edge and, sometimes, a TV antenna on a mast. */

@@ -48,12 +48,13 @@ import {
   TERMINALS,
   type Lot,
   type Terminal,
+  PLANT_SPOTS,
 } from "./layout";
 import { floorReflection, reflective } from "./reflector";
 import { drizzle } from "./rain";
-import { bicycle, menuBoard, plants } from "./props";
+import { bicycle, menuBoard } from "./props";
 import { weathered } from "./weathering";
-import { Kit, balcony, entrance, facadeMaterials, piers, rooftop, services, slidingWindow } from "./facade";
+import { Kit, acBracket, balcony, entrance, facadeMaterials, piers, rooftop, services, slidingWindow } from "./facade";
 import { helix, sponge, trefoil } from "./specimens";
 import {
   blockDecal,
@@ -360,8 +361,7 @@ export function buildStreet(assets: Assets, scene: Scene): Street {
           ac.scale.setScalar(0.62);
           ac.position.set(x + (rand() - 0.5) * 0.4, f * FLOOR + 0.25, 0.3);
           group.add(ac);
-          kit.box(darkMetal, 0.6, 0.03, 0.5, ac.position.x, f * FLOOR + 0.23, 0.27);
-          for (const sx of [-0.27, 0.27]) kit.box(darkMetal, 0.03, 0.3, 0.03, ac.position.x + sx, f * FLOOR + 0.08, 0.05);
+          acBracket(kit, FM, ac.position.x, ac.position.y, 0.5, ac.position.x < 0 ? 1 : -1);
         }
       }
     }
@@ -737,12 +737,41 @@ export function buildStreet(assets: Assets, scene: Scene): Street {
     b.rotation.z = x < 0 ? 0.05 : -0.05;
     root.add(b);
   }
-  const greens: [number, number][] = [[-2.6, -5.4], [2.6, -3.6], [2.6, -11.3], [-2.6, -27.6], [2.6, -24.6], [-2.6, -36]];
-  greens.forEach(([x, z], i) => {
-    const p = plants(i * 7919 + 13);
-    p.position.set(x, 0, z);
-    p.rotation.y = Math.PI / 2;
-    root.add(p);
+  // Pot gardens: a planter of ferns, a leafy potted plant, terracotta pots
+  // and succulents, crowded against the wall the way they are outside homes.
+  const placed = (id: ModelId, x: number, y: number, z: number, scale: number, ry = 0, part?: string) => {
+    const m = model(id, part);
+    m.scale.setScalar(scale);
+    m.position.set(x, y, z);
+    m.rotation.y = ry;
+    return m;
+  };
+  const ferns = ["fern_02_a", "fern_02_b", "fern_02_c", "fern_02_d"];
+  PLANT_SPOTS.forEach(([x, z], i) => {
+    const g = new Group();
+    const r = stream(i * 7919 + 13);
+    const pick = <T,>(list: T[]) => list[Math.floor(r() * list.length)];
+    if (i % 2 === 0) {
+      // A long planter with ferns in it, a big potted plant beside.
+      g.add(placed("planter_box_02", -0.25, 0, 0.26, 1));
+      for (const fx of [-0.7, -0.25, 0.2]) g.add(placed("fern_02", fx, 0.36, 0.26, 0.42 + r() * 0.12, r() * 6, pick(ferns)));
+      g.add(placed("potted_plant_02", 0.75, 0, 0.3, 1.05 + r() * 0.2, r() * 6));
+    } else {
+      g.add(placed("potted_plant_02", -0.55, 0, 0.3, 0.95 + r() * 0.2, r() * 6));
+      g.add(placed("planter_pot_clay", 0.2, 0, 0.22, 1.4));
+      g.add(placed("fern_02", 0.2, 0.27, 0.22, 0.28, r() * 6, pick(ferns)));
+      g.add(placed("planter_box_01", 0.45, 0, 0.62, 0.8, 0.1));
+      for (const fx of [0.25, 0.65]) g.add(placed("fern_02", fx, 0.3, 0.62, 0.3, r() * 6, pick(ferns)));
+    }
+    // Small succulents along the front edge.
+    for (let k = 0; k < 3; k++) {
+      const s = placed("potted_plant_04", -0.8 + k * 0.45 + r() * 0.1, 0, 0.58 + r() * 0.08, 1.3 + r() * 0.5, r() * 6);
+      s.traverse((o) => { if (o.name.includes("ground")) o.visible = false; });
+      g.add(s);
+    }
+    g.position.set(x, 0, z);
+    g.rotation.y = x < 0 ? Math.PI / 2 : -Math.PI / 2;
+    root.add(g);
   });
   const boards: [number, number, string[]][] = [
     [-2.2, -3.6, ["本日のおすすめ", "生ビール 500", "焼き鳥 180", "枝豆 300"]],

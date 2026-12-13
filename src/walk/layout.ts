@@ -128,6 +128,10 @@ export const EDGES: { points: [number, number][] }[] = [
   { points: [[0, -36], [0.6, -36], [0.6, -41], [1.4, -41], [1.4, -44.2]] },
 ];
 
+/** Clusters of potted plants against the walls: x (wall side), z centre.
+ * Placed clear of doors, meters, bicycles and vending machines. */
+export const PLANT_SPOTS: [number, number][] = [[-2.98, 11.0], [-2.98, -6.2], [2.98, -22.6], [2.98, -28.2], [-2.98, -38.5]];
+
 /** Everything the player cannot walk through besides the facades. */
 export function colliders(): Box[] {
   const boxes: Box[] = [];
@@ -138,6 +142,7 @@ export function colliders(): Box[] {
   // Parked bicycles, plants and menu boards hug the walls.
   for (const [x, z] of [[-2.55, 8.05], [2.55, -12.65], [-2.55, -24.2], [2.55, -34.4]]) square(x, z, 0.3, x === -2.55 && z > 0 ? 1.0 : 0.6);
   for (const [x, z] of [[-2.2, -3.6], [2.25, -7.2], [-2.2, -21.3]]) square(x, z, 0.3, 0.2);
+  for (const [x, z] of PLANT_SPOTS) square(Math.sign(x) * 2.75, z, 0.3, 0.95);
   for (const lot of LOTS) {
     if (lot.kind !== "vending") continue;
     const z = (lot.from + lot.to) / 2;

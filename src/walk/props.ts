@@ -1,11 +1,9 @@
 /** Street clutter built in code: the city bicycles parked along every wall,
- * clusters of potted plants by the doors, and A-frame menu boards. */
+ * and the A-frame menu boards outside the bars. */
 import {
   BoxGeometry,
   CanvasTexture,
-  Color,
   CylinderGeometry,
-  DodecahedronGeometry,
   Group,
   Mesh,
   MeshStandardMaterial,
@@ -68,39 +66,6 @@ export function bicycle(color: string): Group {
   const rack = new Mesh(new BoxGeometry(0.34, 0.02, 0.16), steelMat);
   rack.position.set(-0.48, 0.72, 0);
   g.add(rack);
-  return g;
-}
-
-/** A cluster of potted plants: pots of mixed sizes with leafy crowns. */
-export function plants(seed: number): Group {
-  let s = seed;
-  const rand = () => ((s = (s * 9301 + 49297) % 233280) / 233280);
-  const g = new Group();
-  const pots = [
-    new MeshStandardMaterial({ color: "#8a4b2c", roughness: 0.85 }),
-    new MeshStandardMaterial({ color: "#d9d6cf", roughness: 0.6 }),
-    new MeshStandardMaterial({ color: "#3d4a3c", roughness: 0.7 }),
-  ];
-  const n = 3 + Math.floor(rand() * 4);
-  for (let i = 0; i < n; i++) {
-    const r = 0.1 + rand() * 0.12;
-    const h = r * (1.1 + rand());
-    const pot = new Mesh(new CylinderGeometry(r, r * 0.78, h, 16), pots[Math.floor(rand() * pots.length)]);
-    const x = (rand() - 0.5) * 0.9, z = (rand() - 0.5) * 0.35;
-    pot.position.set(x, h / 2, z);
-    pot.castShadow = pot.receiveShadow = true;
-    g.add(pot);
-    const leaf = new MeshStandardMaterial({ color: new Color().setHSL(0.24 + rand() * 0.08, 0.45, 0.16 + rand() * 0.1), roughness: 0.75, flatShading: true });
-    const blobs = 3 + Math.floor(rand() * 4);
-    for (let j = 0; j < blobs; j++) {
-      const b = new Mesh(new DodecahedronGeometry(r * (0.7 + rand() * 0.8), 1), leaf);
-      b.position.set(x + (rand() - 0.5) * r * 1.4, h + r * (0.4 + rand() * 1.6), z + (rand() - 0.5) * r * 1.4);
-      b.scale.y = 0.8 + rand() * 0.8;
-      b.rotation.set(rand() * 3, rand() * 3, rand() * 3);
-      b.castShadow = true;
-      g.add(b);
-    }
-  }
   return g;
 }
 
