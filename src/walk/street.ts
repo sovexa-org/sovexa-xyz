@@ -499,7 +499,7 @@ export function buildStreet(assets: Assets, scene: Scene): Street {
       bag.rotation.y = rand() * 3;
       group.add(bag);
       if (lot.sign) {
-        const sign = new Mesh(new PlaneGeometry(Math.min(L - 0.6, 2.8), 0.5), emissive(fascia(lot.sign, "#ddd6c8", "#b4121a"), 0.6));
+        const sign = new Mesh(new PlaneGeometry(Math.min(L - 0.6, 1.8), 0.34), emissive(fascia(lot.sign, "#ddd6c8", "#b4121a"), 0.6));
         sign.position.set(0, 2.75, 0.32);
         group.add(sign);
       }
