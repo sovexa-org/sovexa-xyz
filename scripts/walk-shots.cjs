@@ -21,7 +21,7 @@ const VIEWS = {
   for (const name of names) {
     if (!VIEWS[name]) { console.error('unknown view', name); continue; }
     await p.goto(`http://localhost:${port}/walk/?quality=high&view=${VIEWS[name]}`);
-    await p.waitForFunction(() => document.querySelector('canvas'), null, { timeout: 120000 });
+    await p.waitForFunction(() => document.querySelector('canvas'), null, { timeout: 300000 });
     await p.addStyleTag({ content: '.intro{display:none!important}' });
     await p.waitForTimeout(9000);
     const path = `${outDir}/${prefix}${name}.png`;
