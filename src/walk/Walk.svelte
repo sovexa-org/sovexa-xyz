@@ -180,7 +180,7 @@
     <div class="card">
       <p class="dim">SOVEXA // 裏路地 BACKSTREET</p>
       <h1>WALK THE STREET</h1>
-      <p>A Tokyo backstreet at blue hour. Follow the control-flow graph painted on the road: it branches to the idamcp and modified-weights cabinets outside the Sovexa shop at the end of the lane.</p>
+      <p>A Tokyo backstreet on a rainy night. Follow the control-flow graph painted on the road: it branches to the idamcp and modified-weights cabinets outside the Sovexa shop at the end of the lane.</p>
       <dl>
         {#if touch}
           <dt>LEFT THUMB</dt><dd>MOVE</dd>
@@ -255,7 +255,9 @@
   }
 
   .card {
-    max-width: 30rem;
+    max-width: min(30rem, calc(100vw - 2rem));
+    margin: 0 1rem;
+    font-size: 16px;
     padding: 2rem 2.2rem;
     border: 1px solid #3a3b44;
     background: rgba(8, 9, 11, 0.9);

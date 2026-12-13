@@ -1,7 +1,7 @@
 /** The plan of the street, in metres. One source for what the player collides
  * with, where each shopfront stands and where the graph is painted.
  *
- * A Tokyo backstreet at blue hour: a six-metre lane running down -z between
+ * A Tokyo backstreet on a rainy night: a six-metre lane running down -z between
  * two rows of narrow buildings, closed at the far end by the Sovexa shop. The
  * "entry" function from the terminal is painted down the middle of the road;
  * its conditional jump branches to the two arcade cabinets outside the shop.

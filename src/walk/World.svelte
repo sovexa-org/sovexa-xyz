@@ -46,6 +46,14 @@
   const renderer = raw as WebGLRenderer;
 
   const camera = new PerspectiveCamera(68, 1, 0.03, 120);
+  /** Vertical FOV for an aspect: 68° on landscape screens, widened on portrait
+   * phones so the lane is not a tunnel (horizontal FOV at least 58°), narrowed
+   * on ultrawide ones so near walls do not stretch (horizontal FOV at most 104°). */
+  const fitFov = (aspect: number) => {
+    const half = Math.atan(Math.tan((68 / 360) * Math.PI) * aspect);
+    const clamped = Math.min(Math.max(half, (58 / 360) * Math.PI), (104 / 360) * Math.PI);
+    return (360 / Math.PI) * Math.atan(Math.tan(clamped) / aspect);
+  };
   camera.rotation.order = "YXZ";
 
   // Blue-hour sky over the rooftops; prefiltered, it is also the ambient light.
@@ -264,6 +272,7 @@
   $effect(() => {
     const { width, height } = $size;
     camera.aspect = width / height;
+    camera.fov = fitFov(camera.aspect);
     camera.updateProjectionMatrix();
     renderer.setPixelRatio(ratio);
     composer.setSize(width, height);
