@@ -109,7 +109,13 @@ SwiftShader in a container, so CPU-side counts only. Ranked:
 15. Intro: dots in the font vanish at 1× DPR, the phone card has no margin,
     and the copy says "blue hour" at full night.
 
-Fixed since: #4–#6 (budget.ts):
+Fixed since: #1–#3, #12, #13 (perf pass):
+- The reflection now renders at the top level before the main pass, so both share one light state. Program re-resolves went from 337–612 per frame to 0.
+- The aircon materials are opaque, and the transparent double-sided meshes use a front-face child instead of three's two passes. Version bumps went from 95–126 per frame to 0.
+- The warm-up compiles people when they load, into a linear render target. That means 0 compiles during the walk, and about half the startup programs.
+- No more junction tick allocations. Heap per frame went from 4.6–5.7 MB to 1.7–2.0 MB; the rest is three's uniform upload.
+- The shadow warning is gone.
+#4–#6 (budget.ts):
 - Low now issues 54–64% of High's draws and shades 21 lights per fragment instead of 30.
 - How: the nearest area lights are kept and the rest hand over to wide spot stand-ins; minor fills are dropped; small far meshes are culled from the view and the reflection.
 - Rain gets a pixel floor below a pixel ratio of 1, and Low gets SMAA.
