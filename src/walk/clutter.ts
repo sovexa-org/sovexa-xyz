@@ -214,7 +214,7 @@ function lidTextures(rng: Rng): { map: CanvasTexture; bump: CanvasTexture } {
 function patchTexture(rng: Rng): CanvasTexture {
   const S = 256;
   const [c, ctx] = canvas(S, S);
-  ctx.fillStyle = "rgba(255,255,255,0.72)";
+  ctx.fillStyle = "rgba(255,255,255,0.45)";
   ctx.fillRect(0, 0, S, S);
   speckle(ctx, rng, S, S, 6000, "40,40,42", 0.9);
   speckle(ctx, rng, S, S, 2000, "255,255,255", 0.6);
@@ -533,9 +533,9 @@ export function groundClutter(seed = 1): Group {
 
   // ---- asphalt patches -------------------------------------------------
   {
-    const mat = decal({ map: patchTexture(rng), vertexColors: true, roughness: 0.38 }, -1);
+    const mat = decal({ map: patchTexture(rng), vertexColors: true, roughness: 0.22 }, -1);
     const pieces: BufferGeometry[] = [];
-    const tones = ["#5a5a5e", "#4a4a4e", "#6c6b6a", "#414145", "#77746f"];
+    const tones = ["#2c2c2f", "#252528", "#323133", "#202023", "#353331"];
     // A square of fresh tarmac round the first manhole, the way they're relaid.
     if (covers.length && covers[0].r > 0.5) {
       const c = covers[0];

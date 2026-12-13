@@ -222,7 +222,7 @@ export function drizzle(halos: Light[], halfStreet: number) {
       lightCount: u0.lightCount,
       lightPosition: u0.lightPosition,
       lightColor: u0.lightColor,
-      brightness: { value: 0.5 },
+      brightness: { value: 0.3 },
     },
     transparent: true,
     depthWrite: false,
