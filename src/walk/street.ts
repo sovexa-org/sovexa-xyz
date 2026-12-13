@@ -637,7 +637,7 @@ export function buildStreet(assets: Assets, scene: Scene): Street {
     const plinthBase = new Mesh(new BoxGeometry(W2 + 0.1, base, Dd + 0.05), darkMetal);
     plinthBase.position.set(0, base / 2, Dd / 2);
     case_.add(shadowed(plinthBase));
-    const back = new Mesh(new PlaneGeometry(W2, Hh), new MeshStandardMaterial({ color: "#e6e4de", roughness: 0.85 }));
+    const back = new Mesh(new PlaneGeometry(W2, Hh), new MeshStandardMaterial({ color: "#2b2b2e", roughness: 0.7 }));
     back.position.set(0, base + Hh / 2, 0.02);
     back.receiveShadow = true;
     case_.add(back);
@@ -659,7 +659,7 @@ export function buildStreet(assets: Assets, scene: Scene): Street {
 
     SPECIMENS.forEach((sp, i) => {
       const x = (i - 1) * (W2 / 3);
-      const stand = new Mesh(new BoxGeometry(0.42, 0.55, 0.42), new MeshStandardMaterial({ color: "#f4f3ef", roughness: 0.5 }));
+      const stand = new Mesh(new BoxGeometry(0.42, 0.55, 0.42), new MeshStandardMaterial({ color: "#1c1c1f", roughness: 0.35, metalness: 0.2 }));
       stand.position.set(x, base + 0.275, Dd / 2);
       case_.add(shadowed(stand));
       let mesh: Object3D;
