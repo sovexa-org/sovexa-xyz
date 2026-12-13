@@ -57,6 +57,7 @@ import { drips, type DripEdge } from "./drips";
 import { steam } from "./steam";
 import { groundClutter } from "./clutter";
 import { rainyProps } from "./umbrellas";
+import { noren } from "./noren";
 import { bicycle, menuBoard } from "./props";
 import { LAMP_Y, utilityPoles } from "./poles";
 import { weathered } from "./weathering";
@@ -472,23 +473,6 @@ export function buildStreet(assets: Assets, scene: Scene): Street {
       // from their ends, so the points are regular and quick.
       lip(-(L - 0.2) / 2 + 0.08, (L - 0.2) / 2 - 0.08, 2.644, 0.72, 1.7, 0.26, true);
       shelf(-(L - 0.2) / 2, (L - 0.2) / 2, 0, 0.72, 2.76);
-      // Noren across the door.
-      const cloth = norenCloth(lot.sign ?? "", lot.kind === "ramen" ? "#7a1410" : "#1d2a4a");
-      const panels = 4;
-      for (let i = 0; i < panels; i++) {
-        const pw = doorW / panels - 0.03;
-        const geo = new PlaneGeometry(pw, 0.75);
-        const uv = geo.attributes.uv;
-        for (let v = 0; v < uv.count; v++) uv.setX(v, (i + uv.getX(v)) / panels);
-        const p = new Mesh(geo, new MeshStandardMaterial({ map: cloth, roughness: 0.9, side: DoubleSide }));
-        const pivot = new Group();
-        pivot.position.set(-doorW / 2 + (doorW / panels) * (i + 0.5), 2.62, 0.16);
-        p.position.y = -0.375;
-        pivot.add(p);
-        group.add(pivot);
-        const phase = rand() * 6;
-        animated.push((t) => (pivot.rotation.x = 0.04 * Math.sin(t * 1.3 + phase) + 0.02 * Math.sin(t * 3.1 + phase)));
-      }
       // Fascia board.
       const sign = new Mesh(new PlaneGeometry(Math.min(L - 0.6, 3.2), 0.55), litSign(fascia(lot.sign ?? "", "#f2ede1", "#151515"), 1.2, [Math.min(L - 0.6, 3.2), 0.55]));
       sign.position.set(0, 3.25, 0.05);
@@ -983,6 +967,8 @@ export function buildStreet(assets: Assets, scene: Scene): Street {
   // Grates, manholes, patched asphalt, wet litter, leaves and weeds.
   root.add(groundClutter());
   root.add(rainyProps());
+  const curtains = noren();
+  root.add(curtains.group);
   const plume = steam(vents);
   root.add(plume.mesh);
   root.add(rain.lines);
@@ -1003,6 +989,7 @@ export function buildStreet(assets: Assets, scene: Scene): Street {
     rainTime.value = time;
     tickInteriors(time);
     tickSigns(time);
+    curtains.tick(time);
     rain.update(dt, px, pz);
     plume.update(time);
     drip.update(time, dt, px, pz);

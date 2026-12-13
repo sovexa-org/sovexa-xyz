@@ -124,7 +124,7 @@ const PROFILES: Record<WallKind, Profile> = {
   // Painted render: chips to grey cement or to white putty, takes posters.
   plaster: { salt: 0.45, rust: 0.8, corrode: 0, growth: 0.8, soot: 0.85, wear: 1, poster: 1, fade: 0.8, dark: [0.62, 0.6, 0.56], light: [1.32, 1.3, 1.22] },
   // Glazed tiles: salts weep out of the grout; a lost tile shows the mortar bed.
-  tiles: { salt: 1, rust: 0.7, corrode: 0, growth: 0.6, soot: 0.7, wear: 0.35, poster: 0, fade: 0.3, dark: [0.7, 0.7, 0.68], light: [1.25, 1.2, 1.1] },
+  tiles: { salt: 0.5, rust: 0.7, corrode: 0, growth: 0.6, soot: 0.7, wear: 0.35, poster: 0, fade: 0.3, dark: [0.7, 0.7, 0.68], light: [1.25, 1.2, 1.1] },
   // Cedar: silvers in the sun, rots dark at the foot, splinters pale.
   cedar: { salt: 0, rust: 0.55, corrode: 0, growth: 0.9, soot: 0.6, wear: 0.3, poster: 0, fade: 1, dark: [0.45, 0.36, 0.3], light: [1.35, 1.15, 0.95] },
   // Corrugated iron: paint flakes to rust or to dull galvanising.
@@ -325,9 +325,9 @@ const AGEING = /* glsl */ `
   float ledgeSalt = (1.0 - smoothstep(0.0, 0.35 + 0.4 * fine, under)) * smoothstep(0.45, 0.7, streak);
   float tide = exp(-pow((y - (0.5 + 0.4 * blotch)) / 0.2, 2.0));
   float lowJoints = cavity * (1.0 - smoothstep(0.3, 1.5, y));
-  float salt = clamp(ledgeSalt * 0.8 + tide * 0.6 + lowJoints * 0.9, 0.0, 1.0)
+  float salt = clamp(ledgeSalt * 0.6 + tide * 0.22 + lowJoints * 0.35 * cavity, 0.0, 1.0)
     * smoothstep(0.45, 0.7, fine * 0.5 + grain.b * 0.5 + cavity * 0.2) * K_SALT * amount * (1.0 - wPaper);
-  diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.78, 0.77, 0.73) * (0.85 + 0.15 * micro), salt * 0.4);
+  diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.78, 0.77, 0.73) * (0.85 + 0.15 * micro), salt * 0.16);
   wMatte = max(wMatte, salt);
 
   // Biological growth: black algae crust at the very foot, green moss in

@@ -3,7 +3,7 @@
  * a forgotten open umbrella upside down by a wall holding rain, a 原付-style
  * scooter under a rain cover with water pooled in its folds, an empty
  * kerb-side bicycle rack, beer crates of empties, a bundle of cardboard going
- * soggy, a blue tarp over something by a wall, a row of pots on a step and a
+ * soggy, a row of pots on a step and a
  * rolled-up doormat.
  *
  * All modelled here, no asset files. Every piece is baked into world space
@@ -616,62 +616,6 @@ function cardboard(b: Batch, rng: Rng): void {
   b.add("water", puddle(0.07, 0.09, 14), undefined, T(0.48, 0.18, 0));
 }
 
-// ---- blue tarp ---------------------------------------------------------------
-
-/** A ブルーシート thrown over a stack of something against the wall, rain in
- * its sags, two concrete blocks weighing down the hem. */
-function tarp(b: Batch, rng: Rng): void {
-  const seed = Math.floor(rng() * 1000);
-  const X0 = 0.09, X1 = 0.56, Z = 0.48, rc = 0.05;
-  const sd = (x: number, z: number) => {
-    const qx = Math.abs(x - (X0 + X1) / 2) - ((X1 - X0) / 2 - rc), qz = Math.abs(z) - (Z - rc);
-    return Math.hypot(Math.max(qx, 0), Math.max(qz, 0)) + Math.min(Math.max(qx, qz), 0) - rc;
-  };
-  const topH = (z: number) => 0.5 + 0.1 * smooth(-0.06, 0.06, z);
-  const sag = (x: number, z: number) => 0.045 * smooth(0, 1, Math.min(1, -sd(x, z) / 0.15)) * smooth(0.02, 0.1, Math.abs(z));
-  const yAt = (x: number, z: number) => {
-    const d = sd(x, z);
-    const top = topH(z) - sag(x, z) - 0.008 * noise(x * 12, z * 12, seed);
-    const t = Math.pow(smooth(-0.02, 0.17, d), 0.8);
-    return top + (ground(x) + 0.004 - top) * t;
-  };
-  const GX0 = 0.07, GX1 = 0.74, GZ = 0.66;
-  const blue = new Color("#2457b5");
-  const g = sheet(48, 80, (u, v) => {
-    let x = GX0 + (GX1 - GX0) * u, z = -GZ + 2 * GZ * v;
-    // Ripples down the skirt and a wavy hem.
-    const d = sd(x, z);
-    const skirt = smooth(-0.02, 0.12, d) * (1 - smooth(0.12, 0.2, d));
-    x += skirt * 0.012 * Math.sin(z * 30 + 5 * noise(u * 4, v * 4, seed));
-    z += skirt * 0.012 * Math.sin(x * 30 + 5 * noise(u * 4, v * 4, seed + 1));
-    if (u > 0.98) x -= 0.03 * noise(v * 9, 0, seed);
-    return new Vector3(x, yAt(x, z), z);
-  }, (u, v) => {
-    // Fold creases from being stored folded, and wear.
-    const crease = Math.max(bell((u * 5) % 1, 0.5, 0.04), bell((v * 7) % 1, 0.5, 0.03));
-    return blue.clone().multiplyScalar(0.9 + 0.2 * noise(u * 10, v * 16, seed + 2) + 0.22 * crease);
-  });
-  b.add("plastic", g);
-  // Water in the two sags.
-  for (const zc of [-0.24, 0.24]) {
-    const xc = (X0 + X1) / 2;
-    const level = yAt(xc, zc) + 0.016;
-    const reach = (dx: number, dz: number) => {
-      let t = 0;
-      while (t < 0.4 && yAt(xc + dx * t, zc + dz * t) < level) t += 0.004;
-      return t;
-    };
-    const xp = reach(1, 0), xn = reach(-1, 0), zp = reach(0, 1), zn = reach(0, -1);
-    b.add("water", puddle((xp + xn) / 2, (zp + zn) / 2, 18), undefined, T(xc + (xp - xn) / 2, level, zc + (zp - zn) / 2));
-  }
-  // Grommets along the hem, and two blocks holding it down.
-  for (const [x, z] of [[GX1 - 0.03, -GZ + 0.04], [GX1 - 0.03, 0], [GX1 - 0.03, GZ - 0.04], [0.33, GZ - 0.03], [0.33, -GZ + 0.03]]) b.add("metal", new TorusGeometry(0.01, 0.003, 4, 10), "#c8ccce", T(x, ground(x) + 0.008, z, Math.PI / 2));
-  for (const z of [-0.42, 0.44]) {
-    const x = 0.67;
-    b.add("matte", new BoxGeometry(0.19, 0.1, 0.39), "#86857f", T(x, ground(x) + 0.004 + 0.05 + 0.004, z, 0, range(rng, -0.12, 0.12)));
-  }
-}
-
 // ---- pots on a step ---------------------------------------------------------
 
 const POT = new LatheGeometry(
@@ -896,11 +840,6 @@ function build(seed: number): Batch {
   cardboard(b, rng);
   b.end();
 
-  // Right, z 0.95..2.25: the tobacconist's shutters.
-  b.begin(1, 1.6);
-  tarp(b, rng);
-  b.end();
-
   // Right, z -14.25..-15.35: a residential frontage, past the letterboxes.
   b.begin(1, -14.8);
   potRow(b, rng);
@@ -939,7 +878,7 @@ export function rainyProps(seed = 7): Group {
 
 /** Ground footprints of the props, [minX, minZ, maxX, maxZ], one per prop
  * (three umbrella stands, the forgotten umbrella, the scooter, the bicycle
- * rack, the crates, the cardboard, the tarp, the pot step, the doormat). */
+ * rack, the crates, the cardboard, the pot step, the doormat). */
 export function rainyPropColliders(seed = 7): Footprint[] {
   const b = build(seed);
   for (const parts of b.parts.values()) for (const p of parts) p.dispose();
