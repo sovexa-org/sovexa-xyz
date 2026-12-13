@@ -19,6 +19,7 @@
   import { Euler, HalfFloatType, PerspectiveCamera, PMREMGenerator, Raycaster, Vector3, type Mesh, type WebGLRenderer } from "three";
   import type { Assets } from "./assets";
   import { bakeProbes, installProbes, probeUniforms, useProbeData } from "./probes";
+  import { SanitizeEffect } from "./sanitize";
   import { buildStreet } from "./street";
   import type { Terminal } from "./layout";
   import type { Player } from "./player.svelte";
@@ -90,6 +91,7 @@
   // a little vignette and film grain.
   const composer = new EffectComposer(renderer, { frameBufferType: HalfFloatType });
   composer.addPass(new RenderPass(scene, camera));
+  composer.addPass(new EffectPass(camera, new SanitizeEffect()));
   const ao = new N8AOPostPass(scene, camera, 256, 256);
   ao.configuration.aoRadius = 0.9;
   ao.configuration.distanceFalloff = 0.35;
@@ -108,6 +110,7 @@
       new BrightnessContrastEffect({ contrast: 0.12, brightness: 0.0 }),
       new HueSaturationEffect({ saturation: 0.14 }),
       new VignetteEffect({ darkness: 0.42, offset: 0.32 }),
+      new SanitizeEffect("ClampBeforeGrain"),
       noise,
     ),
   );

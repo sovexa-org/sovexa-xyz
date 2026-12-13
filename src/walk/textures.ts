@@ -343,44 +343,6 @@ export function vendingFront(seed: number, body: string): CanvasTexture {
   return texture;
 }
 
-/** A lit upper-floor window: curtains, a blind or a bare fluorescent room.
- * Returns null for a dark window. */
-export function windowGlow(seed: number): CanvasTexture | null {
-  let s = seed * 7919 + 104729;
-  const rand = () => ((s = (s * 9301 + 49297) % 233280) / 233280);
-  const kind = rand();
-  if (kind < 0.32) return null;
-  const [, ctx, texture] = surface(128, 128);
-  if (kind < 0.55) {
-    // Warm curtains drawn, light leaking at the gap.
-    ctx.fillStyle = "#3a2410";
-    ctx.fillRect(0, 0, 128, 128);
-    const g = ctx.createLinearGradient(0, 0, 128, 0);
-    g.addColorStop(0, "#7a4b1e");
-    g.addColorStop(0.45, "#ffcf8a");
-    g.addColorStop(0.55, "#ffcf8a");
-    g.addColorStop(1, "#7a4b1e");
-    ctx.fillStyle = g;
-    ctx.fillRect(0, 0, 128, 128);
-    ctx.fillStyle = "rgba(0,0,0,0.25)";
-    for (let x = 0; x < 128; x += 10) ctx.fillRect(x, 0, 3, 128);
-  } else if (kind < 0.8) {
-    // Cool fluorescent room behind a half-open blind.
-    ctx.fillStyle = "#cfe3ff";
-    ctx.fillRect(0, 0, 128, 128);
-    ctx.fillStyle = "rgba(40,50,70,0.75)";
-    for (let y = 0; y < 70; y += 7) ctx.fillRect(0, y, 128, 4);
-  } else {
-    // Dim, with a television flicker.
-    ctx.fillStyle = "#151a2a";
-    ctx.fillRect(0, 0, 128, 128);
-    ctx.fillStyle = "#4a6cff";
-    ctx.fillRect(40 + rand() * 40, 60, 30, 22);
-  }
-  texture.needsUpdate = true;
-  return texture;
-}
-
 /** The arcade cabinet marquee for a tool. */
 export function marquee(name: string, glow: string): CanvasTexture {
   const [canvas, ctx, texture] = surface(512, 128);

@@ -196,6 +196,10 @@ export async function bakeProbes(
   transient.forEach((o) => (o.visible = false));
   const environment = scene.environment;
   scene.environment = null;
+  // The post-processing composer turns autoClear off; without it every cube
+  // face after the first keeps the last depth buffer and draws only the sky.
+  const autoClear = renderer.autoClear;
+  renderer.autoClear = true;
   const autoShadows = renderer.shadowMap.autoUpdate;
   renderer.shadowMap.autoUpdate = false;
   renderer.shadowMap.needsUpdate = true;
@@ -227,7 +231,24 @@ export async function bakeProbes(
   transient.forEach((o, i) => (o.visible = wasVisible[i]));
   scene.environment = environment;
   renderer.shadowMap.autoUpdate = autoShadows;
+  renderer.autoClear = autoClear;
   scene.remove(camera);
   target.dispose();
   return data;
+}
+
+/** One probe's L0 colour at a point, for checking a bake by hand. */
+export async function probeAt(renderer: WebGLRenderer, scene: Scene, x: number, y: number, z: number): Promise<number[]> {
+  const target = new WebGLCubeRenderTarget(16, { type: HalfFloatType });
+  const camera = new CubeCamera(0.05, 60, target);
+  camera.position.set(x, y, z);
+  scene.add(camera);
+  const autoClear = renderer.autoClear;
+  renderer.autoClear = true;
+  camera.update(renderer, scene);
+  renderer.autoClear = autoClear;
+  const probe = await LightProbeGenerator.fromCubeRenderTarget(renderer, target);
+  scene.remove(camera);
+  target.dispose();
+  return probe.sh.coefficients.slice(0, 4).map((c) => +((c.x + c.y + c.z) / 3).toFixed(3));
 }

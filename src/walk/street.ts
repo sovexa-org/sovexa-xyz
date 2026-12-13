@@ -54,6 +54,7 @@ import { floorReflection, reflective } from "./reflector";
 import { drizzle } from "./rain";
 import { bicycle, menuBoard } from "./props";
 import { weathered } from "./weathering";
+import { roomWindow, tickInteriors } from "./interior";
 import { Kit, acBracket, balcony, entrance, facadeMaterials, piers, rooftop, services, slidingWindow } from "./facade";
 import { helix, sponge, trefoil } from "./specimens";
 import {
@@ -68,7 +69,6 @@ import {
   terminalScreen,
   vendingFront,
   verticalSign,
-  windowGlow,
 } from "./textures";
 
 const FLOOR = 3;
@@ -335,8 +335,9 @@ export function buildStreet(assets: Assets, scene: Scene): Street {
         // Behind a balcony the opening is a full-height sliding door.
         const w = balc ? 1.5 : 1.2, h = balc ? 2.05 : 1.1;
         const y = balc ? f * FLOOR + 0.16 + h / 2 + 0.02 : f * FLOOR + 1.45;
-        const lit = windowGlow(Math.floor(rand() * 100000));
-        const pane = new Mesh(new PlaneGeometry(w - 0.06, h - 0.06), lit ? emissive(lit, 1.1) : darkGlass);
+        // A room behind the glass, or a dark window reflecting the street.
+        const lit = roomWindow(Math.floor(rand() * 100000), w - 0.06, h - 0.06, balc ? 0.02 : y - h / 2 - f * FLOOR);
+        const pane = new Mesh(new PlaneGeometry(w - 0.06, h - 0.06), lit ?? darkGlass);
         pane.position.set(x, y, 0.02);
         group.add(pane);
         slidingWindow(kit, FM, {
@@ -960,6 +961,7 @@ export function buildStreet(assets: Assets, scene: Scene): Street {
   function update(dt: number, px: number, pz: number, focused: Terminal | null): void {
     time += dt;
     rainTime.value = time;
+    tickInteriors(time);
     rain.update(dt, px, pz);
     for (const fn of animated) fn(time, dt);
     for (const p of painters) {

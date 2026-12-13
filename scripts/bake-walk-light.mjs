@@ -14,7 +14,9 @@ const require = createRequire(import.meta.url);
 const { chromium } = require("playwright");
 
 const port = 4199;
-const server = spawn("npx", ["vite", "preview", "--port", String(port), "--strictPort"], { stdio: "inherit" });
+// Detached into its own process group, so killing the group also stops the
+// vite process npx starts (killing npx alone leaves it serving).
+const server = spawn("npx", ["vite", "preview", "--port", String(port), "--strictPort"], { stdio: "inherit", detached: true });
 await new Promise((r) => setTimeout(r, 2500));
 const browser = await chromium.launch({ args: ["--use-gl=angle", "--ignore-gpu-blocklist", "--enable-unsafe-swiftshader"] });
 try {
@@ -33,5 +35,5 @@ try {
   console.log(`wrote public/walk/light.bin (${data.length} floats)`);
 } finally {
   await browser.close();
-  server.kill();
+  process.kill(-server.pid);
 }
