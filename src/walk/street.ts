@@ -408,7 +408,7 @@ export function buildStreet(assets: Assets, scene: Scene): Street {
     if (lot.kind === "izakaya" || lot.kind === "yakitori" || lot.kind === "kissa" || lot.kind === "ramen") {
       const warm = lot.kind === "kissa" ? "#ffd59a" : "#ffb874";
       // Kitchen exhaust above the door.
-      if (lot.kind === "ramen" || lot.kind === "yakitori") vents.push(local(L / 2 - 0.55, 2.95, 0.3));
+      if (lot.kind === "ramen" || lot.kind === "yakitori") vents.push(local(-L / 2 + 0.5, 2.85, 0.35));
       // Sliding doors: frosted, lit from inside, behind a timber lattice.
       const interior = document.createElement("canvas");
       interior.width = 256;

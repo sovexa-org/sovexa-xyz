@@ -94,7 +94,7 @@ export function steam(vents: Vector3[]) {
     uniforms: {
       time: { value: 0 },
       tint: { value: new Color(0.62, 0.58, 0.54) },
-      opacity: { value: 0.16 },
+      opacity: { value: 0.32 },
     },
     transparent: true,
     depthWrite: false,

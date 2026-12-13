@@ -141,8 +141,10 @@ const halo = /* glsl */ `
           vec2 r = (uv - luv) * vec2(texelSize.y / texelSize.x, 1.0);
           float lr = length(r);
           float a = atan(r.y, r.x);
-          float star = pow(abs(cos(a * 3.0 + 0.4)), 90.0) * exp(-22.0 * lr) + 0.6 * exp(-120.0 * lr);
-          stars += haloColor[i] / (clip.w * clip.w) * star * starGain * 0.25 * seen * facing;
+          float star = pow(abs(cos(a * 3.0 + 0.4)), 120.0) * exp(-45.0 * lr) + 0.6 * exp(-140.0 * lr);
+          vec3 lit = haloColor[i] / (clip.w * clip.w);
+          lit *= min(1.0, 2.0 / max(max(lit.r, max(lit.g, lit.b)), 1e-4));
+          stars += lit * star * starGain * 0.25 * seen * facing;
         }
       }
     }
