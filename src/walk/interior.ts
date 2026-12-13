@@ -141,7 +141,7 @@ export function roomWindow(seed: number, w: number, h: number, floorBelow: numbe
   const lamp = mode === 0 ? new Color("#ffbf73") : new Color("#dbe8ff");
   const walls = ["#d8d0bf", "#c9c4b8", "#e2ddd2", "#bfb6a3"];
   const curtains = ["#c9a06a", "#8a9c7a", "#b98b7a", "#d9cfb8", "#6f7f99"];
-  return new ShaderMaterial({
+  const material = new ShaderMaterial({
     vertexShader: vertex,
     fragmentShader: fragment,
     uniforms: {
@@ -159,4 +159,8 @@ export function roomWindow(seed: number, w: number, h: number, floorBelow: numbe
       curtainColor: { value: new Color(curtains[Math.floor(rand() * curtains.length)]) },
     },
   });
+  // Roughly the mean radiance the window shows, for the light bake.
+  const glow = mode === 2 ? 0.04 : mode === 1 ? 0.45 : 0.6;
+  material.userData.emit = [lamp.r * glow, lamp.g * glow, lamp.b * glow];
+  return material;
 }

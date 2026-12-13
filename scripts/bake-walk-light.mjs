@@ -22,7 +22,8 @@ const browser = await chromium.launch({ args: ["--use-gl=angle", "--ignore-gpu-b
 try {
   const page = await browser.newPage({ viewport: { width: 640, height: 360 } });
   page.on("pageerror", (e) => console.error("page error:", e.message));
-  await page.goto(`http://localhost:${port}/walk/?bake`);
+  page.on("console", (m) => m.type() === "error" && console.error("page:", m.text()));
+  await page.goto(`http://localhost:${port}/walk/?bake`, { timeout: 120_000 });
   let last = "";
   for (;;) {
     const state = await page.evaluate(() => ({ done: Array.isArray(window.__probeData), progress: window.__bakeProgress ?? "" }));
@@ -31,8 +32,8 @@ try {
     await new Promise((r) => setTimeout(r, 2000));
   }
   const data = await page.evaluate(() => window.__probeData);
-  writeFileSync("public/walk/light.bin", Buffer.from(new Float32Array(data).buffer));
-  console.log(`wrote public/walk/light.bin (${data.length} floats)`);
+  writeFileSync("public/walk/light.bin", Buffer.from(new Uint16Array(data).buffer));
+  console.log(`wrote public/walk/light.bin (${data.length} half floats)`);
 } finally {
   await browser.close();
   process.kill(-server.pid);

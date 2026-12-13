@@ -5,20 +5,13 @@
     BloomEffect,
     EffectComposer,
     EffectPass,
-    NoiseEffect,
     RenderPass,
-    SMAAEffect,
-    ToneMappingEffect,
-    ToneMappingMode,
-    VignetteEffect,
-    BlendFunction,
-    BrightnessContrastEffect,
-    HueSaturationEffect,
   } from "postprocessing";
   import { onMount, untrack } from "svelte";
-  import { Euler, HalfFloatType, PerspectiveCamera, PMREMGenerator, Raycaster, Vector3, type Mesh, type WebGLRenderer } from "three";
+  import { CubeCamera, Euler, FogExp2, HalfFloatType, PerspectiveCamera, PMREMGenerator, Raycaster, Vector3, WebGLCubeRenderTarget, type DataTexture, type Mesh, type Texture, type WebGLRenderer } from "three";
   import type { Assets } from "./assets";
-  import { bakeProbes, installProbes, probeUniforms, useProbeData } from "./probes";
+  import { installProbes, probeUniforms, useProbeData } from "./probes";
+  import { FilmEffect } from "./film";
   import { SanitizeEffect } from "./sanitize";
   import { buildStreet } from "./street";
   import type { Terminal } from "./layout";
@@ -53,6 +46,9 @@
   scene.environmentRotation.copy(skyTurn);
   scene.environmentIntensity = 0.16;
 
+  // Rain haze: distant lamps and signs soften into the blue-hour air.
+  scene.fog = new FogExp2("#1c2331", 0.016);
+
   const lab = buildStreet(assets, scene);
   scene.add(lab.root);
 
@@ -68,28 +64,69 @@
     }
   }
 
-  // ?bake renders the probes and leaves the result on window for the bake script.
+  // ?bake path-traces the probes and leaves the result on window for the bake
+  // script. The tracer is loaded only here, so it never ships to visitors.
   const baking = new URLSearchParams(location.search).has("bake");
   let paused = false;
   if (baking) {
     lab.fill.intensity = 0;
     let frames = 0;
-    const start = () => {
-      if (++frames < 20) return requestAnimationFrame(start);
+    const start = async () => {
+      if (++frames < 10) return void requestAnimationFrame(start);
       paused = true;
-      bakeProbes(renderer, scene, lab.transient, 2, (done, total) => {
-        (window as unknown as { __bakeProgress: string }).__bakeProgress = `${done}/${total}`;
-      }).then((data) => {
-        paused = false;
-        (window as unknown as { __probeData: number[] }).__probeData = Array.from(data);
+      const { pathBake } = await import("./pathbake");
+      const data = await pathBake(lab.root, {
+        rays: 128,
+        bounces: 2,
+        sky: { texture: assets.skyHDR as DataTexture, turn: skyTurn.y, scale: 0.2 },
+        skip: lab.transient,
+        onProgress: (done, total) => {
+          (window as unknown as { __bakeProgress: string }).__bakeProgress = `${done}/${total}`;
+        },
       });
+      paused = false;
+      (window as unknown as { __probeData: number[] }).__probeData = Array.from(data);
+    };
+    requestAnimationFrame(start);
+  }
+
+  // Reflections of the street itself: once everything is on the GPU, render
+  // the lit lane into cube maps at three points along it and prefilter them.
+  // Glass, metal and wet paint then mirror the signs and lamps around them
+  // rather than an empty sky. The nearest capture follows the player.
+  const captures: { z: number; texture: Texture }[] = [];
+  function captureStreet(): void {
+    const cube = new WebGLCubeRenderTarget(256, { type: HalfFloatType });
+    const eye = new CubeCamera(0.05, 120, cube);
+    scene.add(eye);
+    const shown = lab.transient.map((o) => o.visible);
+    lab.transient.forEach((o) => (o.visible = false));
+    const autoClear = renderer.autoClear;
+    renderer.autoClear = true;
+    for (const z of [2, -16, -34]) {
+      eye.position.set(0, 1.7, z);
+      eye.update(renderer, scene);
+      captures.push({ z, texture: pmrem.fromCubemap(cube.texture).texture });
+    }
+    renderer.autoClear = autoClear;
+    lab.transient.forEach((o, i) => (o.visible = shown[i]));
+    scene.remove(eye);
+    cube.dispose();
+    scene.environmentRotation.set(0, 0, 0);
+    scene.environmentIntensity = 0.85;
+  }
+  if (!baking) {
+    let frames = 0;
+    const start = () => {
+      if (++frames < 8) return requestAnimationFrame(start);
+      captureStreet();
     };
     requestAnimationFrame(start);
   }
 
   // Post: ambient occlusion, a restrained bloom, AgX tone mapping, SMAA,
   // a little vignette and film grain.
-  const composer = new EffectComposer(renderer, { frameBufferType: HalfFloatType });
+  const composer = new EffectComposer(renderer, { frameBufferType: HalfFloatType, multisampling: 4 });
   composer.addPass(new RenderPass(scene, camera));
   composer.addPass(new EffectPass(camera, new SanitizeEffect()));
   const ao = new N8AOPostPass(scene, camera, 256, 256);
@@ -99,22 +136,14 @@
   ao.configuration.halfRes = true;
   ao.setQualityMode("Medium");
   composer.addPass(ao);
-  const noise = new NoiseEffect({ blendFunction: BlendFunction.SOFT_LIGHT, premultiply: true });
-  noise.blendMode.opacity.value = 0.18;
   composer.addPass(
     new EffectPass(
       camera,
       new BloomEffect({ intensity: 0.55, luminanceThreshold: 0.9, luminanceSmoothing: 0.2, mipmapBlur: true, radius: 0.72 }),
-      new ToneMappingEffect({ mode: ToneMappingMode.AGX }),
-      // A gentle grade: a touch more contrast and colour after AgX's flat roll-off.
-      new BrightnessContrastEffect({ contrast: 0.12, brightness: 0.0 }),
-      new HueSaturationEffect({ saturation: 0.14 }),
-      new VignetteEffect({ darkness: 0.42, offset: 0.32 }),
-      new SanitizeEffect("ClampBeforeGrain"),
-      noise,
+      // Tone curve, grade, lens and grain, after tokyo-platform's film pass.
+      new FilmEffect({ exposure: 1.15, saturation: 1.05 }),
     ),
   );
-  composer.addPass(new EffectPass(camera, new SMAAEffect()));
 
   $effect(() => {
     const { width, height } = $size;
@@ -131,6 +160,7 @@
       scene.remove(lab.root);
       composer.dispose();
       envTarget.dispose();
+      for (const c of captures) c.texture.dispose();
       pmrem.dispose();
     };
   });
@@ -157,6 +187,11 @@
       onFocus(next);
     }
     lab.update(dt, player.x, player.z, focused);
+    if (captures.length) {
+      let best = captures[0];
+      for (const c of captures) if (Math.abs(c.z - player.z) < Math.abs(best.z - player.z)) best = c;
+      scene.environment = best.texture;
+    }
   });
 
   // Adaptive resolution: if frames run long for a couple of seconds, render

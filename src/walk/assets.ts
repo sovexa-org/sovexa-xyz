@@ -50,7 +50,7 @@ export interface Assets {
   sky: Texture;
   skyHDR: DataTexture;
   /** Baked irradiance probes, or null if the bake has not been run. */
-  light: Float32Array | null;
+  light: Uint16Array | null;
 }
 
 /** A surface set with its own repeat. Clones share the decoded image. */
@@ -107,7 +107,7 @@ export async function loadAssets(onProgress: (fraction: number) => void): Promis
     ? Promise.resolve(null)
     : fetch(`${BASE}light.bin`)
         .then((r) => (r.ok ? r.arrayBuffer() : null))
-        .then((b) => (b ? new Float32Array(b) : null))
+        .then((b) => (b ? new Uint16Array(b) : null))
         .catch(() => null);
 
   const [models, surfaces, sky, skyHDR, light] = await Promise.all([
