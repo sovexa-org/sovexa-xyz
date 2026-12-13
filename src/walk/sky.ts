@@ -78,7 +78,7 @@ const fragmentShader = /* glsl */ `
   uniform float coverage;
   uniform float softness;
   uniform float scale;
-  uniform vec2 wind;
+  uniform vec2 drift;
   uniform float billowShade;
   uniform vec3 glowZenith;
   uniform vec3 glowHorizon;
@@ -89,7 +89,14 @@ const fragmentShader = /* glsl */ `
   uniform float fadeDistance;
   varying vec3 vDir;
 
+  // Lattice period of the value noise, in cells. Every octave's lattice is
+  // wrapped to it before hashing, so the hash always sees small exact
+  // integers however far the plane coordinates and the drift run.
+  const float SKY_PERIOD = 1024.0;
+
+  // Sine-free hash (Hoskins), fed only wrapped integer lattice points.
   float skyHash(vec2 p) {
+    p = mod(p, SKY_PERIOD);
     vec3 p3 = fract(vec3(p.xyx) * 0.1031);
     p3 += dot(p3, p3.yzx + 33.33);
     return fract((p3.x + p3.y) * p3.z);
@@ -97,7 +104,7 @@ const fragmentShader = /* glsl */ `
 
   float skyNoise(vec2 x) {
     vec2 i = floor(x);
-    vec2 f = fract(x);
+    vec2 f = x - i;
     vec2 u = f * f * (3.0 - 2.0 * f);
     float a = skyHash(i);
     float b = skyHash(i + vec2(1.0, 0.0));
@@ -108,15 +115,29 @@ const fragmentShader = /* glsl */ `
 
   const mat2 skyRot = mat2(0.80, 0.60, -0.60, 0.80);
 
-  float skyFbm(vec2 p, int octaves) {
+  // Band-limited fbm. w is the screen footprint of one pixel in units of
+  // p (lattice cells per pixel at the first octave). Each octave fades to
+  // its mean (0.5) as its cells approach pixel size, instead of being point
+  // sampled below Nyquist: that undersampling of the regular value-noise
+  // lattice is what produced the fine diagonal moire hatching.
+  float skyFbm(vec2 p, float w, int octaves) {
     float sum = 0.0;
     float amp = 0.5;
     float norm = 0.0;
     for (int i = 0; i < 6; i++) {
       if (i >= octaves) break;
-      sum += amp * skyNoise(p);
+      float keep = 1.0 - smoothstep(0.12, 0.4, w);
+      if (keep <= 0.0) {
+        // This and all finer octaves would only alias: use their mean.
+        float rest = amp * 2.0 * (1.0 - pow(0.5, float(octaves - i)));
+        sum += 0.5 * rest;
+        norm += rest;
+        break;
+      }
+      sum += amp * mix(0.5, skyNoise(p), keep);
       norm += amp;
       p = skyRot * p * 2.03 + vec2(17.1, 9.2);
+      w *= 2.03;
       amp *= 0.5;
     }
     return sum / max(norm, 1e-4);
@@ -128,26 +149,30 @@ const fragmentShader = /* glsl */ `
     // 0 overhead, 1 at the horizon and below.
     float h = 1.0 - clamp(up, 0.0, 1.0);
 
-    // Ray / cloud-plane intersection; shallow rays are clamped so the
-    // distance stays finite, then faded out into haze.
-    float dy = max(up, 0.02);
+    // Ray / cloud-plane intersection. Shallow rays use a smooth, strictly
+    // increasing stand-in for max(up, 0.02), so the plane keeps moving (and
+    // its footprint keeps growing) right down through the horizon rather than
+    // freezing into azimuthal streaks below the clamp; the far detail is then
+    // band-limited away and faded into haze.
+    const float k = 0.02;
+    float dy = 0.5 * (up + sqrt(up * up + 4.0 * k * k));
     float dist = altitude / dy;
     vec2 plane = dir.xz / dy * altitude;
 
-    vec2 drift = wind * time;
+    // drift is wrapped on the CPU (double precision) so it stays small.
     vec2 p = (plane + drift) * scale;
-
-    // Fewer octaves far away, where they would only alias.
-    int oct = dist > 6000.0 ? 3 : (dist > 2500.0 ? 4 : 6);
+    // Pixel footprint on the plane, in noise cells.
+    vec2 fw = fwidth(plane) * scale;
+    float w = max(fw.x, fw.y);
 
     // Domain warp gives the rolling, torn look of a rain deck.
     vec2 warp = vec2(
-      skyFbm(p * 0.5 + vec2(3.1, 1.7) + 0.013 * time, 3),
-      skyFbm(p * 0.5 + vec2(8.3, 2.9) - 0.011 * time, 3)
+      skyFbm(p * 0.5 + vec2(3.1, 1.7) + 0.013 * time, w * 0.5, 3),
+      skyFbm(p * 0.5 + vec2(8.3, 2.9) - 0.011 * time, w * 0.5, 3)
     );
-    float base = skyFbm(p + 1.6 * (warp - 0.5), oct);
+    float base = skyFbm(p + 1.6 * (warp - 0.5), w, 6);
     // Second, slower layer evolves the shapes so they are not a rigid slide.
-    float evolve = skyFbm(p * 0.37 - drift * scale * 0.4 + vec2(5.0, 11.0), 3);
+    float evolve = skyFbm(p * 0.37 - drift * scale * 0.4 + vec2(5.0, 11.0), w * 0.37, 3);
     float n = mix(base, evolve, 0.3);
 
     // Cover: gaps where the noise is low.
@@ -155,7 +180,7 @@ const fragmentShader = /* glsl */ `
     float cover = smoothstep(threshold - softness, threshold + softness, n);
     // Thickness above the threshold drives the darker billows.
     float thick = clamp((n - threshold) / max(1.0 - threshold, 1e-3), 0.0, 1.0);
-    float billow = skyFbm(p * 2.7 + warp * 2.0 + vec2(1.3, 7.7), max(oct - 2, 2));
+    float billow = skyFbm(p * 2.7 + warp * 2.0 + vec2(1.3, 7.7), w * 2.7, 4);
     float shade = 1.0 - billowShade * clamp(thick * (0.55 + 0.9 * billow) - 0.15, 0.0, 1.0);
 
     // Detail fades with distance on the plane: far cloud is a uniform glow.
@@ -186,10 +211,18 @@ const fragmentShader = /* glsl */ `
   }
 `;
 
+/** Drift wrap period in noise cells: a multiple of the shader's
+ * SKY_PERIOD (and of the warp's half-frequency lattice). */
+const DRIFT_PERIOD = 2048;
+
+const wrap = (v: number, span: number) => v - Math.floor(v / span) * span;
+
 /** Build the cloud dome. Add `mesh` to the scene and call `update(t)` each frame. */
 export function cloudSky(options: CloudSkyOptions = {}): CloudSky {
   const radius = options.radius ?? 200;
   const wind = options.wind ?? [3.2, -1.4];
+  const scale = options.scale ?? 1 / 900;
+  const drift = new Vector2();
 
   const material = new ShaderMaterial({
     name: "CloudSky",
@@ -201,8 +234,8 @@ export function cloudSky(options: CloudSkyOptions = {}): CloudSky {
       intensity: new Uniform(options.intensity ?? 1),
       coverage: new Uniform(options.coverage ?? 0.6),
       softness: new Uniform(options.softness ?? 0.12),
-      scale: new Uniform(options.scale ?? 1 / 900),
-      wind: new Uniform(new Vector2(wind[0], wind[1])),
+      scale: new Uniform(scale),
+      drift: new Uniform(drift),
       billowShade: new Uniform(options.billowShade ?? 0.55),
       glowZenith: new Uniform(options.glowZenith ?? new Color(0.04, 0.034, 0.05)),
       glowHorizon: new Uniform(options.glowHorizon ?? new Color(0.11, 0.068, 0.066)),
@@ -217,6 +250,8 @@ export function cloudSky(options: CloudSkyOptions = {}): CloudSky {
     depthTest: false,
     fog: false,
     toneMapped: false,
+    // The noise needs full float precision even on mediump-default GPUs.
+    precision: "highp",
   });
 
   const geometry = new SphereGeometry(radius, 48, 24);
@@ -236,6 +271,11 @@ export function cloudSky(options: CloudSkyOptions = {}): CloudSky {
     material,
     update(time: number) {
       material.uniforms.time.value = time;
+      // Wrap the drift (in double precision, here) to a whole number of
+      // noise periods so the shader's plane coordinates never grow large.
+      // The wrap lands roughly once every few days of continuous running.
+      const span = DRIFT_PERIOD / scale;
+      drift.set(wrap(wind[0] * time, span), wrap(wind[1] * time, span));
     },
     follow(position: Vector3) {
       mesh.position.copy(position);
