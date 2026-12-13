@@ -110,6 +110,28 @@ function rustTexture(rng: Rng): CanvasTexture {
   return t;
 }
 
+/** Alpha that is solid in the middle and feathers out over the last few
+ * percent of a disc (round) or square, so a cover blends into the road. */
+function edgeFade(round: boolean): CanvasTexture {
+  const S = 128;
+  const [c, ctx] = canvas(S, S);
+  if (round) {
+    const g = ctx.createRadialGradient(S / 2, S / 2, S * 0.43, S / 2, S / 2, S / 2);
+    g.addColorStop(0, "#ffffff");
+    g.addColorStop(1, "#000000");
+    ctx.fillStyle = g;
+    ctx.fillRect(0, 0, S, S);
+  } else {
+    ctx.fillStyle = "#000000";
+    ctx.fillRect(0, 0, S, S);
+    ctx.filter = "blur(3px)";
+    ctx.fillStyle = "#ffffff";
+    ctx.fillRect(7, 7, S - 14, S - 14);
+    ctx.filter = "none";
+  }
+  return texture(c, false);
+}
+
 /** A round cover's cast relief, drawn once as colour and once as height. */
 function manholeTextures(rng: Rng): { map: CanvasTexture; bump: CanvasTexture } {
   const S = 512, C = S / 2;
@@ -169,9 +191,10 @@ function manholeTextures(rng: Rng): { map: CanvasTexture; bump: CanvasTexture } 
     for (const s of [-1, 1]) ctx.fillRect(C + s * C * 0.36 - 14, C - 6, 28, 12);
   };
   const [hc, h] = canvas(S, S);
-  draw(h, "#707070", "#ffffff", "#000000", "#b0b0b0");
+  // The frame sits at road level: no raised lip, the cover is flush.
+  draw(h, "#707070", "#ffffff", "#000000", "#707070");
   const [cc, k] = canvas(S, S);
-  draw(k, "#34332f", "#6c6962", "#0a0a09", "#4a4844");
+  draw(k, "#2c2b28", "#55524c", "#0a0a09", "#2a2a2b");
   // Traffic polishes the studs; rust and road dirt gather everywhere else.
   blotches(k, rng, S, S, 40, "118,60,28", 0.35, 14, 60);
   blotches(k, rng, S, S, 30, "20,19,17", 0.45, 20, 70);
@@ -482,12 +505,17 @@ export function groundClutter(seed = 1): Group {
   const covers: { x: number; z: number; r: number }[] = [];
   {
     const tex = manholeTextures(rng);
+    // Flush with the asphalt and wet like it: shallow relief, glossy, and the
+    // rim feathered into the road so it reads as set in, not laid on.
     const mat = new MeshStandardMaterial({
       map: tex.map,
       bumpMap: tex.bump,
-      bumpScale: 2.5,
-      metalness: 0.55,
-      roughness: 0.36,
+      bumpScale: 0.8,
+      metalness: 0.35,
+      roughness: 0.2,
+      alphaMap: edgeFade(true),
+      transparent: true,
+      depthWrite: false,
       polygonOffset: true,
       polygonOffsetFactor: -2,
       polygonOffsetUnits: -2,
@@ -511,9 +539,12 @@ export function groundClutter(seed = 1): Group {
     const mat = new MeshStandardMaterial({
       map: tex.map,
       bumpMap: tex.bump,
-      bumpScale: 2,
-      metalness: 0.5,
-      roughness: 0.4,
+      bumpScale: 0.7,
+      metalness: 0.35,
+      roughness: 0.22,
+      alphaMap: edgeFade(false),
+      transparent: true,
+      depthWrite: false,
       polygonOffset: true,
       polygonOffsetFactor: -2,
       polygonOffsetUnits: -2,
