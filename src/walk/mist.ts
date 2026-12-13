@@ -5,7 +5,8 @@
  * surface (at most `MAX_DISTANCE` metres) through an animated fbm density:
  * thick near the wet ground, thinning above head height, confined between the
  * buildings and slowly rolling down the street with a gentle swirl. Every
- * step scatters a dim blue-grey ambient plus the nearest lamps (1/d², spot
+ * step scatters a very faint blue-grey ambient (dark enough not to fill the
+ * shadows) plus the nearest lamps (1/d², spot
  * cones as in HaloEffect) towards the eye, and the surface behind is dimmed
  * by the transmittance: out = in * T + scatter.
  *
@@ -147,7 +148,7 @@ export class MistEffect extends Effect {
   constructor(
     camera: PerspectiveCamera,
     lights: Light[],
-    { density = 0.035, ambient = "#1c2331", lightGain = 1, speed = 1, halfWidth = 3 }: MistOptions = {},
+    { density = 0.028, ambient = "#07090d", lightGain = 0.8, speed = 1, halfWidth = 3 }: MistOptions = {},
   ) {
     super("MistEffect", shader, {
       blendFunction: BlendFunction.NORMAL,

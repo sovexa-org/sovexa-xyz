@@ -1203,9 +1203,17 @@ function rustStreak(a: Art): void {
 
 // ---- the artwork: lit atlas --------------------------------------------------------
 
-/** One acrylic tenant panel: floor tag, trade, name; then the light inside
- * the box baked over it: brighter along the tubes, dim and warm at the rim. */
-function tenantPanel(a: Art, bg: string, ink: string, floor: string, trade: string, name: string, tagBg = ink, tagInk = bg): void {
+/** How a tenant panel has aged (0 new .. 1 old) and whether its tubes are on. */
+interface PanelWear {
+  age: number;
+  lit: boolean;
+}
+
+/** One acrylic tenant panel: floor tag, trade, name; then its age (bleached
+ * inks, yellowed acrylic, grime settled low and washed down in tracks) and,
+ * if it is lit, the light inside the box baked over it: brighter along the
+ * tubes, dim and warm at the rim. */
+function tenantPanel(a: Art, bg: string, ink: string, floor: string, trade: string, name: string, tagBg = ink, tagInk = bg, wear: PanelWear = { age: 0.3, lit: true }): void {
   const { c, w, h } = a;
   c.fillStyle = bg;
   c.fillRect(0, 0, w, h);
@@ -1221,6 +1229,18 @@ function tenantPanel(a: Art, bg: string, ink: string, floor: string, trade: stri
   } else {
     if (trade) say(c, trade, w / 2, h * 0.36, Math.min(h * 0.3, 60), ink, { maxW: w - 16 });
     say(c, name, w / 2, trade ? h * 0.72 : h * 0.5, Math.min(h * 0.24, 46), ink, { maxW: w - 16, weight: 500 });
+  }
+  // Age: the print bleaches, the acrylic yellows, dirt settles.
+  bleach(a, 0.1 + 0.15 * wear.age);
+  c.save();
+  c.globalCompositeOperation = "multiply";
+  c.fillStyle = `rgb(255,${Math.round(255 - 40 * wear.age)},${Math.round(255 - 105 * wear.age)})`;
+  c.fillRect(0, 0, w, h);
+  c.restore();
+  grime(a, 0.25 + 0.75 * wear.age);
+  if (!wear.lit) {
+    blots(c, a.rng, w, h * 0.15, 10, "#2a2520", 0.4, 1, 3);
+    return;
   }
   // Tubes run along the panel's long side.
   c.save();
@@ -1342,11 +1362,16 @@ function wrapped(px: number, pz: number, y0: number, y1: number, a0: number, a1:
 
 // ---- materials -----------------------------------------------------------------------
 
-/** Lit faces: a black-based emissive material, the panels' failing tube on
- * a per-vertex weight. */
+/** Per-vertex `flick` value of a lit face whose tube is failing. */
+const FAILING = 2;
+
+/** Lit faces: an emissive material whose print is also its diffuse albedo
+ * (so a panel that is off still shows, by street light), each panel's
+ * brightness, or its failing tube, on a per-vertex value. */
 function litMaterial(map: Texture, flick: IUniform<number>, breath: IUniform<number>): MeshStandardMaterial {
   const m = new MeshStandardMaterial({
-    color: "#050505",
+    map,
+    color: "#7a7670",
     emissive: new Color("#ffffff"),
     emissiveMap: map,
     emissiveIntensity: 1.6,
@@ -1364,7 +1389,7 @@ function litMaterial(map: Texture, flick: IUniform<number>, breath: IUniform<num
       .replace("#include <common>", "#include <common>\nuniform float signageFlick;\nuniform float signageBreath;\nvarying float vFlick;")
       .replace(
         "#include <emissivemap_fragment>",
-        "#include <emissivemap_fragment>\ntotalEmissiveRadiance *= mix(1.0, signageFlick, vFlick) * signageBreath;",
+        "#include <emissivemap_fragment>\ntotalEmissiveRadiance *= (vFlick > 1.5 ? signageFlick : vFlick) * signageBreath;",
       );
   };
   m.customProgramCacheKey = () => "signage-lit";
@@ -1430,7 +1455,8 @@ class Build {
     this.box = null;
   }
 
-  add(bucket: Bucket, g: BufferGeometry, m?: Matrix4, color?: string, flick = 0): void {
+  /** `flick` is the brightness of a lit face (0..1+), or FAILING. */
+  add(bucket: Bucket, g: BufferGeometry, m?: Matrix4, color?: string, flick = 1): void {
     if (m) g.applyMatrix4(m);
     const n = g.attributes.position.count;
     if (bucket === "hard") {
@@ -1625,12 +1651,12 @@ export function streetSignage(seed = 17): { group: Group; tick(t: number): void 
 
   // ---- lit tenant boards ----------------------------------------------------------------
   /** Lit panels stacked down a face (frame: x across, y up, z out). Returns nothing;
-   * adds one quad per panel, `flick` 1 on the failing one. */
-  const stack = (m: Matrix4, w: number, rows: { h: number; uv: UV; flick?: boolean }[], gap: number, z: number) => {
+   * adds one quad per panel at its brightness `lit` (0 = off), the failing one flickering. */
+  const stack = (m: Matrix4, w: number, rows: { h: number; uv: UV; flick?: boolean; lit?: number }[], gap: number, z: number) => {
     const total = rows.reduce((s, r) => s + r.h, 0) + gap * (rows.length - 1);
     let top = total / 2;
     for (const r of rows) {
-      b.add("lit", sheet(w, r.h, 1, 1, r.uv).translate(0, top - r.h / 2, z), m, undefined, r.flick ? 1 : 0);
+      b.add("lit", sheet(w, r.h, 1, 1, r.uv).translate(0, top - r.h / 2, z), m, undefined, r.flick ? FAILING : (r.lit ?? 1));
       top -= r.h + gap;
     }
   };
@@ -1654,11 +1680,11 @@ export function streetSignage(seed = 17): { group: Group; tick(t: number): void 
     b.add("hard", new CylinderGeometry(0.012, 0.012, 0.6, 8).translate(WALL - 0.02, yc + H / 2 + 0.25, z), undefined, "#8f9193");
     const fw = D - 0.03;
     const rows = [
-      { h: 0.24, uv: panel(fw, 0.24, 100, (a) => tenantPanel(a, "#3a2414", "#f6e7c8", "", "", "柳月ビル")) },
-      { h: 0.31, uv: panel(fw, 0.31, 101, (a) => tenantPanel(a, "#f6c25a", "#2a1608", "B1", "BAR", "灯")) },
-      { h: 0.31, uv: panel(fw, 0.31, 102, (a) => tenantPanel(a, "#f3e6f7", "#6a1f86", "2F", "スナック", "夜想")) },
-      { h: 0.31, uv: panel(fw, 0.31, 103, (a) => tenantPanel(a, "#1e6b3e", "#f4f1e6", "3F", "雀荘", "東風")), flick: true },
-      { h: 0.31, uv: panel(fw, 0.31, 104, (a) => tenantPanel(a, "#f4f4f1", "#303030", "", "テナント募集", "TEL 000-000-0000")) },
+      { h: 0.24, uv: panel(fw, 0.24, 100, (a) => tenantPanel(a, "#3a2414", "#f6e7c8", "", "", "柳月ビル", undefined, undefined, { age: 0.8, lit: true })), lit: 0.5 },
+      { h: 0.31, uv: panel(fw, 0.31, 101, (a) => tenantPanel(a, "#f6c25a", "#2a1608", "B1", "BAR", "灯", undefined, undefined, { age: 0.15, lit: true })), lit: 1.15 },
+      { h: 0.31, uv: panel(fw, 0.31, 102, (a) => tenantPanel(a, "#f3e6f7", "#6a1f86", "2F", "スナック", "夜想", undefined, undefined, { age: 0.5, lit: true })), lit: 0.7 },
+      { h: 0.31, uv: panel(fw, 0.31, 103, (a) => tenantPanel(a, "#1e6b3e", "#f4f1e6", "3F", "雀荘", "東風", undefined, undefined, { age: 0.9, lit: true })), flick: true },
+      { h: 0.31, uv: panel(fw, 0.31, 104, (a) => tenantPanel(a, "#f4f4f1", "#303030", "", "テナント募集", "TEL 000-000-0000", undefined, undefined, { age: 0.6, lit: false })), lit: 0 },
     ];
     const scale = (H - 0.04) / (rows.reduce((s, r) => s + r.h, 0) + 0.012 * 4);
     for (const r of rows) r.h *= scale;
@@ -1676,10 +1702,10 @@ export function streetSignage(seed = 17): { group: Group; tick(t: number): void 
     b.hbox(W + 0.03, H + 0.03, D, m, "#bdbab2", 0, 0, D / 2);
     for (const [x, y] of [[-W / 2 - 0.005, H / 2 + 0.005], [W / 2 + 0.005, H / 2 + 0.005], [-W / 2 - 0.005, -H / 2 - 0.005], [W / 2 + 0.005, -H / 2 - 0.005]]) b.screw(m, x, y, D);
     const rows = [
-      { h: 0.22, uv: panel(W, 0.22, 110, (a) => tenantPanel(a, "#20262e", "#e9eef4", "", "", "第三柳ビル 2F")) },
-      { h: 0.31, uv: panel(W, 0.31, 111, (a) => tenantPanel(a, "#f3f6f1", "#24603a", "2F", "整体", "ゆらり")) },
-      { h: 0.31, uv: panel(W, 0.31, 112, (a) => tenantPanel(a, "#f4f4f4", "#1d3c74", "2F", "事務所", "三葉企画")) },
-      { h: 0.31, uv: panel(W, 0.31, 113, (a) => tenantPanel(a, "#fbe9ef", "#b0245a", "2F", "ネイル", "ミモザ")) },
+      { h: 0.22, uv: panel(W, 0.22, 110, (a) => tenantPanel(a, "#20262e", "#e9eef4", "", "", "第三柳ビル 2F", undefined, undefined, { age: 0.7, lit: true })), lit: 0.45 },
+      { h: 0.31, uv: panel(W, 0.31, 111, (a) => tenantPanel(a, "#f3f6f1", "#24603a", "2F", "整体", "ゆらり", undefined, undefined, { age: 0.5, lit: false })), lit: 0 },
+      { h: 0.31, uv: panel(W, 0.31, 112, (a) => tenantPanel(a, "#f4f4f4", "#1d3c74", "2F", "事務所", "三葉企画", undefined, undefined, { age: 0.85, lit: false })), lit: 0 },
+      { h: 0.31, uv: panel(W, 0.31, 113, (a) => tenantPanel(a, "#fbe9ef", "#b0245a", "2F", "ネイル", "ミモザ", undefined, undefined, { age: 0.3, lit: true })), lit: 0.8 },
     ];
     const scale = (H - 0.01) / (rows.reduce((s, r) => s + r.h, 0) + 0.01 * 3);
     for (const r of rows) r.h *= scale;
@@ -1693,7 +1719,7 @@ export function streetSignage(seed = 17): { group: Group; tick(t: number): void 
     const side = 1, z = -2.0, yc = 2.43, W = 0.9, H = 0.3, D = 0.07;
     const m = onWall(side, z, yc, 0);
     b.hbox(W + 0.03, H + 0.03, D, m, "#2b2c2f", 0, 0, D / 2);
-    b.add("lit", sheet(W, H, 1, 1, panel(W, H, 120, (a) => tenantPanel(a, "#fbf6fa", "#c0157a", "2F", "スナック", "澪  →", "#c0157a", "#ffffff"))).translate(0, 0, D + 0.002), m);
+    b.add("lit", sheet(W, H, 1, 1, panel(W, H, 120, (a) => tenantPanel(a, "#fbf6fa", "#c0157a", "2F", "スナック", "澪  →", "#c0157a", "#ffffff", { age: 0.45, lit: true }))).translate(0, 0, D + 0.002), m, undefined, 0.9);
     b.add("decal", sheet(0.5, 0.25, 1, 1, streak), onWall(side, z, yc - H / 2 - 0.13, 0.003));
     b.end();
   }

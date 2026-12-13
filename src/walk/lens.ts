@@ -119,6 +119,9 @@ const halo = /* glsl */ `
       float b = dot(l, d);
       float h = max(length(l - b * d), 0.06);
       float s = (atan((t - b) / h) + atan(b / h)) / h;
+      // Keep the glow a halo: the air within a metre or two of the lamp
+      // scatters, not the whole street (no milky veil over the darks).
+      s *= exp(-h * 0.6);
       vec4 cone = haloCone[i];
       if (cone.w > -1.5) {
         vec3 closest = eye + d * clamp(b, 0.0, t) - haloPosition[i];
@@ -174,7 +177,7 @@ export class HaloEffect extends Effect {
     this.uniforms.get("starTaps")!.value = Math.max(1, Math.min(4, Math.round(v)));
   }
 
-  constructor(camera: PerspectiveCamera, lights: Light[], { density = 0.014 } = {}) {
+  constructor(camera: PerspectiveCamera, lights: Light[], { density = 0.009 } = {}) {
     super("HaloEffect", halo, {
       blendFunction: BlendFunction.NORMAL,
       attributes: EffectAttribute.DEPTH,
@@ -183,7 +186,7 @@ export class HaloEffect extends Effect {
         ["viewProjection", new Uniform(new Matrix4())],
         ["eye", new Uniform(new Vector3())],
         ["density", new Uniform(density)],
-        ["starGain", new Uniform(4)],
+        ["starGain", new Uniform(2.5)],
         ["haloCount", new Uniform(0)],
         ["starTaps", new Uniform(4)],
         ["haloPosition", new Uniform(Array.from({ length: MAX_HALOS }, () => new Vector3()))],

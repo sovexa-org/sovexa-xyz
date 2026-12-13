@@ -504,8 +504,23 @@ interface Look {
   umbrellaColor: string;
   bag: "briefcase" | "tote" | "box" | null;
   bike: boolean;
+  /** What the top is made to read as (see dressMaterial): a knit, a suit
+   * jacket, a trench coat, a zipped jacket, a zipped raincoat. */
+  outer: Outer;
+  /** Shirt or inner layer showing in a jacket's opening, and the tie. */
+  inner: string;
+  tie: string;
+  /** Bottom of the coat's skirt (model units, 0 = none), its flare, and whether its fronts part (a suit jacket). */
+  hem: number;
+  flare: number;
+  cutaway: boolean;
+  /** Reflective band round the chest and sleeves. */
+  reflect: boolean;
   trips: Trip[];
 }
+
+type Outer = "knit" | "suit" | "trench" | "zip" | "raincoat";
+const OUTER_ID: Record<Outer, number> = { knit: 0, suit: 1, trench: 2, zip: 3, raincoat: 4 };
 
 type Trip = `in:${DoorName}` | `out:${DoorName}` | `deliver:${"flatsL" | "flatsR"}` | "far";
 
@@ -514,30 +529,35 @@ const LOOKS: Look[] = [
     role: "salaryman", height: 1.73, build: 1.0, speed: 1.42, gait: "Walk_Brisk", top: "#23262e", topRough: 0.74, trousers: "#1c1e24", trouserRough: 0.7,
     shoes: "#2c2522", skin: "#f1dccd", hairColor: "#141210", head: null, hatColor: "#000000",
     umbrella: "clear", umbrellaColor: "#e6eef2", bag: "briefcase", bike: false,
+    outer: "suit", inner: "#c4c9cf", tie: "#3a1e2b", hem: 0.785, flare: 0.012, cutaway: true, reflect: false,
     trips: ["in:flatsL", "out:flatsR"],
   },
   {
     role: "woman", height: 1.67, build: 0.96, speed: 1.22, gait: "Walk_Carry", top: "#8f7a58", topRough: 0.66, trousers: "#1b1819", trouserRough: 0.72,
     shoes: "#3a2c24", skin: "#f6e2d4", hairColor: "#2b1d16", head: "mask", hatColor: "#e4e6e8",
     umbrella: "dark", umbrellaColor: "#1c2338", bag: "tote", bike: false,
+    outer: "trench", inner: "#4a423c", tie: "#000000", hem: 0.47, flare: 0.05, cutaway: false, reflect: false,
     trips: ["out:kissa", "in:kissa", "in:yakitori"],
   },
   {
     role: "rider", height: 1.76, build: 1.03, speed: 1.02, gait: "Walk_Carry", top: "#1f2b39", topRough: 0.42, trousers: "#121417", trouserRough: 0.5,
     shoes: "#55504c", skin: "#e6c9b4", hairColor: "#1a1714", head: "helmet", hatColor: "#2a2d32",
     umbrella: null, umbrellaColor: "#000000", bag: "box", bike: true,
+    outer: "zip", inner: "#000000", tie: "#000000", hem: 0, flare: 0, cutaway: false, reflect: true,
     trips: ["deliver:flatsR", "deliver:flatsL"],
   },
   {
     role: "hood", height: 1.69, build: 1.0, speed: 1.34, gait: "Walk_Relaxed", top: "#465039", topRough: 0.36, trousers: "#23252b", trouserRough: 0.66,
     shoes: "#262626", skin: "#efd6c4", hairColor: "#18140f", head: "hood", hatColor: "#465039",
     umbrella: null, umbrellaColor: "#000000", bag: null, bike: false,
+    outer: "raincoat", inner: "#000000", tie: "#000000", hem: 0.645, flare: 0.025, cutaway: false, reflect: false,
     trips: ["far", "in:ramen"],
   },
   {
     role: "regular", height: 1.66, build: 1.04, speed: 1.12, gait: "Walk_Relaxed", top: "#2c3029", topRough: 0.62, trousers: "#45464a", trouserRough: 0.74,
     shoes: "#3b2e25", skin: "#ecd0bb", hairColor: "#77736d", head: "cap", hatColor: "#3b352d",
     umbrella: "clear", umbrellaColor: "#dde8ee", bag: null, bike: false,
+    outer: "zip", inner: "#000000", tie: "#000000", hem: 0, flare: 0, cutaway: false, reflect: false,
     trips: ["in:izakaya", "in:ramen", "out:izakaya"],
   },
 ];
@@ -968,11 +988,19 @@ class Batch {
   fade: Float32Array;
   index: Uint32Array;
   slots: Slot[] = [];
+  /** Per person: skinned this frame, and the fade last written. */
+  private dirty: boolean[] = [];
+  private lastFade: number[] = [];
+  private fadeDirty: boolean[] = [];
+  private attrs: BufferAttribute[];
   constructor(parts: PartData[], rough: boolean) {
     let total = 0;
     let tri = 0;
     for (const d of parts) {
       this.slots.push({ data: d, start: total });
+      this.dirty.push(false);
+      this.lastFade.push(-1);
+      this.fadeDirty.push(false);
       total += d.count;
       tri += d.idx.length;
     }
@@ -998,72 +1026,107 @@ class Batch {
     if (rough) g.setAttribute("aRough", new BufferAttribute(ro, 1));
     g.setIndex(new BufferAttribute(this.index, 1));
     g.setDrawRange(0, 0);
+    this.attrs = [g.attributes.position as BufferAttribute, g.attributes.normal as BufferAttribute];
   }
 
   /** Draw only these people. */
   show(active: boolean[]): void {
     let n = 0;
-    this.slots.forEach((s, i) => {
-      if (!active[i]) return;
+    for (let i = 0; i < this.slots.length; i++) {
+      if (!active[i]) continue;
+      const s = this.slots[i];
       const src = s.data.idx;
       for (let j = 0; j < src.length; j++) this.index[n + j] = src[j] + s.start;
       n += src.length;
-    });
+    }
     this.geo.setDrawRange(0, n);
     this.geo.index!.needsUpdate = true;
+  }
+
+  /** Set one person's fade (uploaded only when it changes). */
+  setFade(i: number, fade: number): void {
+    const { data: d, start } = this.slots[i];
+    if (!d.count || this.lastFade[i] === fade) return;
+    this.lastFade[i] = fade;
+    this.fade.fill(fade, start, start + d.count);
+    this.fadeDirty[i] = true;
   }
 
   /** Skin one person into the shared buffers. */
   skin(i: number, mats: Float32Array, open: number, fade: number): void {
     const { data: d, start } = this.slots[i];
     if (!d.count) return;
+    this.setFade(i, fade);
+    this.dirty[i] = true;
     const P = this.pos;
     const N = this.nrm;
-    for (let v = 0; v < d.count; v++) {
-      const i3 = v * 3;
-      let px = d.pos[i3];
-      let py = d.pos[i3 + 1];
-      let pz = d.pos[i3 + 2];
-      let nx = d.nrm[i3];
-      let ny = d.nrm[i3 + 1];
-      let nz = d.nrm[i3 + 2];
-      const b0 = d.b0[v];
-      if (b0 === UMB && open < 1) {
-        px = d.cpos[i3] + (px - d.cpos[i3]) * open;
-        py = d.cpos[i3 + 1] + (py - d.cpos[i3 + 1]) * open;
-        pz = d.cpos[i3 + 2] + (pz - d.cpos[i3 + 2]) * open;
-        nx = d.cnrm[i3] + (nx - d.cnrm[i3]) * open;
-        ny = d.cnrm[i3 + 1] + (ny - d.cnrm[i3 + 1]) * open;
-        nz = d.cnrm[i3 + 2] + (nz - d.cnrm[i3 + 2]) * open;
+    const dp = d.pos;
+    const dn = d.nrm;
+    const b0s = d.b0;
+    const closing = open < 1;
+    for (let v = 0, i3 = 0, o3 = start * 3; v < d.count; v++, i3 += 3, o3 += 3) {
+      let px = dp[i3];
+      let py = dp[i3 + 1];
+      let pz = dp[i3 + 2];
+      let nx = dn[i3];
+      let ny = dn[i3 + 1];
+      let nz = dn[i3 + 2];
+      const b0 = b0s[v];
+      if (closing && b0 === UMB) {
+        const cp = d.cpos;
+        const cn = d.cnrm;
+        px = cp[i3] + (px - cp[i3]) * open;
+        py = cp[i3 + 1] + (py - cp[i3 + 1]) * open;
+        pz = cp[i3 + 2] + (pz - cp[i3 + 2]) * open;
+        nx = cn[i3] + (nx - cn[i3]) * open;
+        ny = cn[i3 + 1] + (ny - cn[i3 + 1]) * open;
+        nz = cn[i3 + 2] + (nz - cn[i3 + 2]) * open;
       }
       const m = b0 * 16;
-      const ox = mats[m] * px + mats[m + 4] * py + mats[m + 8] * pz + mats[m + 12];
-      const oy = mats[m + 1] * px + mats[m + 5] * py + mats[m + 9] * pz + mats[m + 13];
-      const oz = mats[m + 2] * px + mats[m + 6] * py + mats[m + 10] * pz + mats[m + 14];
-      const mx = mats[m] * nx + mats[m + 4] * ny + mats[m + 8] * nz;
-      const my = mats[m + 1] * nx + mats[m + 5] * ny + mats[m + 9] * nz;
-      const mz = mats[m + 2] * nx + mats[m + 6] * ny + mats[m + 10] * nz;
-      const l = 1 / (Math.hypot(mx, my, mz) || 1);
-      const o3 = (start + v) * 3;
-      P[o3] = ox;
-      P[o3 + 1] = oy;
-      P[o3 + 2] = oz;
+      const m0 = mats[m];
+      const m1 = mats[m + 1];
+      const m2 = mats[m + 2];
+      const m4 = mats[m + 4];
+      const m5 = mats[m + 5];
+      const m6 = mats[m + 6];
+      const m8 = mats[m + 8];
+      const m9 = mats[m + 9];
+      const m10 = mats[m + 10];
+      P[o3] = m0 * px + m4 * py + m8 * pz + mats[m + 12];
+      P[o3 + 1] = m1 * px + m5 * py + m9 * pz + mats[m + 13];
+      P[o3 + 2] = m2 * px + m6 * py + m10 * pz + mats[m + 14];
+      const mx = m0 * nx + m4 * ny + m8 * nz;
+      const my = m1 * nx + m5 * ny + m9 * nz;
+      const mz = m2 * nx + m6 * ny + m10 * nz;
+      const l = 1 / (Math.sqrt(mx * mx + my * my + mz * mz) || 1);
       N[o3] = mx * l;
       N[o3 + 1] = my * l;
       N[o3 + 2] = mz * l;
     }
-    this.fade.fill(fade, start, start + d.count);
   }
 
-  /** Upload the ranges of the people drawn this frame. */
-  commit(active: boolean[]): void {
-    const attrs = [this.geo.attributes.position, this.geo.attributes.normal, this.geo.attributes.aFade] as BufferAttribute[];
-    for (const a of attrs) a.clearUpdateRanges();
-    this.slots.forEach((s, i) => {
-      if (!active[i] || !s.data.count) return;
-      for (const a of attrs) a.addUpdateRange(s.start * a.itemSize, s.data.count * a.itemSize);
-    });
-    for (const a of attrs) a.needsUpdate = true;
+  /** Upload the ranges written this frame. */
+  commit(): void {
+    const fadeAttr = this.geo.attributes.aFade as BufferAttribute;
+    let any = false;
+    let anyFade = false;
+    for (const a of this.attrs) a.clearUpdateRanges();
+    fadeAttr.clearUpdateRanges();
+    for (let i = 0; i < this.slots.length; i++) {
+      const s = this.slots[i];
+      if (this.dirty[i]) {
+        for (const a of this.attrs) a.addUpdateRange(s.start * a.itemSize, s.data.count * a.itemSize);
+        this.dirty[i] = false;
+        any = true;
+      }
+      if (this.fadeDirty[i]) {
+        fadeAttr.addUpdateRange(s.start, s.data.count);
+        this.fadeDirty[i] = false;
+        anyFade = true;
+      }
+    }
+    if (any) for (const a of this.attrs) a.needsUpdate = true;
+    if (anyFade) fadeAttr.needsUpdate = true;
   }
 }
 
@@ -1252,6 +1315,50 @@ interface Rig {
   idle: Map<string, Quaternion>;
   /** Each hand's finger direction and palm normal in the hand bone's own frame. */
   hand: { l: [Vector3, Vector3]; r: [Vector3, Vector3] };
+  /** The ankle (the foot bone's origin) in each calf's own frame: the rig's
+   * feet are not children of the calves, so the leg IK aims this point. */
+  ankle: { l: Vector3; r: Vector3 };
+}
+
+/** Drop the tracks that never change and are the same in every clip (scale
+ * everywhere, most positions): their value goes into the rest pose instead,
+ * so the mixer interpolates and blends less than half as many tracks. Only
+ * scale and position tracks go; rotations are kept, since the arm and finger
+ * poses are layered on the mixer's output every frame. */
+function pruneClips(scene: Object3D, clips: AnimationClip[]): void {
+  const constant = new Map<string, Float32Array | null>();
+  for (const clip of clips) {
+    for (const track of clip.tracks) {
+      if (!/\.(position|scale)$/.test(track.name)) {
+        constant.set(track.name, null);
+        continue;
+      }
+      // Set by setInterpolation (GLTFLoader's for cubic splines); missing from the types.
+      const it = (track as unknown as { createInterpolant(): { evaluate(t: number): ArrayLike<number> } }).createInterpolant();
+      const first = Float32Array.from(it.evaluate(0));
+      let same = true;
+      for (let i = 1; i <= 24 && same; i++) {
+        const v = it.evaluate((i / 24) * clip.duration);
+        for (let c = 0; c < first.length; c++) if (Math.abs(v[c] - first[c]) > 1e-6) same = false;
+      }
+      const prev = constant.get(track.name);
+      if (!same || prev === null) constant.set(track.name, null);
+      else if (prev === undefined) constant.set(track.name, first);
+      else if (prev.some((x, c) => Math.abs(x - first[c]) > 1e-6)) constant.set(track.name, null);
+    }
+  }
+  for (const clip of clips) {
+    clip.tracks = clip.tracks.filter((track) => {
+      const v = constant.get(track.name);
+      // A track every clip has, and constant in all of them.
+      if (!v || !clips.every((c) => c.tracks.some((t) => t.name === track.name))) return true;
+      const dot = track.name.lastIndexOf(".");
+      const node = scene.getObjectByName(track.name.slice(0, dot));
+      if (!node) return true;
+      (track.name.endsWith(".scale") ? node.scale : node.position).fromArray(v);
+      return false;
+    });
+  }
 }
 
 let rigPromise: Promise<Rig> | null = null;
@@ -1262,7 +1369,19 @@ function loadRig(): Promise<Rig> {
     scene.traverse((o) => {
       if (o.scale.x !== 1 && !(o as Bone).isBone) o.scale.setScalar(1);
     });
+    pruneClips(scene, gltf.animations);
     const clips = new Map(gltf.animations.map((c) => [c.name, c]));
+    // The ankles in the calves' frames, from the bind pose (the skin's inverse bind matrices).
+    let skeleton: SkinnedMesh["skeleton"] | null = null;
+    scene.traverse((o) => {
+      if ((o as SkinnedMesh).isSkinnedMesh) skeleton ??= (o as SkinnedMesh).skeleton;
+    });
+    const ankleIn = (s: "l" | "r") => {
+      const sk = skeleton!;
+      const inv = (n: string) => sk.boneInverses[sk.bones.findIndex((b) => b.name === n)];
+      return new Vector3().setFromMatrixPosition(inv(`foot_${s}`).clone().invert()).applyMatrix4(inv(`calf_${s}`));
+    };
+    const ankle = { l: ankleIn("l"), r: ankleIn("r") };
     // Sample the idle pose once: arm rotations to damp swings toward, and the
     // hanging hands' orientation that grips are built from.
     const probe = cloneSkinned(scene);
@@ -1285,7 +1404,7 @@ function loadRig(): Promise<Rig> {
     };
     const hand = { l: handFrame("l"), r: handFrame("r") };
     mixer.stopAllAction();
-    return { scene, clips, idle, hand };
+    return { scene, clips, idle, hand, ankle };
   });
   return rigPromise;
 }
@@ -1300,6 +1419,193 @@ const DITHER = /* glsl */ `
     if (ign >= uFade) discard;
   }`;
 
+/** Tailoring, in the clothes' fragment shader: the long-sleeved top cut, by
+ * its bind-pose position (model units: x to the left, y up, z forward), into
+ * a suit jacket (lapels and a notch, the shirt and tie in the V, two buttons,
+ * the fronts curving apart below them, flap pockets, a breast welt), a trench
+ * coat (wide lapels, double-breasted over to the right, belt and buckle,
+ * storm flap, back yoke and vent, epaulettes, slanted pockets) or a zipped
+ * jacket or raincoat (zip and stand collar; a storm flap with snaps, a yoke
+ * and patch pockets; a reflective band). Seams sink and edges step in a bump
+ * on the normal, with a fine twill or ripstop weave that fades out before it
+ * would alias. `uStyle`: outer (0 knit, 1 suit, 2 trench, 3 zip, 4
+ * raincoat), reflective band, the coat's bottom, cutaway. */
+const TAILOR = /* glsl */ `
+uniform vec4 uStyle;
+uniform vec3 uInner, uTie;
+varying vec3 vBindP;
+varying vec3 vBindN;
+float jLine(float d, float w) {
+  float aa = max(fwidth(d), 1e-5);
+  return 1.0 - smoothstep(w, w + 1.5 * aa, abs(d));
+}
+float jIn(float d) {
+  float aa = max(fwidth(d), 1e-5);
+  return smoothstep(-aa, aa, d);
+}
+float jSeg(vec2 p, vec2 a, vec2 b) {
+  vec2 pa = p - a;
+  vec2 ba = b - a;
+  return length(pa - ba * clamp(dot(pa, ba) / dot(ba, ba), 0.0, 1.0));
+}
+float jButton(vec2 p, vec2 c, float on, inout float lift) {
+  float d = length(p - c) / 0.0085;
+  lift += on * 0.0018 * max(0.0, 1.0 - d * d);
+  return on * (1.0 - smoothstep(0.85, 1.1, d));
+}
+void tailor(inout vec3 col, inout float h, inout float rough, bool frontFacing) {
+  float style = uStyle.x;
+  if (style < 0.5) return;
+  vec3 P = vBindP;
+  float ax = abs(P.x);
+  float front = jIn(P.z - 0.015);
+  float back = 1.0 - front;
+  // The sleeves start along a line from the armpit up to the shoulder point.
+  float armX = 0.168 + max(P.y - 1.22, 0.0) * 0.16;
+  float sleeve = jIn(ax - armX) * step(1.0, P.y);
+  float torso = 1.0 - sleeve;
+  float seam = 0.0;
+  float edge = 0.0;
+  float lift = 0.0;
+  float button = 0.0;
+  // Armholes, side seams (where the body turns sideways), the back seam.
+  seam += jLine(ax - armX, 0.0011) * step(1.2, P.y) * step(P.y, 1.47);
+  seam += jLine(vBindN.z, 0.035) * torso * step(P.y, 1.23);
+  seam += back * jLine(P.x, 0.001) * torso;
+  // The collar: a band round the neck, stepped at its lower edge.
+  float collarY = style > 2.5 ? 1.452 : 1.462;
+  float collar = jIn(P.y - collarY) * torso;
+  edge += jLine(P.y - collarY, 0.0012) * torso;
+  lift += collar * 0.0012;
+  col *= 1.0 - 0.12 * collar;
+  if (style < 1.5) {
+    // Suit jacket: the V from the collar down to the top button, lapels round it.
+    float vt = clamp((P.y - 1.11) / 0.36, 0.0, 1.0);
+    float above = jIn(P.y - 1.11);
+    float vHalf = 0.072 * pow(vt, 0.8);
+    float inV = front * above * (1.0 - jIn(ax - vHalf));
+    float lapW = 0.045 * smoothstep(0.0, 0.3, vt) * (1.0 - 0.45 * smoothstep(0.78, 0.86, vt));
+    float lapel = front * above * (1.0 - inV) * (1.0 - jIn(ax - vHalf - lapW));
+    lift += lapel * (0.0016 - 0.0012 * clamp((ax - vHalf) / max(lapW, 1e-3), 0.0, 1.0));
+    edge += front * above * jLine(ax - vHalf - lapW, 0.0012) * step(vt, 0.99);
+    edge += lapel * jLine(P.y - 1.398, 0.0012);
+    // Closed down to the button, then the fronts curve apart (the skirt is cut the same way).
+    float ex = 0.006 + max(0.0, 0.95 - P.y) * 0.6;
+    edge += front * (1.0 - above) * jLine(P.y > 0.95 ? P.x - 0.006 : ax - ex, 0.0012);
+    float parted = front * (1.0 - above) * (1.0 - jIn(ax - ex)) * step(P.y, 0.95);
+    // The shirt in the V and below the button, the tie, the collar points.
+    float tieW = 0.010 + max(0.0, 1.445 - P.y) * 0.07;
+    float tie = inV * (1.0 - jIn(ax - tieW)) * step(P.y, 1.452);
+    col = mix(col, uInner, inV);
+    col = mix(col, uInner * 0.55, parted);
+    col = mix(col, uTie, tie);
+    seam += inV * jLine(ax - tieW, 0.0008);
+    lift += tie * 0.002;
+    // The shirt collar round the neck, a shadow under the knot.
+    float shirtCollar = inV * jIn(P.y - 1.44);
+    lift += shirtCollar * 0.0015;
+    edge += inV * jLine(P.y - 1.44, 0.0008) * jIn(ax - 0.012);
+    col *= 1.0 - 0.25 * inV * (1.0 - jIn(ax - 0.02)) * jLine(P.y - 1.432, 0.004);
+    button += jButton(P.xy, vec2(0.006, 1.10), front, lift);
+    button += jButton(P.xy, vec2(0.006, 1.00), front, lift);
+    // Flap pockets at the hips, a welt on the left breast.
+    float hip = front * torso * step(0.07, ax) * step(ax, 0.165);
+    edge += hip * jLine(P.y - 0.952, 0.0011);
+    seam += hip * jLine(P.y - 0.978, 0.0009);
+    lift += hip * step(0.952, P.y) * step(P.y, 0.978) * 0.0012;
+    float welt = front * step(0.066, P.x) * step(P.x, 0.122);
+    float wy = 1.285 + (P.x - 0.066) * 0.12;
+    edge += welt * (jLine(P.y - wy, 0.001) + jLine(P.y - wy - 0.013, 0.001));
+  } else if (style < 2.5) {
+    // Trench: wide lapels to the chest, the inner layer in the V.
+    float vt = clamp((P.y - 1.27) / 0.2, 0.0, 1.0);
+    float above = jIn(P.y - 1.27);
+    float vHalf = 0.078 * pow(vt, 0.75);
+    float inV = front * above * (1.0 - jIn(ax - vHalf));
+    float lapW = 0.06 * smoothstep(0.0, 0.25, vt) * (1.0 - 0.4 * smoothstep(0.7, 0.8, vt));
+    float lapel = front * above * (1.0 - inV) * (1.0 - jIn(ax - vHalf - lapW));
+    lift += lapel * (0.0022 - 0.0016 * clamp((ax - vHalf) / max(lapW, 1e-3), 0.0, 1.0));
+    edge += front * above * jLine(ax - vHalf - lapW, 0.0013) * step(vt, 0.99);
+    edge += lapel * jLine(P.y - 1.418, 0.0012);
+    col = mix(col, uInner, inV);
+    lift += inV * 0.0003 * sin(P.x * 900.0);
+    // Double-breasted, the left front over the right down to the hem; two rows of buttons.
+    float ov = front * (1.0 - above);
+    edge += ov * jLine(P.x - 0.075, 0.0014);
+    lift += ov * jIn(0.075 - P.x) * jIn(P.x + 0.11) * 0.0012;
+    for (int i = 0; i < 3; i++) {
+      float y = 1.2 - 0.085 * float(i);
+      button += jButton(P.xy, vec2(0.05, y), front, lift) + jButton(P.xy, vec2(-0.05, y), front, lift);
+    }
+    button += jButton(P.xy, vec2(0.05, 0.86), front, lift) + jButton(P.xy, vec2(0.05, 0.76), front, lift);
+    // Belt and buckle.
+    float belt = torso * jIn(P.y - 0.955) * (1.0 - jIn(P.y - 0.995));
+    edge += torso * (jLine(P.y - 0.955, 0.0011) + jLine(P.y - 0.995, 0.0011));
+    lift += belt * 0.0022;
+    col *= 1.0 - 0.1 * belt;
+    vec2 bq = abs(vec2(P.x - 0.03, P.y - 0.975)) - vec2(0.017, 0.025);
+    float buckle = front * jLine(max(bq.x, bq.y) + 0.003, 0.003);
+    col = mix(col, vec3(0.08, 0.075, 0.07), buckle);
+    rough -= buckle * 0.35;
+    lift += buckle * 0.0025;
+    // Storm flap on the right breast, the yoke across the back, epaulettes.
+    edge += front * torso * step(P.x, -0.02) * step(-0.16, P.x) * jLine(P.y - (1.265 - (P.x + 0.02) * 0.15), 0.0012);
+    edge += back * torso * jLine(P.y - 1.29, 0.0012);
+    float onTop = step(0.6, vBindN.y) * jIn(ax - 0.1) * (1.0 - jIn(ax - armX)) * torso;
+    float ep = onTop * (1.0 - jIn(abs(P.z - 0.005) - 0.017));
+    edge += onTop * jLine(abs(P.z - 0.005) - 0.017, 0.001);
+    lift += ep * 0.0018;
+    // Slanted pockets on the skirt, the back vent.
+    float pk = jSeg(vec2(ax, P.y), vec2(0.095, 0.875), vec2(0.15, 0.79));
+    edge += front * step(P.y, 0.9) * jLine(pk, 0.0012);
+    lift += front * step(P.y, 0.9) * (1.0 - jIn(pk - 0.007)) * 0.0008;
+    edge += back * jLine(P.x, 0.0012) * step(P.y, 0.7);
+  } else {
+    // Zip up the front: the tape dark, the teeth in the bump.
+    float zip = front * (1.0 - jIn(ax - 0.0045)) * step(P.y, collarY + 0.06);
+    col = mix(col, vec3(0.05), zip * 0.9);
+    lift += zip * 0.0004 * (0.5 + 0.5 * sin(P.y * 1500.0));
+    edge += front * jLine(ax - 0.0045, 0.0006);
+    rough -= zip * 0.3;
+    if (style > 3.5) {
+      // Raincoat: a storm flap over the zip with snaps, a yoke, patch pockets.
+      edge += front * jLine(P.x - 0.03, 0.0013);
+      lift += front * jIn(0.03 - P.x) * jIn(P.x + 0.004) * 0.0015;
+      for (int i = 0; i < 7; i++) button += jButton(P.xy, vec2(0.016, 1.42 - 0.115 * float(i)), front, lift);
+      seam += torso * jLine(P.y - 1.36, 0.0011);
+      vec2 pq = abs(vec2(ax - 0.12, P.y - 0.78)) - vec2(0.05, 0.06);
+      float pd = max(pq.x, pq.y);
+      float low = front * step(P.y, 0.9);
+      edge += low * jLine(pd, 0.0012);
+      edge += low * step(abs(ax - 0.12), 0.05) * jLine(P.y - 0.82, 0.0011);
+      lift += low * step(pd, 0.0) * 0.0012;
+    } else {
+      // Zipped pockets slanting at the hips and across the chest.
+      edge += front * torso * jLine(jSeg(vec2(ax, P.y), vec2(0.1, 1.06), vec2(0.13, 0.94)), 0.0013);
+      edge += front * jLine(jSeg(P.xy, vec2(0.06, 1.3), vec2(0.12, 1.33)), 0.0012);
+    }
+    if (uStyle.y > 0.5) {
+      float band = jIn(P.y - 1.165) * (1.0 - jIn(P.y - 1.195));
+      col = mix(col, vec3(0.62, 0.64, 0.66), band);
+      rough -= band * 0.25;
+      edge += jLine(P.y - 1.165, 0.0008) + jLine(P.y - 1.195, 0.0008);
+    }
+  }
+  col *= 1.0 - 0.6 * clamp(button, 0.0, 1.0);
+  rough -= 0.3 * clamp(button, 0.0, 1.0);
+  // The weave: wool twill, steep gabardine twill, nylon ripstop.
+  vec2 wp = vec2(P.x + P.z, P.y);
+  float freq = style < 1.5 ? 2300.0 : style < 2.5 ? 2000.0 : 1300.0;
+  float wv = style < 2.5 ? sin((wp.x * (style < 1.5 ? 1.0 : 0.55) + wp.y) * freq) : max(sin(wp.x * freq), sin(wp.y * freq));
+  float fine = 1.0 - smoothstep(0.2, 0.5, fwidth(wp.y) * freq / 6.2832);
+  h += wv * fine * (style < 1.5 ? 0.00003 : 0.00005);
+  h += lift - 0.0007 * clamp(seam, 0.0, 1.0) - 0.0006 * clamp(edge, 0.0, 1.0);
+  col *= 1.0 - 0.38 * clamp(seam, 0.0, 1.0) - 0.5 * clamp(edge, 0.0, 1.0);
+  // The inside of a coat, under its skirt.
+  col *= frontFacing ? 1.0 : 0.5;
+}
+`;
+
 /** A person's own copy of one of the model's materials: tinted, wet, faded. */
 function dressMaterial(kind: string, src: MeshStandardMaterial, look: Look, fade: { value: number }): MeshStandardMaterial {
   const uniforms: Record<string, { value: unknown }> = { uFade: fade };
@@ -1309,6 +1615,7 @@ function dressMaterial(kind: string, src: MeshStandardMaterial, look: Look, fade
   let afterMap = "";
   let afterColor = "";
   let afterRough = "";
+  let afterNormal = "";
   let mat: MeshStandardMaterial;
   const exposed = look.umbrella === null;
   switch (kind) {
@@ -1339,7 +1646,8 @@ function dressMaterial(kind: string, src: MeshStandardMaterial, look: Look, fade
     default: {
       // Clothes: one draw for top, trousers, ankle linings and scalp; a part
       // mask picks the colour. Hems soaked dark and glossy; shoulders too when
-      // there is no umbrella over them.
+      // there is no umbrella over them. The top is cut, in the shader, into
+      // what the person wears over a shirt (see TAILOR).
       mat = new MeshStandardMaterial({ normalMap: src.normalMap, normalScale: src.normalScale.clone(), roughness: 1, side: DoubleSide });
       uniforms.uTop = { value: new Color(look.top) };
       uniforms.uBottom = { value: new Color(look.trousers) };
@@ -1347,15 +1655,36 @@ function dressMaterial(kind: string, src: MeshStandardMaterial, look: Look, fade
       uniforms.uScalp = { value: new Color(look.hairColor).multiplyScalar(0.8) };
       uniforms.uRough = { value: new Vector4(look.topRough, look.trouserRough, 0.8, 0.6) };
       uniforms.uSoak = { value: exposed ? 1 : 0 };
-      vert = "attribute vec4 _part;\nvarying vec4 vPart;\nvarying vec2 vBind;";
-      vertMain = "vPart = _part;\nvBind = vec2(position.y, normal.y);";
-      frag = "uniform vec3 uTop, uBottom, uLining, uScalp;\nuniform vec4 uRough;\nuniform float uSoak;\nvarying vec4 vPart;\nvarying vec2 vBind;";
+      uniforms.uStyle = { value: new Vector4(OUTER_ID[look.outer], look.reflect ? 1 : 0, look.hem, look.cutaway ? 1 : 0) };
+      uniforms.uInner = { value: new Color(look.inner) };
+      uniforms.uTie = { value: new Color(look.tie) };
+      vert = "attribute vec4 _part;\nvarying vec4 vPart;\nvarying vec3 vBindP;\nvarying vec3 vBindN;";
+      vertMain = "vPart = _part;\nvBindP = position;\nvBindN = normal;";
+      frag = `uniform vec3 uTop, uBottom, uLining, uScalp;\nuniform vec4 uRough;\nuniform float uSoak;\nvarying vec4 vPart;\n${TAILOR}`;
       afterColor = `
-        float wetHem = (1.0 - smoothstep(0.1, 0.38, vBind.x)) * vPart.g;
-        float wetTop = uSoak * smoothstep(0.35, 0.85, vBind.y) * vPart.r;
-        float wet = max(wetHem, wetTop);
-        diffuseColor.rgb *= (uTop * vPart.r + uBottom * vPart.g + uLining * vPart.b + uScalp * vPart.a) * (1.0 - 0.5 * wet);`;
-      afterRough = "roughnessFactor = mix(dot(vPart, uRough), 0.28, wet);";
+        float wetHem = (1.0 - smoothstep(0.1, 0.38, vBindP.y)) * vPart.g;
+        float wetTop = uSoak * smoothstep(0.35, 0.85, vBindN.y) * vPart.r;
+        float wetCoat = uStyle.z > 0.0 ? (1.0 - smoothstep(uStyle.z, uStyle.z + 0.09, vBindP.y)) * vPart.r * 0.7 : 0.0;
+        float wet = max(max(wetHem, wetTop), wetCoat);
+        diffuseColor.rgb *= (uTop * vPart.r + uBottom * vPart.g + uLining * vPart.b + uScalp * vPart.a) * (1.0 - 0.5 * wet);
+        float jH = 0.0;
+        float jRough = 0.0;
+        vec3 jCol = diffuseColor.rgb;
+        tailor(jCol, jH, jRough, gl_FrontFacing);
+        diffuseColor.rgb = mix(diffuseColor.rgb, jCol, vPart.r);
+        jH *= vPart.r;`;
+      afterRough = "roughnessFactor = mix(dot(vPart, uRough) + jRough * vPart.r, 0.28, wet);";
+      afterNormal = `
+        {
+          // Seams, edges, buttons and the weave as a bump on the shading normal.
+          vec3 dpx = dFdx(-vViewPosition);
+          vec3 dpy = dFdy(-vViewPosition);
+          vec3 r1 = cross(dpy, normal);
+          vec3 r2 = cross(normal, dpx);
+          float det = dot(dpx, r1);
+          vec3 grad = sign(det) * (dFdx(jH) * r1 + dFdy(jH) * r2);
+          normal = normalize(abs(det) * normal - grad);
+        }`;
     }
   }
   mat.name = `lane-sam-${kind}`;
@@ -1368,6 +1697,7 @@ function dressMaterial(kind: string, src: MeshStandardMaterial, look: Look, fade
     if (afterMap) f = f.replace("#include <map_fragment>", `#include <map_fragment>\n${afterMap}`);
     if (afterColor) f = f.replace("#include <color_fragment>", `#include <color_fragment>\n${afterColor}`);
     if (afterRough) f = f.replace("#include <roughnessmap_fragment>", `#include <roughnessmap_fragment>\n${afterRough}`);
+    if (afterNormal) f = f.replace("#include <normal_fragment_maps>", `#include <normal_fragment_maps>\n${afterNormal}`);
     shader.fragmentShader = f;
   };
   mat.customProgramCacheKey = () => `lane-sam-${kind}`;
@@ -1452,6 +1782,146 @@ function faceMask(face: SkinnedMesh): SkinnedMesh {
   return mask;
 }
 
+/** A coat's skirt below the top's hem: a ring stack round the hips and legs,
+ * built from the clothes in their bind pose (inside the top above its hem,
+ * clear of the trousers below it, flaring toward the bottom) and skinned to
+ * the pelvis and, more and more toward the bottom, to the thigh on its side,
+ * so it swings with the stride. A suit jacket's fronts part below the button.
+ * Drawn with the clothes' own material (it is "top" in the part mask), so the
+ * coat's seams and edges run on down it: one more draw call. */
+function buildCoat(clothes: SkinnedMesh, look: Look): SkinnedMesh {
+  const g = clothes.geometry;
+  const P = g.attributes.position;
+  const T = g.attributes._part;
+  const UV = g.attributes.uv;
+  const bones = clothes.skeleton.bones;
+  const bi = (n: string) => bones.findIndex((b) => b.name === n);
+  const PELVIS = bi("pelvis");
+  const THIGH_L = bi("thigh_l");
+  const THIGH_R = bi("thigh_r");
+  const SEG = 40;
+  const CZ = 0.012;
+  const bin = (x: number, z: number) => ((Math.round((Math.atan2(x, z - CZ) / TAU) * SEG) % SEG) + SEG) % SEG;
+  /** Largest radius per angle of one part's vertices in a band of heights, widened to the neighbouring angles. */
+  const profile = (part: number, y0: number, y1: number) => {
+    const r = new Float32Array(SEG);
+    for (let i = 0; i < P.count; i++) {
+      const y = P.getY(i);
+      if (y < y0 || y > y1 || T.getComponent(i, part) < 0.5) continue;
+      const b = bin(P.getX(i), P.getZ(i));
+      r[b] = Math.max(r[b], Math.hypot(P.getX(i), P.getZ(i) - CZ));
+    }
+    return r.map((_, j) => Math.max(r[j], 0.85 * r[(j + 1) % SEG], 0.85 * r[(j + SEG - 1) % SEG]));
+  };
+  const rTop = profile(0, 0.93, 1.0);
+  const rHem = profile(0, 0.88, 0.95);
+  // Per angle, the top's vertex nearest its hem and nearest the skirt's top
+  // row: their texture coordinates (so the cloth's folds run on down) and
+  // skin weights (so the skirt meets the top's hem wherever it moves).
+  const SI = g.attributes.skinIndex;
+  const SW = g.attributes.skinWeight;
+  const nearest = (y0: number) => {
+    const pick = new Int32Array(SEG).fill(-1);
+    const best = new Float32Array(SEG).fill(Infinity);
+    for (let i = 0; i < P.count; i++) {
+      if (T.getComponent(i, 0) < 0.5 || P.getY(i) > 1.0) continue;
+      const b = bin(P.getX(i), P.getZ(i));
+      const d = Math.abs(P.getY(i) - y0);
+      if (d < best[b]) {
+        best[b] = d;
+        pick[b] = i;
+      }
+    }
+    // Angles with no vertex of their own borrow a neighbour's.
+    for (let k = 0; k < SEG; k++) for (let j = 1; pick[k] < 0 && j < SEG; j++) pick[k] = pick[(k + j) % SEG];
+    return pick;
+  };
+  const atHem = nearest(0.905);
+  const atTop = nearest(0.965);
+  const bottom = look.hem;
+  const rows: number[] = [0.965, 0.905];
+  const n = Math.max(2, Math.ceil((0.885 - bottom) / 0.035));
+  for (let k = 0; k <= n; k++) rows.push(0.885 - ((0.885 - bottom) * k) / n);
+  const pos: number[] = [];
+  const uv: number[] = [];
+  const si: number[] = [];
+  const sw: number[] = [];
+  const part: number[] = [];
+  const radius = new Float32Array(SEG);
+  const tmpR = new Float32Array(SEG);
+  const wt = new Map<number, number>();
+  for (const y of rows) {
+    const t = clamp((0.9 - y) / (0.9 - bottom), 0, 1);
+    const legs = y < 0.9 ? profile(1, y - 0.03, y + 0.03) : null;
+    for (let j = 0; j < SEG; j++) {
+      let r: number;
+      if (y > 0.95) r = rTop[j] - 0.008;
+      else if (y > 0.9) r = rHem[j] - 0.002;
+      else r = Math.max(rHem[j] + 0.006 + look.flare * t ** 1.4, legs![j] + 0.03 + 0.016 * t);
+      radius[j] = r;
+    }
+    // Smooth round the ring: a coat hangs, it does not cling.
+    if (y < 0.9) {
+      for (let pass = 0; pass < 3; pass++) {
+        for (let j = 0; j < SEG; j++) tmpR[j] = 0.5 * radius[j] + 0.25 * (radius[(j + 1) % SEG] + radius[(j + SEG - 1) % SEG]);
+        radius.set(tmpR);
+      }
+    }
+    for (let j = 0; j <= SEG; j++) {
+      const k = j % SEG;
+      const r = radius[k];
+      const a = (j / SEG) * TAU;
+      const x = r * Math.sin(a);
+      const z = CZ + r * Math.cos(a);
+      pos.push(x, y, z);
+      const src = y > 0.95 ? atTop[k] : atHem[k];
+      uv.push(UV.getX(atHem[k]), UV.getY(atHem[k]) - (0.9 - y) * 0.22);
+      // The top's own weights at the hem, giving way toward the bottom to the
+      // pelvis and the thigh on its side (the middle between both).
+      const leg = smooth(0, 1, clamp((0.885 - y) / 0.25, 0, 1));
+      const wl = smooth(-0.55, 0.55, x / Math.max(r, 1e-3));
+      wt.clear();
+      const add = (b: number, w: number) => w > 0 && wt.set(b, (wt.get(b) ?? 0) + w);
+      for (let c = 0; c < 4; c++) add(SI.getComponent(src, c), SW.getComponent(src, c) * (1 - leg));
+      add(PELVIS, leg * 0.05);
+      add(THIGH_L, leg * 0.95 * wl);
+      add(THIGH_R, leg * 0.95 * (1 - wl));
+      const top4 = [...wt.entries()].sort((p, q) => q[1] - p[1]).slice(0, 4);
+      const sum = top4.reduce((acc, e) => acc + e[1], 0) || 1;
+      for (let c = 0; c < 4; c++) {
+        si.push(top4[c]?.[0] ?? 0);
+        sw.push((top4[c]?.[1] ?? 0) / sum);
+      }
+      part.push(255, 0, 0, 0);
+    }
+  }
+  const idx: number[] = [];
+  const row = SEG + 1;
+  /** A suit jacket's fronts curve apart below the button (shared with the shader). */
+  const parted = (x: number, y: number, z: number) => look.cutaway && z > 0.02 && Math.abs(x) < 0.006 + Math.max(0, 0.95 - y) * 0.6;
+  for (let i = 0; i < rows.length - 1; i++) {
+    for (let j = 0; j < SEG; j++) {
+      const a = i * row + j;
+      const xm = (pos[a * 3] + pos[(a + 1) * 3]) / 2;
+      const zm = (pos[a * 3 + 2] + pos[(a + 1) * 3 + 2]) / 2;
+      if (rows[i + 1] < 0.9 && parted(xm, (rows[i] + rows[i + 1]) / 2, zm)) continue;
+      idx.push(a, a + row, a + 1, a + 1, a + row, a + row + 1);
+    }
+  }
+  const geo = new BufferGeometry();
+  geo.setAttribute("position", new BufferAttribute(new Float32Array(pos), 3));
+  geo.setAttribute("uv", new BufferAttribute(new Float32Array(uv), 2));
+  geo.setAttribute("skinIndex", new BufferAttribute(new Uint16Array(si), 4));
+  geo.setAttribute("skinWeight", new BufferAttribute(new Float32Array(sw), 4));
+  geo.setAttribute("_part", new BufferAttribute(new Uint8Array(part), 4, true));
+  geo.setIndex(idx);
+  geo.computeVertexNormals();
+  const coat = new SkinnedMesh(geo, clothes.material);
+  coat.name = "coat";
+  coat.bind(clothes.skeleton, clothes.bindMatrix);
+  return coat;
+}
+
 /** One person's instance of the model. */
 interface Body {
   root: Object3D;
@@ -1468,7 +1938,18 @@ interface Body {
   /** Inverse bind matrices of the bones props follow (model space to bone). */
   inv: Record<string, Matrix4>;
   fingers: { l: Bone[][]; r: Bone[][] };
+  /** Upper arm, forearm, hand; and their idle rotations. */
+  arm: { l: Bone[]; r: Bone[] };
+  armIdle: { l: Quaternion[]; r: Quaternion[] };
+  /** Thigh, calf, foot. */
+  leg: { l: Bone[]; r: Bone[] };
   feet: [number, number];
+  /** Animation time not yet given to the mixer (the far LOD poses less often). */
+  pending: number;
+  /** The root's world matrix and the props' matrices at the last full pose. */
+  lastRoot: Matrix4;
+  lastMats: Float32Array;
+  posed: boolean;
 }
 
 function makeBody(rig: Rig, look: Look, phase: number): Body {
@@ -1485,6 +1966,10 @@ function makeBody(rig: Rig, look: Look, phase: number): Body {
   root.traverse((o) => {
     if ((o as SkinnedMesh).isSkinnedMesh) meshes.push(o as SkinnedMesh);
   });
+  // One skeleton for all of a person's meshes (the file has a single skin):
+  // the renderer then flattens and uploads the bone matrices once, not once a mesh.
+  const skeleton = meshes[0].skeleton;
+  for (const m of meshes) m.skeleton = skeleton;
   const names = new Set(meshes.map((m) => m.name));
   for (const mesh of meshes) {
     const kind = mesh.name.replace(/_lod1$/, "");
@@ -1509,6 +1994,15 @@ function makeBody(rig: Rig, look: Look, phase: number): Body {
     face.parent!.add(mask);
     meshes.push(mask);
   }
+  if (look.hem > 0) {
+    // The coat's skirt serves both levels of detail.
+    const clothes = lods[0].find((m) => m.name === "clothes")!;
+    const coat = buildCoat(clothes, look);
+    coat.receiveShadow = true;
+    coat.boundingSphere = bounds.clone();
+    clothes.parent!.add(coat);
+    meshes.push(coat);
+  }
   // Street light from the baked probes, like everything else in the lane.
   installProbes(root);
 
@@ -1516,7 +2010,6 @@ function makeBody(rig: Rig, look: Look, phase: number): Body {
   root.traverse((o) => {
     if ((o as Bone).isBone) bone[o.name] = o as Bone;
   });
-  const skeleton = meshes[0].skeleton;
   const inv: Record<string, Matrix4> = {};
   for (const n of ["head", "neck_01", "spine_03"]) inv[n] = skeleton.boneInverses[skeleton.bones.indexOf(bone[n])];
   const fingers = { l: [] as Bone[][], r: [] as Bone[][] };
@@ -1524,6 +2017,9 @@ function makeBody(rig: Rig, look: Look, phase: number): Body {
     for (const f of FINGERS) fingers[s].push([1, 2, 3].map((i) => bone[`${f}_0${i}_${s}`]));
     fingers[s].push([bone[`thumb_02_${s}`], bone[`thumb_03_${s}`]]);
   }
+  const arm = { l: ["upperarm_l", "lowerarm_l", "hand_l"].map((n) => bone[n]), r: ["upperarm_r", "lowerarm_r", "hand_r"].map((n) => bone[n]) };
+  const armIdle = { l: arm.l.map((b) => rig.idle.get(b.name)!), r: arm.r.map((b) => rig.idle.get(b.name)!) };
+  const leg = { l: ["thigh_l", "calf_l", "foot_l"].map((n) => bone[n]), r: ["thigh_r", "calf_r", "foot_r"].map((n) => bone[n]) };
 
   const mixer = new AnimationMixer(root);
   const walk = mixer.clipAction(rig.clips.get(look.gait)!);
@@ -1548,7 +2044,14 @@ function makeBody(rig: Rig, look: Look, phase: number): Body {
     bone,
     inv,
     fingers,
+    arm,
+    armIdle,
+    leg,
     feet: [0, 0],
+    pending: 0,
+    lastRoot: new Matrix4(),
+    lastMats: new Float32Array(NB * 16),
+    posed: false,
   };
 }
 
@@ -1698,16 +2201,15 @@ export function lanePeople(seed = 19): LanePeople {
     const y = groundAt(x, z) + 0.006;
     const rx = -hz;
     const rz = hx;
-    const corners = [
-      [-wid, -len],
-      [wid, -len],
-      [wid, len],
-      [-wid, len],
-    ];
-    corners.forEach(([a, b], i) => {
-      shPos.set([x + rx * a + hx * b, y, z + rz * a + hz * b], (shN * 4 + i) * 3);
-      shCol.set([1, 1, 1, alpha], (shN * 4 + i) * 4);
-    });
+    for (let i = 0; i < 4; i++) {
+      const a = i === 0 || i === 3 ? -wid : wid;
+      const b = i < 2 ? -len : len;
+      const o = (shN * 4 + i) * 3;
+      shPos[o] = x + rx * a + hx * b;
+      shPos[o + 1] = y;
+      shPos[o + 2] = z + rz * a + hz * b;
+      shCol[(shN * 4 + i) * 4 + 3] = alpha;
+    }
     shN++;
   };
 
@@ -1730,8 +2232,13 @@ export function lanePeople(seed = 19): LanePeople {
   const spawnDrop = (x: number, y: number, z: number, vx: number, vy: number, vz: number, life: number, kind: number) => {
     for (let i = 0; i < MAXP; i++) {
       if (plife[i] > 0) continue;
-      pp.set([x, y, z], i * 3);
-      pv.set([vx, vy, vz], i * 3);
+      const i3 = i * 3;
+      pp[i3] = x;
+      pp[i3 + 1] = y;
+      pp[i3 + 2] = z;
+      pv[i3] = vx;
+      pv[i3 + 1] = vy;
+      pv[i3 + 2] = vz;
       plife[i] = life;
       pkind[i] = kind;
       return;
@@ -1741,6 +2248,7 @@ export function lanePeople(seed = 19): LanePeople {
   // ---- pose scratch
   const mats = new Float32Array(NB * 16);
   const M = new Matrix4();
+  const Md = new Matrix4();
   const tq2 = new Quaternion();
   const yawQ = new Quaternion();
   const q1 = new Quaternion();
@@ -1758,6 +2266,7 @@ export function lanePeople(seed = 19): LanePeople {
   const elbow = new Vector3();
   const wrist = new Vector3();
   const pole = new Vector3();
+  const hint = new Vector3();
   const target = new Vector3();
   const umbP = new Vector3();
   const bagP = new Vector3();
@@ -1778,16 +2287,18 @@ export function lanePeople(seed = 19): LanePeople {
   const saved = [new Quaternion(), new Quaternion(), new Quaternion()];
   const rx = (a: number) => tq2.setFromAxisAngle(XAXIS, a);
   const rz = (a: number) => tq2.setFromAxisAngle(ZAXIS, a);
+  /** Finger curl per joint (the thumb has its own). */
+  const CURL = [1.05, 1.25, 0.8];
 
   /** Skin matrix of a prop bone placed at `p` with rotation `q` (authored at its pivot). */
   const setBone = (b: number, p: Vector3, q: Quaternion) => {
     M.compose(p, q, ONE);
-    mats.set(M.elements, b * 16);
+    M.toArray(mats, b * 16);
   };
   /** Skin matrix of a prop bone that follows one of the model's bones. */
   const follow = (b: number, body: Body, name: string) => {
     M.multiplyMatrices(body.bone[name].matrixWorld, body.inv[name]);
-    mats.set(M.elements, b * 16);
+    M.toArray(mats, b * 16);
   };
 
   const worldPos = (o: Object3D, out: Vector3) => out.setFromMatrixPosition(o.matrixWorld);
@@ -1815,16 +2326,20 @@ export function lanePeople(seed = 19): LanePeople {
     return out.setFromRotationMatrix(B2.multiply(B1.transpose()));
   };
 
-  /** Two-bone IK on the model's arm: wrist to `T`, elbow toward `hint`,
-   * blended with the animated arm by `w`. The upper arm keeps the elbow's
-   * hinge in the arm's plane, so the forearm only bends about its hinge. */
-  const reach = (upper: Bone, lower: Bone, hand: Bone, T: Vector3, hint: Vector3, w: number) => {
+  /** The end of a two-bone chain: the hand bone's origin, or (the legs) a point in the lower bone's frame. */
+  const chainEnd = (lower: Bone, end: Bone | Vector3, out: Vector3) =>
+    (end as Bone).isBone ? worldPos(end as Bone, out) : out.copy(end as Vector3).applyMatrix4(lower.matrixWorld);
+
+  /** Two-bone IK: the chain's end to `T`, the middle joint toward `hint`,
+   * blended with the animated pose by `w`. The upper bone keeps the middle
+   * joint's hinge in the chain's plane, so the lower one only bends about it. */
+  const reach = (upper: Bone, lower: Bone, end: Bone | Vector3, T: Vector3, hint: Vector3, w: number) => {
     if (w <= 0) return;
     saved[0].copy(upper.quaternion);
     saved[1].copy(lower.quaternion);
     worldPos(upper, vS);
     worldPos(lower, vE);
-    worldPos(hand, vW);
+    chainEnd(lower, end, vW);
     const a = vS.distanceTo(vE);
     const b = vE.distanceTo(vW);
     const dir = v1.copy(T).sub(vS);
@@ -1838,7 +2353,7 @@ export function lanePeople(seed = 19): LanePeople {
     if (perp.lengthSq() < 1e-8) perp.set(0, -1, 0);
     perp.normalize();
     elbow.copy(vS).addScaledVector(dir, a * cosA).addScaledVector(perp, a * sinA);
-    // Upper arm: current (direction, bend normal) to the wanted ones.
+    // Upper bone: current (direction, bend normal) to the wanted ones.
     u1.subVectors(vE, vS).normalize();
     n1.subVectors(vW, vE).cross(u1);
     u2.subVectors(elbow, vS).normalize();
@@ -1851,9 +2366,9 @@ export function lanePeople(seed = 19): LanePeople {
     }
     q1.multiply(worldQuat(upper, q2));
     setWorldQuat(upper, q1);
-    // Forearm: about its hinge to the wrist target.
+    // Lower bone: about its hinge to the end's target.
     worldPos(lower, vE);
-    worldPos(hand, vW);
+    chainEnd(lower, end, vW);
     q1.setFromUnitVectors(v1.subVectors(vW, vE).normalize(), v2.subVectors(wrist, vE).normalize());
     q1.multiply(worldQuat(lower, q2));
     setWorldQuat(lower, q1);
@@ -1866,7 +2381,7 @@ export function lanePeople(seed = 19): LanePeople {
 
   /** Point a hand's fingers along `f` with the palm toward `n` (world), blended by `w`. */
   const orientHand = (body: Body, side: "l" | "r", f: Vector3, n: Vector3, w: number) => {
-    const hand = body.bone[`hand_${side}`];
+    const hand = body.arm[side][2];
     const [fl, nl] = rig!.hand[side];
     n.addScaledVector(f.normalize(), -n.dot(f)).normalize();
     frameTurn(fl, nl, f, n, q1);
@@ -1876,21 +2391,37 @@ export function lanePeople(seed = 19): LanePeople {
   /** Close the fingers round a handle (0 open .. 1 fist). */
   const curl = (body: Body, side: "l" | "r", c: number) => {
     const f = body.fingers[side];
-    for (let i = 0; i < f.length; i++) {
+    const last = f.length - 1;
+    for (let i = 0; i <= last; i++) {
       const chain = f[i];
-      const thumb = i === f.length - 1;
-      chain.forEach((b, j) => {
-        b.quaternion.multiply(rx(c * (thumb ? 0.35 : [1.05, 1.25, 0.8][j])));
-      });
+      for (let j = 0; j < chain.length; j++) chain[j].quaternion.multiply(rx(c * (i === last ? 0.35 : CURL[j])));
     }
+    body.arm[side][2].updateMatrixWorld(true);
   };
   /** Damp an animated arm toward the idle pose (a bag in the hand, cold hands). */
   const damp = (body: Body, side: "l" | "r", k: number) => {
-    for (const n of [`upperarm_${side}`, `lowerarm_${side}`]) body.bone[n].quaternion.slerp(rig!.idle.get(n)!, k);
+    const arm = body.arm[side];
+    const idle = body.armIdle[side];
+    arm[0].quaternion.slerp(idle[0], k);
+    arm[1].quaternion.slerp(idle[1], k);
+    arm[0].updateMatrixWorld(true);
+  };
+  /** A free arm: its swing damped and kept in by the side. A walk's arms swing
+   * out from the shoulder; the more they swing the further they are brought in. */
+  const relaxArm = (body: Body, side: "l" | "r", k: number, inward: number) => {
+    damp(body, side, k);
+    const sx = side === "l" ? 1 : -1;
+    // How far the elbow stands out from the body's side plane, beyond hanging straight down.
+    worldPos(body.arm[side][0], vS);
+    worldPos(body.arm[side][1], vE);
+    const out = vE.sub(vS).dot(bodyX) * sx;
+    const len = vE.length() || 1;
+    const spread = Math.asin(clamp(out / len, -1, 1));
+    turnWorld(body.arm[side][0], bodyZ, -sx * Math.max(0, Math.min(spread - 0.06, inward)));
   };
   /** Where the hand closes: in the palm, a little past the knuckles' line. */
   const gripPoint = (body: Body, side: "l" | "r", out: Vector3) => {
-    const hand = body.bone[`hand_${side}`];
+    const hand = body.arm[side][2];
     const [fl, nl] = rig!.hand[side];
     worldQuat(hand, q3);
     worldPos(hand, out);
@@ -1898,8 +2429,33 @@ export function lanePeople(seed = 19): LanePeople {
     return out.addScaledVector(v1.copy(nl).applyQuaternion(q3), 0.022 * body.scale);
   };
 
+  /** Stance width: the rig's feet sit wide apart (its bind pose stands with
+   * the legs splayed), so they are brought in under the hips, a little closer
+   * still when walking, and the legs re-solved to them; the knees forward. */
+  const FOOT_X_STAND = 0.112;
+  const FOOT_X_WALK = 0.088;
+  const legs = (body: Body, m: number) => {
+    for (let s = 0; s < 2; s++) {
+      const side = s ? "r" : "l";
+      const sx = s ? -1 : 1;
+      const [thigh, calf, foot] = body.leg[side];
+      const ankle = rig!.ankle[side];
+      foot.position.x = sx * (FOOT_X_STAND + (FOOT_X_WALK - FOOT_X_STAND) * m);
+      foot.updateMatrixWorld(true);
+      worldPos(foot, target);
+      hint.copy(bodyZ).addScaledVector(bodyX, sx * 0.12);
+      reach(thigh, calf, ankle, target, hint, 1);
+      // Out of reach (a straight leg): the foot goes where the ankle is.
+      chainEnd(calf, ankle, v1);
+      if (v1.distanceToSquared(target) > 1e-6) {
+        foot.position.copy(foot.parent!.worldToLocal(v1));
+        foot.updateMatrixWorld(true);
+      }
+    }
+  };
+
   /** Pose one person's model and fill `mats` with their props' matrices. */
-  function pose(p: Person, body: Body, t: number, dt: number, near: boolean): void {
+  function pose(p: Person, body: Body, t: number, dt: number): void {
     const L = p.look;
     const root = body.root;
     const sc = body.scale;
@@ -1910,14 +2466,18 @@ export function lanePeople(seed = 19): LanePeople {
     root.quaternion.copy(yawQ);
 
     // Gait: the walk at the speed it travels, idle when standing; the weights
-    // always sum to one, so the rest pose never shows through.
+    // always sum to one, so the rest pose never shows through. Snapped at the
+    // ends, so the mixer does not evaluate a clip that would not show.
     const turning = Math.min(1, Math.abs(p.yawRate) * 0.35);
-    body.walk.setEffectiveWeight(p.m);
-    body.idle.setEffectiveWeight(1 - p.m);
+    const wWalk = p.m > 0.995 ? 1 : p.m < 0.005 ? 0 : p.m;
+    body.walk.setEffectiveWeight(wWalk);
+    body.idle.setEffectiveWeight(1 - wWalk);
     body.walk.timeScale = Math.max(p.v, turning * 0.45) / body.clipSpeed;
     body.mixer.update(dt);
     root.updateMatrixWorld(true);
     const bn = body.bone;
+
+    legs(body, p.m);
 
     // Head: a glance at the player, eyes up to the shop window.
     turnWorld(bn.neck_01, UP, p.headYaw * 0.35);
@@ -1927,11 +2487,12 @@ export function lanePeople(seed = 19): LanePeople {
     // Umbrella hand (right): wrist in front of the chest, held there whatever
     // the walk does, the hand round the shaft; lowered, the arm walks again.
     const lowered = smooth(0, 1, p.umbLow);
+    const armR = body.arm.r;
     if (L.umbrella) {
       M.multiplyMatrices(bn.spine_03.matrixWorld, body.inv.spine_03);
       target.set(-0.075, 1.17, 0.2).applyMatrix4(M);
-      pole.set(-0.7, -0.5, -0.6).applyQuaternion(yawQ);
-      reach(bn.upperarm_r, bn.lowerarm_r, bn.hand_r, target, pole.clone(), 1 - lowered);
+      hint.set(-0.7, -0.5, -0.6).applyQuaternion(yawQ);
+      reach(armR[0], armR[1], armR[2], target, hint, 1 - lowered);
       orientHand(body, "r", v1.copy(bodyZ).addScaledVector(bodyX, 0.2).addScaledVector(UP, -0.25), v2.copy(bodyX), 1 - lowered);
       curl(body, "r", 1);
     }
@@ -1939,25 +2500,25 @@ export function lanePeople(seed = 19): LanePeople {
     if (L.bike) {
       v1.set(0.26, 0.995, 0.2).applyQuaternion(bikeQ).add(bikeP);
       target.copy(v1).addScaledVector(bodyZ, -0.07 * sc).addScaledVector(bodyX, 0.012);
-      pole.set(-0.8, -0.4, -0.5).applyQuaternion(yawQ);
-      reach(bn.upperarm_r, bn.lowerarm_r, bn.hand_r, target, pole.clone(), 1);
+      hint.set(-0.8, -0.4, -0.5).applyQuaternion(yawQ);
+      reach(armR[0], armR[1], armR[2], target, hint, 1);
       orientHand(body, "r", v1.copy(bodyZ).addScaledVector(bodyX, -0.35).addScaledVector(UP, -0.2), v2.set(0, -1, 0), 1);
       curl(body, "r", 0.85);
     }
-    // Left hand: briefcase, tote strap, or hands kept in (the hood).
+    // Hands free: the swing damped and brought in (both for the hood, hands cold).
+    if (!L.umbrella && !L.bike) relaxArm(body, "r", 0.4, 0.14);
+    // Left hand: briefcase, tote strap, or free.
+    const armL = body.arm.l;
     if (L.bag === "briefcase") {
       damp(body, "l", 0.45);
-      bn.upperarm_l.updateMatrixWorld(true);
-      turnWorld(bn.upperarm_l, bodyZ, 0.07);
+      turnWorld(armL[0], bodyZ, 0.07);
       curl(body, "l", 0.9);
     } else if (L.bag === "tote") {
       damp(body, "l", 0.75);
-      bn.upperarm_l.updateMatrixWorld(true);
-      turnWorld(bn.upperarm_l, bodyZ, 0.16);
-      turnWorld(bn.lowerarm_l, bodyX, -0.35);
+      turnWorld(armL[0], bodyZ, 0.16);
+      turnWorld(armL[1], bodyX, -0.35);
       curl(body, "l", 0.75);
-    }
-    root.updateMatrixWorld(true);
+    } else relaxArm(body, "l", L.bike ? 0.45 : 0.32, 0.14);
 
     // Props that follow the model.
     follow(HEAD, body, "head");
@@ -1972,13 +2533,13 @@ export function lanePeople(seed = 19): LanePeople {
     if (L.bag === "briefcase") {
       // The case hangs from the hand, lagging its swing.
       gripPoint(body, "l", bagP);
-      const sw = v2.copy(bagP).sub(worldPos(bn.upperarm_l, v3)).dot(bodyZ);
+      const sw = v2.copy(bagP).sub(worldPos(armL[0], v3)).dot(bodyZ);
       p.bagA += (-1.2 * sw - p.bagA) * Math.min(1, dt * 5);
       q1.copy(yawQ).multiply(rx(p.bagA)).multiply(rz(-0.05));
       setBone(BAG, bagP, q1);
     } else if (L.bag === "tote") {
       p.bagA += (0.07 * p.m * Math.sin(phi * 2 - 0.6) - p.bagA) * Math.min(1, dt * 4);
-      worldPos(bn.upperarm_l, v1).addScaledVector(bodyX, -0.03 * sc).addScaledVector(UP, 0.035 * sc).addScaledVector(bodyZ, -0.01 * sc);
+      worldPos(armL[0], v1).addScaledVector(bodyX, -0.03 * sc).addScaledVector(UP, 0.035 * sc).addScaledVector(bodyZ, -0.01 * sc);
       q1.copy(yawQ).multiply(rz(0.14)).multiply(rx(p.bagA));
       setBone(BAG, v1, q1);
     }
@@ -1992,11 +2553,14 @@ export function lanePeople(seed = 19): LanePeople {
       const fz = 0.7 * A * Math.cos(phi) - p.yawRate * p.v * 0.08;
       const w = 7;
       const z = 0.3;
-      const h = Math.min(dt, 1 / 30);
-      p.vax += (w * w * (tx + fx * 0.15 - p.ax) - 2 * z * w * p.vax) * h;
-      p.vaz += (w * w * (tz + fz * 0.15 - p.az) - 2 * z * w * p.vaz) * h;
-      p.ax += p.vax * h;
-      p.az += p.vaz * h;
+      // In steps of at most 1/30 s (the far LOD poses less often).
+      for (let left = Math.min(dt, 0.12); left > 1e-6; left -= 1 / 30) {
+        const h = Math.min(left, 1 / 30);
+        p.vax += (w * w * (tx + fx * 0.15 - p.ax) - 2 * z * w * p.vax) * h;
+        p.vaz += (w * w * (tz + fz * 0.15 - p.az) - 2 * z * w * p.vaz) * h;
+        p.ax += p.vax * h;
+        p.az += p.vaz * h;
+      }
       qUp.copy(yawQ).multiply(rx(p.ax)).multiply(rz(p.az));
       qDown.copy(yawQ).multiply(rx(Math.PI - 0.5)).multiply(rz(UMB_SIDE * 0.1));
       umbQ.slerpQuaternions(qUp, qDown, lowered);
@@ -2006,24 +2570,43 @@ export function lanePeople(seed = 19): LanePeople {
     // Bicycle at his right, leaning a little toward him, wheels rolling.
     if (L.bike) {
       setBone(BIKE, bikeP, bikeQ);
-      for (const [b, az] of [
-        [F_WHEEL, 0.47],
-        [R_WHEEL, -0.55],
-      ]) {
+      v1.set(0, 0.33, 0.47).applyQuaternion(bikeQ).add(bikeP);
+      q1.copy(bikeQ).multiply(rx(p.wheelA));
+      setBone(F_WHEEL, v1, q1);
+      v1.set(0, 0.33, -0.55).applyQuaternion(bikeQ).add(bikeP);
+      q1.copy(bikeQ).multiply(rx(p.wheelA));
+      setBone(R_WHEEL, v1, q1);
+    }
+  }
+
+  /** Between full poses (the far LOD): move the posed model and its props
+   * along with the person, rigidly. */
+  function carry(p: Person, body: Body): void {
+    const root = body.root;
+    yawQ.setFromAxisAngle(UP, p.yaw);
+    root.position.set(p.x, groundAt(p.x, p.z), p.z);
+    root.quaternion.copy(yawQ);
+    root.updateMatrixWorld(true);
+    // Props: the change of the root's transform applied to their last matrices.
+    Md.copy(body.lastRoot).invert().premultiply(root.matrixWorld);
+    for (let b = 0; b < NB; b++) {
+      M.fromArray(body.lastMats, b * 16).premultiply(Md);
+      M.toArray(mats, b * 16);
+    }
+    // The wheels keep turning.
+    if (p.look.bike) {
+      bikeQ.copy(yawQ).multiply(rz(-0.07));
+      for (const [b, az] of WHEELS) {
         v1.set(0, 0.33, az).applyQuaternion(bikeQ).add(bikeP);
         q1.copy(bikeQ).multiply(rx(p.wheelA));
         setBone(b, v1, q1);
       }
     }
-
-    // Level of detail.
-    const lod = near ? 0 : 1;
-    if (lod !== body.lod) {
-      body.lod = lod;
-      for (const m of body.lods[0]) m.visible = lod === 0;
-      for (const m of body.lods[1]) m.visible = lod === 1;
-    }
   }
+  const WHEELS: [number, number][] = [
+    [F_WHEEL, 0.47],
+    [R_WHEEL, -0.55],
+  ];
 
   // ---- motion -------------------------------------------------------------
   const RP: RailPoint = { x: 0, z: 0, hx: 0, hz: -1 };
@@ -2039,7 +2622,17 @@ export function lanePeople(seed = 19): LanePeople {
     player: boolean;
     owner: number;
   }
-  const obstacles: Obstacle[] = [];
+  /** A pool, reused every frame: the player, four people, two points of a bike. */
+  const obstacles: Obstacle[] = Array.from({ length: 1 + people.length * 3 }, () => ({ x: 0, z: 0, r: 0, player: false, owner: -1 }));
+  let nObs = 0;
+  const obstacle = (x: number, z: number, r: number, player: boolean, owner: number) => {
+    const o = obstacles[nObs++];
+    o.x = x;
+    o.z = z;
+    o.r = r;
+    o.player = player;
+    o.owner = owner;
+  };
 
   /** Ground footprint: body centre, and the bike as a segment. */
   const bikeSeg = (p: Person, x: number, z: number, yaw: number, out: number[]) => {
@@ -2070,7 +2663,8 @@ export function lanePeople(seed = 19): LanePeople {
   };
 
   /** Free lateral range of the body centre in rail-offset units, at a lane-parallel point. */
-  const freeRange = (p: Person, x: number, z: number, hz: number, railX: number): [number, number] => {
+  const range2 = [0, 0];
+  const freeRange = (p: Person, x: number, z: number, hz: number, railX: number): number[] => {
     const rxs = -hz; // right.x: +1 heading -z, -1 heading +z
     const extPlus = rxs > 0 ? p.eR : p.eL;
     const extMinus = rxs > 0 ? p.eL : p.eR;
@@ -2088,7 +2682,9 @@ export function lanePeople(seed = 19): LanePeople {
     }
     const a = (lo - railX) * rxs;
     const c = (hi - railX) * rxs;
-    return [Math.min(a, c), Math.max(a, c)];
+    range2[0] = Math.min(a, c);
+    range2[1] = Math.max(a, c);
+    return range2;
   };
 
   const finish = (p: Person) => {
@@ -2142,6 +2738,7 @@ export function lanePeople(seed = 19): LanePeople {
         p.vax = p.vaz = 0;
         p.ghostT = 0;
         p.away = 0;
+        if (p.body) p.body.posed = false;
         railAt(L.rail, 0, RP);
         p.x = RP.x;
         p.z = RP.z;
@@ -2153,6 +2750,19 @@ export function lanePeople(seed = 19): LanePeople {
       }
     }
     return false;
+  }
+
+  /** Would a step to (x, z) bring them too close: 1 to the player, 2 to someone else, 0 no. */
+  function tooClose(p: Person, x: number, z: number, prevX: number, prevZ: number, prevYaw: number, px: number, pz: number, dOld: number): number {
+    const d = footDist(p, x, z, prevYaw, px, pz);
+    if (d < HARD && d < dOld - 1e-6) return 1;
+    if (p.ghostT > 0) return 0;
+    for (const o of people) {
+      if (o === p || !o.active || o.fade < 0.3) continue;
+      const d = Math.hypot(o.x - x, o.z - z);
+      if (d < 0.62 && d < Math.hypot(o.x - prevX, o.z - prevZ) - 1e-6) return 2;
+    }
+    return 0;
   }
 
   function move(p: Person, dt: number, px: number, pz: number): void {
@@ -2215,8 +2825,11 @@ export function lanePeople(seed = 19): LanePeople {
     const railX = RP.x;
     let flo: number;
     let fhi: number;
-    if (parallel) [flo, fhi] = freeRange(p, railX + -RP.hz * p.off, RP.z, RP.hz, railX);
-    else {
+    if (parallel) {
+      freeRange(p, railX + -RP.hz * p.off, RP.z, RP.hz, railX);
+      flo = range2[0];
+      fhi = range2[1];
+    } else {
       flo = Math.min(0, p.off);
       fhi = Math.max(0, p.off);
     }
@@ -2224,15 +2837,15 @@ export function lanePeople(seed = 19): LanePeople {
     let hi = fhi;
 
     // Avoidance.
-    obstacles.length = 0;
-    obstacles.push({ x: px, z: pz, r: PLAYER_R, player: true, owner: -1 });
+    nObs = 0;
+    obstacle(px, pz, PLAYER_R, true, -1);
     for (const o of people) {
       if (o === p || !o.active || o.fade < 0.3) continue;
-      obstacles.push({ x: o.x, z: o.z, r: 0.3, player: false, owner: o.index });
+      obstacle(o.x, o.z, 0.3, false, o.index);
       if (o.look.bike) {
         bikeSeg(o, o.x, o.z, o.yaw, segBuf);
-        obstacles.push({ x: segBuf[0] * 0.75 + segBuf[2] * 0.25, z: segBuf[1] * 0.75 + segBuf[3] * 0.25, r: 0.4, player: false, owner: o.index });
-        obstacles.push({ x: segBuf[0] * 0.25 + segBuf[2] * 0.75, z: segBuf[1] * 0.25 + segBuf[3] * 0.75, r: 0.4, player: false, owner: o.index });
+        obstacle(segBuf[0] * 0.75 + segBuf[2] * 0.25, segBuf[1] * 0.75 + segBuf[3] * 0.25, 0.4, false, o.index);
+        obstacle(segBuf[0] * 0.25 + segBuf[2] * 0.75, segBuf[1] * 0.25 + segBuf[3] * 0.75, 0.4, false, o.index);
       }
     }
     const hx = RP.hx;
@@ -2245,7 +2858,8 @@ export function lanePeople(seed = 19): LanePeople {
     let blocked = false;
     let blocker: "player" | "ped" | null = null;
     let away = 0;
-    for (const o of obstacles) {
+    for (let oi = 0; oi < nObs; oi++) {
+      const o = obstacles[oi];
       if (!o.player && p.ghostT > 0) continue;
       const dx = o.x - cx;
       const dz = o.z - cz;
@@ -2313,30 +2927,17 @@ export function lanePeople(seed = 19): LanePeople {
     let nz = RP.z + RP.hx * p.off;
     const dOld = footDist(p, prevX, prevZ, prevYaw, px, pz);
     let reverted = false;
-    const tooClose = (x: number, z: number) => {
-      const d = footDist(p, x, z, prevYaw, px, pz);
-      if (d < HARD && d < dOld - 1e-6) {
-        blocker = "player";
-        return true;
-      }
-      if (p.ghostT > 0) return false;
-      for (const o of people) {
-        if (o === p || !o.active || o.fade < 0.3) continue;
-        const d = Math.hypot(o.x - x, o.z - z);
-        if (d < 0.62 && d < Math.hypot(o.x - prevX, o.z - prevZ) - 1e-6) {
-          blocker ??= "ped";
-          return true;
-        }
-      }
-      return false;
-    };
-    if (tooClose(nx, nz)) {
+    let close = tooClose(p, nx, nz, prevX, prevZ, prevYaw, px, pz, dOld);
+    if (close) blocker = close === 1 ? "player" : (blocker ?? "ped");
+    if (close) {
       // Try the sidestep alone.
       p.s = oldS;
       railAt(r, p.s, RP);
       nx = RP.x + -RP.hz * p.off;
       nz = RP.z + RP.hx * p.off;
-      if (tooClose(nx, nz)) {
+      close = tooClose(p, nx, nz, prevX, prevZ, prevYaw, px, pz, dOld);
+      if (close) blocker = close === 1 ? "player" : (blocker ?? "ped");
+      if (close) {
         p.off = oldOff;
         nx = prevX;
         nz = prevZ;
@@ -2397,11 +2998,19 @@ export function lanePeople(seed = 19): LanePeople {
 
   // ---- tick ---------------------------------------------------------------
   const activeFlags = people.map(() => false);
-  let shownKey = "";
+  let shownMask = -1;
+  let frameNo = 0;
+  /** The far LOD is posed one frame in this many (staggered), and carried in between. */
+  const FAR_EVERY = 3;
+  // Each pose brings its model's matrices up to date, so the renderer's own
+  // pass over the scene skips the figures (some 75 nodes a person).
+  figures.updateMatrixWorld = () => {};
 
   function tick(t: number, dtIn: number, playerX: number, playerZ: number): void {
     const dt = Math.min(Math.max(dtIn, 0), 0.1);
     clock += dt;
+    frameNo++;
+    figures.updateWorldMatrix(true, false);
 
     for (const p of people) if (p.body && !p.active) p.body.root.visible = false;
     if (rig && clock >= nextSpawn) {
@@ -2441,31 +3050,58 @@ export function lanePeople(seed = 19): LanePeople {
       const gaze = d < 4 && Math.abs(rel) < 1.4 ? clamp(rel, -0.6, 0.6) * smooth(4, 2.5, d) : 0;
       p.headYaw += (gaze - p.headYaw) * Math.min(1, dt * 2.5);
 
+      const body = p.body!;
+      body.pending = Math.min(body.pending + dt, 0.25);
+      if (p.fade <= 0) {
+        // Out of sight round the corner or behind a door: nothing to pose.
+        body.root.visible = false;
+        body.posed = false;
+        bodyBatch.setFade(p.index, 0);
+        vinylBatch.setFade(p.index, 0);
+        canopyBatch.setFade(p.index, 0);
+        continue;
+      }
+
       // Bike frame placement (needed by the rider's hand IK).
       if (p.look.bike) {
         yawQ.setFromAxisAngle(UP, p.yaw);
         bikeP.set(-0.52, 0, 0).applyQuaternion(yawQ).add(v1.set(p.x, 0, p.z));
         bikeQ.copy(yawQ).multiply(rz(-0.07));
       }
-      mats.fill(0);
-      for (let b = 0; b < NB; b++) mats[b * 16] = mats[b * 16 + 5] = mats[b * 16 + 10] = mats[b * 16 + 15] = 1;
-      const body = p.body!;
       body.root.visible = true;
       body.fade.value = p.fade;
-      pose(p, body, t, dt, d < LOD_DIST);
+      // Level of detail: the simplified meshes past LOD_DIST, posed less often.
+      const lod = d < LOD_DIST ? 0 : 1;
+      if (lod !== body.lod) {
+        body.lod = lod;
+        for (const m of body.lods[0]) m.visible = lod === 0;
+        for (const m of body.lods[1]) m.visible = lod === 1;
+      }
+      const full = lod === 0 || !body.posed || (frameNo + p.index) % FAR_EVERY === 0;
+      if (full) {
+        mats.fill(0);
+        for (let b = 0; b < NB; b++) mats[b * 16] = mats[b * 16 + 5] = mats[b * 16 + 10] = mats[b * 16 + 15] = 1;
+        pose(p, body, t, body.pending);
+        body.pending = 0;
+        body.posed = true;
+        body.lastRoot.copy(body.root.matrixWorld);
+        body.lastMats.set(mats);
+      } else carry(p, body);
       const open = p.look.umbrella ? smooth(0, 1, p.umbOpen) : 1;
       bodyBatch.skin(p.index, mats, open, p.fade);
       vinylBatch.skin(p.index, mats, open, p.fade);
       canopyBatch.skin(p.index, mats, open, p.fade);
 
       // Splashes where a foot comes down.
-      for (let f = 0; f < 2; f++) {
-        worldPos(body.bone[f ? "ball_r" : "ball_l"], v1);
-        const hgt = v1.y - groundAt(v1.x, v1.z);
-        if (body.feet[f] > 0.03 && hgt <= 0.03 && p.m > 0.5 && p.fade > 0.5 && rng() < 0.6) {
-          for (let i = 0; i < 3; i++) spawnDrop(v1.x, 0.02, v1.z, (rng() - 0.5) * 0.7, range(rng, 0.7, 1.2), (rng() - 0.5) * 0.7, 0.35, 1);
+      if (full) {
+        for (let f = 0; f < 2; f++) {
+          worldPos(body.bone[f ? "ball_r" : "ball_l"], v1);
+          const hgt = v1.y - groundAt(v1.x, v1.z);
+          if (body.feet[f] > 0.03 && hgt <= 0.03 && p.m > 0.5 && p.fade > 0.5 && rng() < 0.6) {
+            for (let i = 0; i < 3; i++) spawnDrop(v1.x, 0.02, v1.z, (rng() - 0.5) * 0.7, range(rng, 0.7, 1.2), (rng() - 0.5) * 0.7, 0.35, 1);
+          }
+          body.feet[f] = hgt;
         }
-        body.feet[f] = hgt;
       }
 
       // Drips off the rib tips of an open umbrella.
@@ -2473,7 +3109,7 @@ export function lanePeople(seed = 19): LanePeople {
         const a = Math.floor(rng() * 8) * (TAU / 8);
         canopyPoint(1, a, ribTip);
         ribTip.y -= 0.014;
-        M.compose(umbP, umbQ, ONE);
+        M.fromArray(mats, UMB * 16);
         ribTip.applyMatrix4(M);
         const vx = Math.sin(p.yaw) * p.v * 0.9;
         const vz = Math.cos(p.yaw) * p.v * 0.9;
@@ -2491,20 +3127,20 @@ export function lanePeople(seed = 19): LanePeople {
     }
 
     // Which people are drawn.
-    let key = "";
-    people.forEach((p, i) => {
-      activeFlags[i] = p.active;
-      key += p.active ? "1" : "0";
-    });
-    if (key !== shownKey) {
-      shownKey = key;
+    let mask = 0;
+    for (let i = 0; i < people.length; i++) {
+      activeFlags[i] = people[i].active;
+      if (people[i].active) mask |= 1 << i;
+    }
+    if (mask !== shownMask) {
+      shownMask = mask;
       bodyBatch.show(activeFlags);
       vinylBatch.show(activeFlags);
       canopyBatch.show(activeFlags);
     }
-    bodyBatch.commit(activeFlags);
-    vinylBatch.commit(activeFlags);
-    canopyBatch.commit(activeFlags);
+    bodyBatch.commit();
+    vinylBatch.commit();
+    canopyBatch.commit();
     shPos.fill(0, shN * 12);
     (shGeo.attributes.position as BufferAttribute).needsUpdate = true;
     (shGeo.attributes.color as BufferAttribute).needsUpdate = true;
@@ -2527,16 +3163,30 @@ export function lanePeople(seed = 19): LanePeople {
         continue;
       }
       if (plife[i] <= 0) continue;
-      const streak = pkind[i] === 0 ? 0.035 : 0.02;
-      lnPos.set([pp[i3], pp[i3 + 1], pp[i3 + 2], pp[i3] - pv[i3] * streak, pp[i3 + 1] - pv[i3 + 1] * streak, pp[i3 + 2] - pv[i3 + 2] * streak], n * 6);
-      const a = pkind[i] === 0 ? 0.55 : 0.4 * Math.min(1, plife[i] / 0.15);
-      const c = pkind[i] === 0 ? [0.62, 0.68, 0.74] : [0.72, 0.76, 0.8];
-      lnCol.set([c[0], c[1], c[2], a, c[0], c[1], c[2], 0], n * 8);
+      const drip = pkind[i] === 0;
+      const streak = drip ? 0.035 : 0.02;
+      const o6 = n * 6;
+      lnPos[o6] = pp[i3];
+      lnPos[o6 + 1] = pp[i3 + 1];
+      lnPos[o6 + 2] = pp[i3 + 2];
+      lnPos[o6 + 3] = pp[i3] - pv[i3] * streak;
+      lnPos[o6 + 4] = pp[i3 + 1] - pv[i3 + 1] * streak;
+      lnPos[o6 + 5] = pp[i3 + 2] - pv[i3 + 2] * streak;
+      const a = drip ? 0.55 : 0.4 * Math.min(1, plife[i] / 0.15);
+      const o8 = n * 8;
+      lnCol[o8] = lnCol[o8 + 4] = drip ? 0.62 : 0.72;
+      lnCol[o8 + 1] = lnCol[o8 + 5] = drip ? 0.68 : 0.76;
+      lnCol[o8 + 2] = lnCol[o8 + 6] = drip ? 0.74 : 0.8;
+      lnCol[o8 + 3] = a;
+      lnCol[o8 + 7] = 0;
       n++;
     }
     lnGeo.setDrawRange(0, n * 2);
-    (lnGeo.attributes.position as BufferAttribute).needsUpdate = true;
-    (lnGeo.attributes.color as BufferAttribute).needsUpdate = true;
+    if (n || lnGeo.userData.n) {
+      (lnGeo.attributes.position as BufferAttribute).needsUpdate = true;
+      (lnGeo.attributes.color as BufferAttribute).needsUpdate = true;
+    }
+    lnGeo.userData.n = n;
   }
 
   // Debug view for tests: positions, footprints and state (not part of the API).

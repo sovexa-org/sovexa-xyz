@@ -20,6 +20,12 @@
  * film that fills only the valleys between stones. Reflections on the damp
  * tarmac are stretched into vertical streaks the way real wet roads smear
  * lights; puddles stay a near mirror.
+ *
+ * Streaks (Lagarde, ToyShop): the damp-tarmac reflection is a string of thin,
+ * clamped taps down screen-vertical rather than one wide mip footprint, so a
+ * lamp becomes a narrow coloured streak instead of a white sheet; the image is
+ * pushed slightly more saturated; and the lights' own round glossy lobe on the
+ * road is mostly handed over to those streaks (the lamps are in the mirror).
  */
 import {
   LinearMipmapLinearFilter,
@@ -193,8 +199,28 @@ const TAR_ROUGH = 0.12;
  * filter footprint, the weight of the two extra tail taps, and the reflection
  * target's anisotropic filtering (the hardware does the stretching). */
 const STREAK = 9;
-const STREAK_TAIL = 0.22;
 const REFL_ANISO = 8;
+/** The streak is gathered from STREAK_TAPS samples strung along screen-vertical,
+ * reaching STREAK_REACH times the filter's own height either side; across, the
+ * filter is narrowed by stretch^STREAK_NARROW (0.5 would keep its area). */
+const STREAK_TAPS = 4;
+const STREAK_REACH = 1.5;
+const STREAK_NARROW = 0.7;
+/** Each tap is clamped to this brightness (largest channel, hue kept) before
+ * it is averaged, so lamp cores print as streaks instead of flooding the mip
+ * footprint with a white sheet. */
+const REFL_CLAMP = 4;
+/** Saturation of the reflected image: wet ground reads by the dominant colour
+ * of what it mirrors (ToyShop), so the neon is pushed a little. */
+const REFL_SAT = 1.2;
+/** Share of the lights' direct glossy lobe kept on damp tarmac and in water.
+ * That lobe is round and broad on rough tarmac; the lamps and lit windows are
+ * in the reflection target already, which smears them into streaks. */
+const DIRECT_SPEC = [0.3, 0.5];
+/** Albedo multiplier of fully damp tarmac (Lagarde: porous asphalt darkens
+ * to roughly half when soaked). Standing water goes to WATER_DARK. */
+const DAMP_DARK = 0.68;
+const WATER_DARK = 0.38;
 
 const glsl = (x: number): string => (Number.isInteger(x) ? x.toFixed(1) : String(x));
 
@@ -600,7 +626,7 @@ export function reflective(material: MeshStandardMaterial, reflector: Reflector,
         diffuseColor.rgb = mix(diffuseColor.rgb, vec3(${glsl(TAR_ALBEDO)}), seal);
         diffuseColor.rgb *= 1.0 - 0.8 * crack;
         // Wet tarmac goes darker; standing water darker still.
-        diffuseColor.rgb *= mix(1.0 - 0.35 * damp, 0.38, puddle);
+        diffuseColor.rgb *= mix(1.0 - ${glsl(1 - DAMP_DARK)} * smoothstep(0.0, 0.5, damp), ${glsl(WATER_DARK)}, puddle);
         // The soaked rim: darker and a touch more saturated than damp tarmac.
         float wetLum = dot(diffuseColor.rgb, vec3(0.2126, 0.7152, 0.0722));
         diffuseColor.rgb = max(mix(vec3(wetLum), diffuseColor.rgb, 1.0 + ${glsl(RIM_SATURATE)} * wetRim), 0.0)
@@ -664,6 +690,11 @@ export function reflective(material: MeshStandardMaterial, reflector: Reflector,
         }`,
       )
       .replace(
+        "#include <aomap_fragment>",
+        `reflectedLight.directSpecular *= mix(${glsl(DIRECT_SPEC[0])}, ${glsl(DIRECT_SPEC[1])}, wetWater);
+        #include <aomap_fragment>`,
+      )
+      .replace(
         "#include <opaque_fragment>",
         `{
           // Every normal tilt shifts the mirror image; the rain rings get an extra
@@ -686,17 +717,31 @@ export function reflective(material: MeshStandardMaterial, reflector: Reflector,
           float stretch = 1.0 + ${glsl(STREAK - 1)} * (1.0 - 0.85 * wetWater) * smoothstep(0.12, 0.5, reflRough)
             * smoothstep(0.25, 0.85, grazing);
           vec2 reflTexel = exp2(lod) / vec2(textureSize(reflMap, 0));
-          float streakS = sqrt(stretch);
-          vec2 reflGx = vec2(reflTexel.x / streakS, 0.0);
-          vec2 reflGy = vec2(0.0, reflTexel.y * streakS);
-          vec3 refl = textureGrad(reflMap, ruv, reflGx, reflGy).rgb;
-          if (stretch > 2.0) {
-            // Two tail taps lengthen the streak past what the filter alone reaches.
-            float tailW = ${glsl(STREAK_TAIL)} * smoothstep(2.0, 4.0, stretch);
-            vec2 tail = reflGy * 1.6;
-            refl = refl * (1.0 - 2.0 * tailW)
-              + tailW * (textureGrad(reflMap, ruv + tail, reflGx, reflGy).rgb + textureGrad(reflMap, ruv - tail, reflGx, reflGy).rgb);
+          vec2 reflGx = vec2(reflTexel.x / pow(stretch, ${glsl(STREAK_NARROW)}), 0.0);
+          vec2 reflGy = vec2(0.0, reflTexel.y * sqrt(stretch));
+          vec3 refl;
+          if (stretch < 1.5) {
+            refl = textureGrad(reflMap, ruv, reflGx, reflGy).rgb;
+            refl *= ${glsl(REFL_CLAMP)} / max(${glsl(REFL_CLAMP)}, max(refl.r, max(refl.g, refl.b)));
+          } else {
+            // A string of taps down the streak, each a thin footprint at the
+            // narrow mip, each clamped before they are summed: the bright core
+            // of a lamp spreads along the streak, not across it.
+            float reach = reflGy.y * ${glsl(STREAK_REACH)} * smoothstep(1.5, 3.0, stretch);
+            vec2 tapGy = vec2(0.0, max(reflGy.y, 2.0 * reach / ${glsl(STREAK_TAPS)}));
+            refl = vec3(0.0);
+            float wsum = 0.0;
+            for (int i = 0; i < ${STREAK_TAPS}; i++) {
+              float t = (float(i) + 0.5) / ${glsl(STREAK_TAPS)} * 2.0 - 1.0;
+              float w = exp(-1.2 * t * t);
+              vec3 c = textureGrad(reflMap, ruv + vec2(0.0, t * reach), reflGx, tapGy).rgb;
+              c *= ${glsl(REFL_CLAMP)} / max(${glsl(REFL_CLAMP)}, max(c.r, max(c.g, c.b)));
+              refl += c * w;
+              wsum += w;
+            }
+            refl /= wsum;
           }
+          refl = max(mix(vec3(dot(refl, vec3(0.2126, 0.7152, 0.0722))), refl, ${glsl(REFL_SAT)}), 0.0);
           float grazing2 = grazing * grazing;
           // Schlick fresnel for water (F0 ~ 0.02): faint looking down, a mirror at
           // grazing angles.

@@ -61,7 +61,7 @@
   scene.environmentIntensity = 0.16;
 
   // Rain haze: distant lamps and signs soften into the blue-hour air.
-  scene.fog = new FogExp2("#1c2331", 0.016);
+  scene.fog = new FogExp2("#141a25", 0.011);
 
   const lab = buildStreet(assets, scene);
   scene.add(lab.root);
@@ -151,7 +151,7 @@
       cube.dispose();
       captures.push(...done);
       scene.environmentRotation.set(0, 0, 0);
-      scene.environmentIntensity = 0.85;
+      scene.environmentIntensity = 0.7;
     };
     next();
   }
@@ -201,9 +201,10 @@
   composer.addPass(
     new EffectPass(
       camera,
-      new BloomEffect({ intensity: 0.7, luminanceThreshold: 0.8, luminanceSmoothing: 0.2, mipmapBlur: true, radius: 0.72 }),
+      // Restrained, as tokyo-platform's ~0.1 weight: only HDR sources bloom.
+      new BloomEffect({ intensity: 0.22, luminanceThreshold: 1.0, luminanceSmoothing: 0.25, mipmapBlur: true, radius: 0.6 }),
       // Tone curve, grade, lens and grain, after tokyo-platform's film pass.
-      new FilmEffect({ exposure: 1.15, saturation: 1.05 }),
+      new FilmEffect({ exposure: 1.0, saturation: 0.88 }),
     ),
   );
 

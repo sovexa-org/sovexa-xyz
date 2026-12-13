@@ -4,9 +4,9 @@
  * sphere whose fragment shader casts each view ray onto a horizontal cloud
  * plane `altitude` metres above the eye, samples a domain-warped fbm there
  * and lights the result like a city night. The underside of the deck glows
- * a warm sodium / orange-pink from light pollution, much stronger towards the
- * horizon, darker where the billows are thick; through the thin gaps a dim
- * blue-violet dusk shows. Towards the horizon the deck dissolves into a faint
+ * a deep, desaturated blue-grey overhead, warming to sodium orange only in
+ * the lowest band above the horizon, darker where the billows are thick;
+ * through the thin gaps an almost black night shows. Towards the horizon the deck dissolves into a faint
  * warm drizzle haze.
  *
  * The sphere follows the camera on the GPU: the vertex shader uses only the
@@ -15,7 +15,7 @@
  * per-frame position update. `follow()` exists for callers that prefer to
  * move it explicitly; it is harmless but not required.
  *
- * Output is linear HDR (roughly 0.01-0.15), untonemapped; the composer's
+ * Output is linear HDR (roughly 0.005-0.07), untonemapped; the composer's
  * filmic curve and sRGB encode handle the rest. */
 import { BackSide, Color, Mesh, ShaderMaterial, SphereGeometry, Uniform, Vector2, type Vector3 } from "three";
 
@@ -189,7 +189,9 @@ const fragmentShader = /* glsl */ `
     shade = mix(shade, 0.9, far);
 
     // City glow on the underside: warm, strongest near the horizon.
-    float glowW = pow(h, 3.0);
+    // Sodium warmth only in the lowest band; overhead the deck is a deep,
+    // desaturated blue-grey.
+    float glowW = pow(h, 7.0);
     vec3 glow = mix(glowZenith, glowHorizon, glowW);
     // Thin cloud passes less of the bounce light back down.
     vec3 cloud = glow * shade * (0.55 + 0.45 * cover);
@@ -237,11 +239,11 @@ export function cloudSky(options: CloudSkyOptions = {}): CloudSky {
       scale: new Uniform(scale),
       drift: new Uniform(drift),
       billowShade: new Uniform(options.billowShade ?? 0.55),
-      glowZenith: new Uniform(options.glowZenith ?? new Color(0.04, 0.034, 0.05)),
-      glowHorizon: new Uniform(options.glowHorizon ?? new Color(0.11, 0.068, 0.066)),
-      gapZenith: new Uniform(options.gapZenith ?? new Color(0.03, 0.04, 0.1)),
-      gapHorizon: new Uniform(options.gapHorizon ?? new Color(0.065, 0.066, 0.125)),
-      haze: new Uniform(options.haze ?? new Color(0.07, 0.07, 0.09)),
+      glowZenith: new Uniform(options.glowZenith ?? new Color(0.011, 0.012, 0.016)),
+      glowHorizon: new Uniform(options.glowHorizon ?? new Color(0.07, 0.045, 0.034)),
+      gapZenith: new Uniform(options.gapZenith ?? new Color(0.005, 0.007, 0.013)),
+      gapHorizon: new Uniform(options.gapHorizon ?? new Color(0.018, 0.02, 0.028)),
+      haze: new Uniform(options.haze ?? new Color(0.04, 0.038, 0.04)),
       hazeFalloff: new Uniform(options.hazeFalloff ?? 9),
       fadeDistance: new Uniform(options.fadeDistance ?? 9000),
     },

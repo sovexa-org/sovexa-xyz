@@ -637,6 +637,63 @@ export function groundClutter(seed = 1): Group {
     }
   }
 
+  // ---- rain on the gutter strip -------------------------------------------
+  // The strip is porous concrete (street.ts gives it a plain matte material).
+  // Lagarde's wet model as an overlay: an alpha-blended film darkens what is
+  // under it to ~0.6 and puts a glossy surface on top, in world-space patches:
+  // soaked and dull on the high spots, sheet water against the wall and in
+  // the low hollows, where it goes near-mirror.
+  {
+    const len = Z_MAX - Z_MIN;
+    const mat = decal({ color: "#2e2f31", roughness: 0.22, metalness: 0 }, -1);
+    mat.onBeforeCompile = (shader) => {
+      shader.vertexShader = shader.vertexShader
+        .replace("#include <common>", "#include <common>\nvarying vec2 vFilmXZ;")
+        .replace("#include <worldpos_vertex>", "#include <worldpos_vertex>\nvFilmXZ = (modelMatrix * vec4(transformed, 1.0)).xz;");
+      shader.fragmentShader = shader.fragmentShader
+        .replace(
+          "#include <common>",
+          `#include <common>
+          varying vec2 vFilmXZ;
+          float filmWater = 0.0;
+          float filmHash(vec2 p) {
+            vec3 p3 = fract(vec3(p.xyx) * 0.1031);
+            p3 += dot(p3, p3.yzx + 33.33);
+            return fract((p3.x + p3.y) * p3.z);
+          }
+          float filmNoise(vec2 p) {
+            vec2 c = floor(p), f = p - c, u = f * f * (3.0 - 2.0 * f);
+            return mix(mix(filmHash(c), filmHash(c + vec2(1.0, 0.0)), u.x), mix(filmHash(c + vec2(0.0, 1.0)), filmHash(c + 1.0), u.x), u.y);
+          }`,
+        )
+        .replace(
+          "#include <color_fragment>",
+          `#include <color_fragment>
+          {
+            float n = 0.6 * filmNoise(vFilmXZ * vec2(9.0, 1.6)) + 0.4 * filmNoise(vFilmXZ * vec2(23.0, 5.0) + 7.0);
+            // Water stands against the wall foot (the strip falls toward it).
+            float atWall = smoothstep(${(STREET.half - 0.12).toFixed(2)}, ${(STREET.half - 0.02).toFixed(2)}, abs(vFilmXZ.x));
+            filmWater = clamp(smoothstep(0.55, 0.75, n) + atWall * 0.6, 0.0, 1.0);
+            diffuseColor.a = mix(0.62, 0.86, filmWater);
+          }`,
+        )
+        .replace(
+          "#include <roughnessmap_fragment>",
+          "#include <roughnessmap_fragment>\nroughnessFactor = mix(roughnessFactor, 0.07, filmWater);",
+        );
+    };
+    mat.customProgramCacheKey = () => "gutter-wet-film";
+    for (const side of [-1, 1]) {
+      const m = new Mesh(new PlaneGeometry(0.32, len), mat);
+      m.name = "gutterWet";
+      m.rotation.set(-Math.PI / 2, 0, 0);
+      m.position.set(side * (STREET.half - 0.16), GUT_Y + 0.0005, (Z_MAX + Z_MIN) / 2);
+      m.receiveShadow = true;
+      m.renderOrder = 1;
+      group.add(m);
+    }
+  }
+
   // ---- moss and weeds where the gutter meets the wall --------------------
   const mossList: Placement[] = [];
   const tuftList: Placement[] = [];

@@ -20,7 +20,8 @@
  * case and would flood it evenly). Real lights: the three spots the case
  * always had, kept for the chrome's highlights, without shadows.
  *
- * The glass is two layers over the bay's front and sides: a film with rain
+ * The glass is two layers over the bay's front and sides: a film (added, as
+ * light scattered by the water, so beads never darken what is behind) with rain
  * beads, runs and a band of condensation along the bottom (the room is warm)
  * that drops have cut through, plus a little vinyl lettering; and an additive
  * reflection of the street through the beads' normal map.
@@ -44,6 +45,7 @@ import {
   MeshStandardMaterial,
   type Object3D,
   PlaneGeometry,
+  RepeatWrapping,
   ShaderMaterial,
   SpotLight,
   SRGBColorSpace,
@@ -188,9 +190,9 @@ const fragment = (W: number) => /* glsl */ `
   vec3 irradiance(vec3 p, vec3 n, float mat) {
     // The street through the glass: cool, from the front, less deep inside.
     float open = clamp((p.z + 1.2) / (DD + 1.2), 0.0, 1.0);
-    vec3 e = COOL * (0.006 + 0.022 * max(n.z, 0.0) + 0.006 * max(-n.y, 0.0)) * (0.25 + 0.75 * open * open);
+    vec3 e = COOL * (0.008 + 0.04 * max(n.z, 0.0) + 0.006 * max(-n.y, 0.0)) * (0.25 + 0.75 * open * open);
     // Warm bounce from the pools: a little everywhere in the bay.
-    e += WARM * 0.012 * open;
+    e += WARM * (0.022 + 0.02 * max(n.z, 0.0)) * open;
     vec3 l;
     float dist;
     if (p.z > 0.0) {
@@ -441,37 +443,45 @@ function signTexture(): CanvasTexture {
 /** Rain beads and runs over the pane, with condensation along the foot that
  * drops have cut clear lines through, and a little white vinyl lettering. */
 function filmTexture(wet: { map: CanvasTexture }): CanvasTexture {
-  const W = 1024, H = 384;
+  const W = 2048, H = 512;
   const c = document.createElement("canvas");
   c.width = W;
   c.height = H;
   const ctx = c.getContext("2d")!;
   const src = wet.map.image as HTMLCanvasElement;
-  ctx.drawImage(src, 0, 0, W / 2, H);
-  ctx.save();
-  ctx.translate(W, 0);
-  ctx.scale(-1, 1);
-  ctx.drawImage(src, 0, 0, W / 2, H);
-  ctx.restore();
+  // Four tiles across, alternately mirrored, so the beads come out a few
+  // millimetres across rather than centimetres.
+  ctx.globalAlpha = 0.6;
+  for (let i = 0; i < 4; i++) {
+    ctx.save();
+    if (i % 2) {
+      ctx.translate((i + 1) * (W / 4), 0);
+      ctx.scale(-1, 1);
+    } else ctx.translate(i * (W / 4), 0);
+    ctx.drawImage(src, 0, 0, W / 4, H);
+    ctx.restore();
+  }
+  ctx.globalAlpha = 1;
   // Condensation: a soft band up from the sill, uneven along its top.
   let s = 9127;
   const rnd = () => ((s = (s * 9301 + 49297) % 233280) / 233280);
   for (let x = 0; x < W; x += 4) {
-    const top = H * (0.74 + 0.05 * Math.sin(x * 0.011) + 0.03 * Math.sin(x * 0.037 + 1.3) + 0.02 * rnd());
+    const k = x / 2;
+    const top = H * (0.74 + 0.05 * Math.sin(k * 0.011) + 0.03 * Math.sin(k * 0.037 + 1.3) + 0.02 * rnd());
     const g = ctx.createLinearGradient(0, top, 0, H);
     g.addColorStop(0, "rgba(214,206,196,0)");
-    g.addColorStop(0.45, "rgba(214,206,196,0.4)");
-    g.addColorStop(1, "rgba(214,206,196,0.62)");
+    g.addColorStop(0.45, "rgba(214,206,196,0.24)");
+    g.addColorStop(1, "rgba(214,206,196,0.46)");
     ctx.fillStyle = g;
     ctx.fillRect(x, top, 4, H - top);
   }
   // Drops that ran down through the fog left clear tracks.
   ctx.globalCompositeOperation = "destination-out";
-  for (let i = 0; i < 70; i++) {
+  for (let i = 0; i < 55; i++) {
     let x = rnd() * W;
-    let y = H * (0.66 + 0.1 * rnd());
-    const w = 1.2 + rnd() * 2.2;
-    ctx.fillStyle = "rgba(0,0,0,0.75)";
+    let y = H * (0.7 + 0.1 * rnd());
+    const w = 1.0 + rnd() * 1.6;
+    ctx.fillStyle = "rgba(0,0,0,0.5)";
     while (y < H) {
       ctx.beginPath();
       ctx.arc(x, y, w, 0, Math.PI * 2);
@@ -483,10 +493,10 @@ function filmTexture(wet: { map: CanvasTexture }): CanvasTexture {
   ctx.globalCompositeOperation = "source-over";
   // Vinyl on the glass, right of centre, above the fog.
   ctx.fillStyle = "rgba(240,240,236,0.92)";
-  ctx.font = '500 13px "Helvetica Neue", "Arial", sans-serif';
-  ctx.fillText("S O V E X A   G A L L E R Y", 742, 238);
-  ctx.font = '400 10px ui-monospace, monospace';
-  ctx.fillText("SPECIMENS OF COMPUTATION — OPEN 18:00–24:00", 742, 254);
+  ctx.font = '500 24px "Helvetica Neue", "Arial", sans-serif';
+  ctx.fillText("S O V E X A   G A L L E R Y", 1490, 318);
+  ctx.font = '400 17px ui-monospace, monospace';
+  ctx.fillText("SPECIMENS OF COMPUTATION — OPEN 18:00–24:00", 1490, 346);
   const t = new CanvasTexture(c);
   t.colorSpace = SRGBColorSpace;
   t.anisotropy = 8;
@@ -617,7 +627,9 @@ export function gallery(o: GalleryOptions): Gallery {
   const glassGeo = mergeGeometries(panes);
   for (const g of panes) g.dispose();
   const wet = wetGlass(4127);
-  const film = new MeshBasicMaterial({ color: new Color(0.3, 0.28, 0.26), map: filmTexture(wet), transparent: true, opacity: 0.85, depthWrite: false });
+  wet.normal.wrapS = RepeatWrapping;
+  wet.normal.repeat.set(4, 1);
+  const film = new MeshBasicMaterial({ color: new Color(0.12, 0.112, 0.104), map: filmTexture(wet), transparent: true, blending: AdditiveBlending, depthWrite: false });
   const sheen = new MeshStandardMaterial({
     color: "#000000",
     normalMap: wet.normal,

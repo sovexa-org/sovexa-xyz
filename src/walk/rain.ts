@@ -287,7 +287,7 @@ export function drizzle(halos: Light[], halfStreet: number) {
       lightCount: { value: 0 },
       lightPosition: { value: lightPosition },
       lightColor: { value: lightColor },
-      brightness: { value: 0.4 },
+      brightness: { value: 0.55 },
     },
     transparent: true,
     depthWrite: false,

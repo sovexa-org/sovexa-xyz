@@ -495,7 +495,7 @@ export function buildStreet(assets: Assets, scene: Scene): Street {
         crates2.rotation.y = 0.15;
         group.add(crates2);
       }
-      doorLight(warm, lot.kind === "kissa" ? 5 : 6, doorW);
+      doorLight(warm, lot.kind === "kissa" ? 3.5 : 4, doorW);
     } else if (lot.kind === "shutters") {
       const n = Math.max(1, Math.floor((L - 0.4) / 1.08));
       for (let i = 0; i < n; i++) {
@@ -534,8 +534,8 @@ export function buildStreet(assets: Assets, scene: Scene): Street {
       group.add(bank.group);
       // Their cool-white spill onto the wet road and the far wall; it dips
       // with the failing tube.
-      const spill = rectLight("#e6f0ff", 7, 3.1, 1.5, local(0, 1.25, 0.84), local(0, 0.35, 4));
-      animated.push((t) => (spill.intensity = 7 * bank.tick(t)));
+      const spill = rectLight("#e6f0ff", 4.5, 3.1, 1.5, local(0, 1.25, 0.84), local(0, 0.35, 4));
+      animated.push((t) => (spill.intensity = 4.5 * bank.tick(t)));
       // Rain gathers on the tops and drips off the front edge.
       lip(-1.55, 1.55, 1.86, 0.785, 0.45);
       shelf(-1.55, 1.55, 0.06, 0.785, 1.86);
@@ -576,7 +576,7 @@ export function buildStreet(assets: Assets, scene: Scene): Street {
       const sign = new Mesh(new PlaneGeometry(L - 1.2, 0.5), litSign(fascia("コインランドリー", "#1f5fd6", "#ffffff", "24H"), 1.4, [L - 1.2, 0.5]));
       sign.position.set(0, 2.85, 0.05);
       group.add(sign);
-      rectLight("#e3eeff", 9, L - 1, 2.2, local(0, 1.25, 0.1), local(0, 1.0, 4));
+      rectLight("#e3eeff", 5, L - 1, 2.2, local(0, 1.25, 0.1), local(0, 1.0, 4));
     } else if (lot.kind === "gallery") {
       buildGallery(group, L, local);
       // The display case's top frame: a slow drip onto the plinth's ledge.
@@ -651,7 +651,7 @@ export function buildStreet(assets: Assets, scene: Scene): Street {
     lens.rotation.x = Math.PI / 2;
     lens.position.set(head.position.x, 4.015, z);
     root.add(lens);
-    const lamp = new SpotLight("#dfe8ff", 70, 16, 1.0, 0.75, 1.6);
+    const lamp = new SpotLight("#dfe8ff", 32, 16, 1.0, 0.75, 1.6);
     lamp.position.set(head.position.x, 3.98, z);
     lamp.target.position.set(head.position.x * 0.2, 0, z);
     halos.push(lamp);
@@ -828,7 +828,7 @@ export function buildStreet(assets: Assets, scene: Scene): Street {
     owl.position.set(0, 4.35, SHOP_Z);
     root.add(owl);
     rectLight("#aab4ff", 4, ROAD_W - 0.6, 2.4, new Vector3(0, 1.3, SHOP_Z + 0.1), new Vector3(0, 1.0, 0));
-    const wash = new SpotLight("#c8ceff", 25, 6, 0.6, 0.8, 1.5);
+    const wash = new SpotLight("#c8ceff", 12, 6, 0.6, 0.8, 1.5);
     wash.position.set(0, 2.4, SHOP_Z + 1.6);
     wash.target.position.set(0, 4.3, SHOP_Z);
     root.add(wash, wash.target);

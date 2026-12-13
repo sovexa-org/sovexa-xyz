@@ -4,6 +4,8 @@
  * - A filmic shoulder that rolls highlights off smoothly and desaturates them
  *   a little as they burn, the way neon blooms to white on a real sensor.
  * - A faint blue lift in the deepest shadows instead of crushed black.
+ * - Saturation below neutral for the grey bulk of the frame, easing back to
+ *   neutral for strongly coloured light, so neon keeps its colour.
  * - Mild barrel distortion and a radial vignette from the lens.
  * - Grain added in display space, scaled down in bright areas, so it never
  *   touches the maths of the grade (no square roots of negatives here). */
@@ -37,20 +39,26 @@ const fragment = /* glsl */ `
   void mainImage(const in vec4 inputColor, const in vec2 uv, out vec4 outputColor) {
     vec2 lens = uv * 2.0 - 1.0;
     float r2 = dot(lens, lens);
-    vec3 c = max(inputColor.rgb, vec3(0.0)) * (1.0 - 0.2 * r2);
+    vec3 c = max(inputColor.rgb, vec3(0.0)) * (1.0 - 0.22 * r2);
     vec3 film = shoulder(exposure * c);
     float luma = dot(film, vec3(0.23, 0.69, 0.08));
-    film = max(mix(vec3(luma), film, saturation), vec3(0.0));
-    film += vec3(0.0015, 0.004, 0.009) * (1.0 - smoothstep(0.0, 0.3, luma));
+    // Desaturate the bulk of the frame (wet concrete, haze, dim walls tinted
+    // by the bake) while bright, strongly coloured light (neon, lanterns)
+    // keeps its chroma: the grade sits under neutral, the signs still read as colour.
+    float peak = max(film.r, max(film.g, film.b));
+    float chroma = (peak - min(film.r, min(film.g, film.b))) / max(peak, 1e-4);
+    float sat = mix(saturation, max(saturation, 1.0), smoothstep(0.45, 0.85, chroma) * smoothstep(0.18, 0.55, peak));
+    film = max(mix(vec3(luma), film, sat), vec3(0.0));
+    film += vec3(0.0007, 0.0018, 0.0042) * (1.0 - smoothstep(0.0, 0.25, luma));
     vec3 shown = toDisplay(clamp(film, 0.0, 1.0));
     float grain = hash(gl_FragCoord.xy + fract(time * 13.0) * 243.0) - 0.5;
-    shown += grain * (0.03 - 0.016 * luma);
+    shown += grain * (0.025 - 0.014 * luma);
     outputColor = vec4(toLinear(clamp(shown, 0.0, 1.0)), inputColor.a);
   }
 `;
 
 export class FilmEffect extends Effect {
-  constructor({ exposure = 1.1, saturation = 1.04 } = {}) {
+  constructor({ exposure = 1.0, saturation = 0.88 } = {}) {
     super("FilmEffect", fragment, {
       uniforms: new Map<string, Uniform>([
         ["exposure", new Uniform(exposure)],

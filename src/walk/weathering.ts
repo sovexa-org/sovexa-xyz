@@ -6,11 +6,20 @@
  * plaster chip, upper floors bleach in the sun, and the ground floor keeps the
  * torn remnants of old posters and stickers.
  *
+ * At mid distance: large tide-marked water stains (1-4 m), dirty runs under
+ * the real sills, balcony slabs, hoods and AC units of street.ts (a run-off
+ * map drawn from balconies.ts's replay of its layout), rust bleeding from the
+ * laps, screws and foot of corrugated iron, and rain lying on every upward
+ * face: porous ones soak dark, sealed ones only gloss. Each material takes
+ * each kind of wear to its own degree (PROFILES), so nothing is a uniform haze.
+ *
  * Everything keys off world position, so it needs no extra UVs and tiles of
  * one texture never repeat their dirt. One noise texture (four channels, four
  * samples), one blurred read of the wall's own colour map for its joints, and
  * a little arithmetic per fragment. */
-import { DataTexture, LinearMipmapLinearFilter, RepeatWrapping, type MeshStandardMaterial } from "three";
+import { CanvasTexture, ClampToEdgeWrapping, DataTexture, LinearFilter, LinearMipmapLinearFilter, NoColorSpace, RepeatWrapping, type MeshStandardMaterial } from "three";
+import { upperFloorSurvey } from "./balconies";
+import { STREET } from "./layout";
 
 /** A seamless fractal value-noise field, normalised to zero mean and unit
  * deviation so thresholds in the shader mean the same coverage everywhere. */
@@ -92,6 +101,111 @@ export function grimeNoise(): DataTexture {
   return (shared ??= noiseTexture());
 }
 
+/* Run-off map: where water actually leaves the facade. street.ts's windows,
+ * balcony slabs and AC units (replayed by balconies.ts upperFloorSurvey) each
+ * shed a dirty run down the wall below them, drawn once into a small canvas
+ * laid over both lane facades (u along z, v up the wall; the -x side in the
+ * lower half, the +x side in the upper). R: dirt runs, G: rust bleed,
+ * B: soot round the AC units. The shader breaks the runs into fibres. */
+const RUN_Z0 = STREET.minZ;
+const RUN_ZS = STREET.maxZ - STREET.minZ;
+/** Wall height covered, metres; one row of padding keeps the halves apart. */
+const RUN_H = 17;
+const RUN_PX_M = 22;
+let runShared: CanvasTexture | null = null;
+function runoffMap(): CanvasTexture {
+  if (runShared) return runShared;
+  const W = Math.round(RUN_ZS * RUN_PX_M), H = Math.round(RUN_H * RUN_PX_M);
+  const c = document.createElement("canvas");
+  c.width = W;
+  c.height = H * 2 + 2;
+  const ctx = c.getContext("2d")!;
+  ctx.fillStyle = "#000";
+  ctx.fillRect(0, 0, c.width, c.height);
+  ctx.globalCompositeOperation = "lighter";
+  // Deterministic jitter from the source position, no shared random stream.
+  const jit = (a: number, b: number) => {
+    const s = Math.sin(a * 127.1 + b * 311.7) * 43758.5453;
+    return s - Math.floor(s);
+  };
+  for (const site of upperFloorSurvey()) {
+    const s = site.lot.side;
+    // Lot frame x -> world z (street.ts turns each lot group by -side * 90 degrees).
+    const toZ = (x: number) => site.zc + s * x;
+    const row = s < 0 ? H : H * 2 + 2; // canvas row of y = 0 for this side
+    const px = (z: number) => ((z - RUN_Z0) / RUN_ZS) * W;
+    const py = (y: number) => row - y * RUN_PX_M;
+    /** A run from (z, y) downward: width w0 widening to w1 over len metres. */
+    const run = (ch: "r" | "g" | "b", z: number, y: number, w0: number, w1: number, len: number, a: number) => {
+      const col = ch === "r" ? "255,0,0" : ch === "g" ? "0,255,0" : "0,0,255";
+      const g = ctx.createLinearGradient(0, py(y), 0, py(Math.max(0, y - len)));
+      g.addColorStop(0, `rgba(${col},${a})`);
+      g.addColorStop(0.25, `rgba(${col},${a * 0.7})`);
+      g.addColorStop(1, `rgba(${col},0)`);
+      ctx.fillStyle = g;
+      const x0 = px(z), y0 = py(y), y1 = py(Math.max(0, y - len));
+      const hw0 = (w0 / 2) * (W / RUN_ZS), hw1 = (w1 / 2) * (W / RUN_ZS);
+      ctx.beginPath();
+      ctx.moveTo(x0 - hw0, y0);
+      ctx.lineTo(x0 + hw0, y0);
+      ctx.lineTo(x0 + hw1, y1);
+      ctx.lineTo(x0 - hw1, y1);
+      ctx.closePath();
+      ctx.fill();
+    };
+    for (const w of site.windows) {
+      const z = toZ(w.x), j = jit(z, w.y);
+      if (!w.balc) {
+        // The sill sheds at its ends, hardest where its lip has no drip groove,
+        // and a fainter apron under its whole width.
+        const sy = w.y - w.h / 2 - 0.07, half = w.w / 2 + 0.17;
+        const len = 1.1 + 1.3 * j;
+        run("r", z - half, sy, 0.07, 0.22, len, 0.55 + 0.3 * jit(j, 1));
+        run("r", z + half, sy, 0.07, 0.22, len * (0.7 + 0.5 * jit(j, 2)), 0.55 + 0.3 * jit(j, 3));
+        run("r", z, sy, w.w + 0.3, w.w + 0.5, 0.5 + 0.9 * jit(j, 4), 0.22);
+        // A hood drips onto the surround at its ends.
+        if (w.hood) {
+          const hy = w.y + w.h / 2 + 0.18;
+          run("r", z - w.w / 2 - 0.2, hy, 0.05, 0.12, 0.9, 0.35);
+          run("r", z + w.w / 2 + 0.2, hy, 0.05, 0.12, 0.9, 0.35);
+        }
+        // Grille fixings bleed rust below the sill.
+        if (w.grille) for (const e of [-1, 1]) run("g", z + e * (w.w / 2 - 0.05), sy, 0.03, 0.08, 0.6 + 0.6 * jit(j, 5 + e), 0.45);
+      }
+      if (w.ac) {
+        const az = toZ(w.ac.x), ay = w.ac.y;
+        // Soot and grease round the unit, heaviest above it where warm air rises.
+        run("b", az, ay + 0.85, 0.75, 0.95, 1.0, 0.55);
+        // Condensate from the drain at one corner, and rust from the bracket bolts.
+        const corner = jit(az, 7) < 0.5 ? -0.2 : 0.2;
+        run("r", az + corner * s, ay - 0.02, 0.04, 0.16, 1.6 + 1.2 * jit(az, 8), 0.75);
+        if (!w.balc) for (const e of [-0.24, 0.24]) run("g", az + e, ay - 0.05, 0.03, 0.09, 0.9 + 0.7 * jit(az, 9 + e), 0.6);
+      }
+    }
+    // Balcony slabs: water leaves at the slab ends where they meet the wall.
+    for (const b of site.balconies) {
+      for (const e of [-1, 1]) {
+        const z = toZ(e * (b.w / 2 - 0.04)), j = jit(z, b.y0);
+        run("r", z, b.y0, 0.1, 0.3, 1.5 + 1.2 * j, 0.6);
+        run("g", z + 0.12 * e * s, b.y0, 0.03, 0.08, 0.8 + 0.6 * j, 0.35);
+      }
+    }
+    // The parapet coping sheds down the whole top of the facade.
+    const top = site.lot.floors * 3 + 0.5;
+    for (let x = -site.L / 2 + 0.3; x < site.L / 2 - 0.2; x += 0.45 + 0.5 * jit(x, top)) {
+      const z = toZ(x), j = jit(z, top);
+      run("r", z, top, 0.05 + 0.08 * j, 0.15 + 0.15 * j, 0.6 + 2.2 * jit(j, 11), 0.25 + 0.3 * jit(j, 12));
+    }
+  }
+  const t = new CanvasTexture(c);
+  t.colorSpace = NoColorSpace;
+  t.wrapS = t.wrapT = ClampToEdgeWrapping;
+  t.minFilter = LinearMipmapLinearFilter;
+  t.magFilter = LinearFilter;
+  t.generateMipmaps = true;
+  return (runShared = t);
+}
+
 export type WallKind = "plaster" | "tiles" | "cedar" | "iron" | "concrete";
 
 export interface Weather {
@@ -116,21 +230,30 @@ interface Profile {
   wear: number;
   poster: number;
   fade: number;
+  /** Large water stains (1-4 m) and the dirt runs under sills, slabs and AC units. */
+  stain: number;
+  runoff: number;
+  /** Tint a stain multiplies in: brown tide marks on render, rust on iron. */
+  stainTint: [number, number, number];
+  /** Rain on the tops of sills and ledges (Lagarde): porous faces darken to
+   * this albedo multiplier, sealed ones barely darken; both gloss to wetRough. */
+  wetDark: number;
+  wetRough: number;
   dark: [number, number, number];
   light: [number, number, number];
 }
 
 const PROFILES: Record<WallKind, Profile> = {
   // Painted render: chips to grey cement or to white putty, takes posters.
-  plaster: { salt: 0.45, rust: 0.8, corrode: 0, growth: 0.8, soot: 0.85, wear: 1, poster: 1, fade: 0.8, dark: [0.62, 0.6, 0.56], light: [1.32, 1.3, 1.22] },
+  plaster: { salt: 0.45, rust: 0.8, corrode: 0, growth: 0.8, soot: 0.85, wear: 1, poster: 1, fade: 0.8, stain: 1, runoff: 1, stainTint: [0.66, 0.6, 0.5], wetDark: 0.6, wetRough: 0.24, dark: [0.62, 0.6, 0.56], light: [1.32, 1.3, 1.22] },
   // Glazed tiles: salts weep out of the grout; a lost tile shows the mortar bed.
-  tiles: { salt: 0.5, rust: 0.7, corrode: 0, growth: 0.6, soot: 0.7, wear: 0.35, poster: 0, fade: 0.3, dark: [0.7, 0.7, 0.68], light: [1.25, 1.2, 1.1] },
+  tiles: { salt: 0.5, rust: 0.7, corrode: 0, growth: 0.6, soot: 0.7, wear: 0.35, poster: 0, fade: 0.3, stain: 0.3, runoff: 0.6, stainTint: [0.8, 0.78, 0.74], wetDark: 0.88, wetRough: 0.1, dark: [0.7, 0.7, 0.68], light: [1.25, 1.2, 1.1] },
   // Cedar: silvers in the sun, rots dark at the foot, splinters pale.
-  cedar: { salt: 0, rust: 0.55, corrode: 0, growth: 0.9, soot: 0.6, wear: 0.3, poster: 0, fade: 1, dark: [0.45, 0.36, 0.3], light: [1.35, 1.15, 0.95] },
+  cedar: { salt: 0, rust: 0.55, corrode: 0, growth: 0.9, soot: 0.6, wear: 0.3, poster: 0, fade: 1, stain: 0.7, runoff: 0.6, stainTint: [0.62, 0.55, 0.5], wetDark: 0.62, wetRough: 0.3, dark: [0.45, 0.36, 0.3], light: [1.35, 1.15, 0.95] },
   // Corrugated iron: paint flakes to rust or to dull galvanising.
-  iron: { salt: 0, rust: 1.3, corrode: 1, growth: 0.4, soot: 0.6, wear: 0.9, poster: 0, fade: 0.7, dark: [0.95, 0.5, 0.26], light: [1.05, 1.05, 1.08] },
+  iron: { salt: 0, rust: 1.3, corrode: 1, growth: 0.4, soot: 0.6, wear: 0.9, poster: 0, fade: 0.7, stain: 0.6, runoff: 0.45, stainTint: [0.86, 0.6, 0.42], wetDark: 0.9, wetRough: 0.14, dark: [0.95, 0.5, 0.26], light: [1.05, 1.05, 1.08] },
   // Bare concrete: salts, algae and soot all take hold; spalls are shallow.
-  concrete: { salt: 1, rust: 0.9, corrode: 0, growth: 1, soot: 1, wear: 0.25, poster: 1, fade: 0.3, dark: [0.72, 0.71, 0.68], light: [1.15, 1.14, 1.1] },
+  concrete: { salt: 1, rust: 0.9, corrode: 0, growth: 1, soot: 1, wear: 0.25, poster: 1, fade: 0.3, stain: 0.9, runoff: 1, stainTint: [0.68, 0.66, 0.62], wetDark: 0.58, wetRough: 0.22, dark: [0.72, 0.71, 0.68], light: [1.15, 1.14, 1.1] },
 };
 
 /** Best guess at what a wall is made of when the caller does not say. */
@@ -160,12 +283,18 @@ const float K_SOOT = ${f(p.soot)};
 const float K_WEAR = ${f(p.wear)};
 const float K_POSTER = ${f(p.poster)};
 const float K_FADE = ${f(p.fade)};
+const float K_STAIN = ${f(p.stain)};
+const float K_RUNOFF = ${f(p.runoff)};
+const vec3 K_STAIN_TINT = ${v3(p.stainTint)};
+const float K_WET_DARK = ${f(p.wetDark)};
+const float K_WET_ROUGH = ${f(p.wetRough)};
 const vec3 K_DARK = ${v3(p.dark)};
 const vec3 K_LIGHT = ${v3(p.light)};`;
 }
 
 const PARS = /* glsl */ `
 uniform sampler2D grime;
+uniform sampler2D runoff;
 uniform float floorH;
 uniform float amount;
 varying vec3 vWorldPos;
@@ -176,6 +305,7 @@ float wPaper = 0.0;  // paper pasted over the wall
 float wCover = 0.0;  // non-metal layers over the base material
 float wFlat = 0.0;   // how far the base relief is buried
 float wRough = 1.0;
+float wTop = 0.0;    // rain lying on an upward face
 float wHash(vec2 p) {
   vec3 p3 = fract(vec3(p.xyx) * 0.1031);
   p3 += dot(p3, p3.yzx + 33.33);
@@ -201,13 +331,19 @@ const AGEING = /* glsl */ `
   // Vertically stretched: G holds the streaks, B tall shaded bands.
   vec4 tall = texture2D(grime, vec2(h * 0.55, y * 0.035));
   float blotch = broad.r, fine = mid.r, micro = grain.r, streak = tall.g;
+  // Fine vertical fibres that break every run into strands.
+  float fib = texture2D(grime, vec2(h * 2.1, y * 0.09) + 0.61).g;
   wRough = 0.9 + 0.2 * mid.b;
   float lum0 = dot(diffuseColor.rgb, vec3(0.2126, 0.7152, 0.0722));
   // Faces that stand upright take posters; sill and ledge tops do not.
   float upright = 1.0;
+  vec3 nW = vec3(0.0);
   #ifndef FLAT_SHADED
-    upright = 1.0 - smoothstep(0.5, 0.8, abs(inverseTransformDirection(normalize(vNormal), viewMatrix).y));
+    nW = inverseTransformDirection(normalize(vNormal), viewMatrix);
+    upright = 1.0 - smoothstep(0.5, 0.8, abs(nW.y));
   #endif
+  // The street faces of the lane's two rows, where the run-off map applies.
+  float frontal = step(${f(STREET.half - 0.15)}, abs(vWorldPos.x)) * smoothstep(0.6, 0.85, abs(nW.x));
 
   // Joints and pores: where the wall's own texture is darker than its
   // blurred surroundings (grout lines, plank gaps, pits in the render).
@@ -274,7 +410,8 @@ const AGEING = /* glsl */ `
   float eaves = (1.0 - smoothstep(0.0, 0.8 + 0.5 * blotch, under)) * (0.45 + 0.3 * smoothstep(0.45, 0.75, streak));
   float bay = floor(h / 2.6);
   float ra = wHash(vec2(bay, storey + 41.0)), rb = wHash(vec2(bay + 9.0, storey * 1.7 + 3.0));
-  float acOn = step(ra, 0.35) * upright;
+  // Upper-floor units on the lane facades are real and come from the run-off map.
+  float acOn = step(ra, 0.35) * upright * (1.0 - frontal * step(0.5, storey));
   vec2 acP = vec2(h, y) - vec2((bay + 0.3 + 0.4 * rb) * 2.6, storey * floorH + (storey < 0.5 ? 0.36 : 1.4 + 0.45 * rb));
   float acD = wBox(acP, vec2(0.42, 0.3));
   float halo = (1.0 - smoothstep(0.0, acP.y > 0.0 ? 0.7 : 0.3, acD)) * step(0.0, acD) * acOn;
@@ -319,6 +456,55 @@ const AGEING = /* glsl */ `
   diffuseColor.rgb *= mix(vec3(1.0), vec3(0.58, 0.56, 0.52), dirt * amount);
   diffuseColor.rgb *= 0.92 + 0.16 * blotch;
 
+  // ---- low-frequency weathering, what reads at 5-15 m -------------------
+  // Large water stains, 1-4 m across and taller than wide, worse low down,
+  // with a darker tide mark where each one dried.
+  vec4 big = texture2D(grime, vec2(h * 0.085, y * 0.05) + vec2(0.31, 0.17));
+  float sn = big.r * 0.75 + blotch * 0.25 + (streak - 0.5) * 0.3 + 0.06 * (1.0 - smoothstep(0.0, 2.5, y));
+  float stainK = K_STAIN * amount * (1.0 - wPaper);
+  float stainIn = smoothstep(0.6, 0.66, sn);
+  float tideMark = smoothstep(0.585, 0.6, sn) * (1.0 - smoothstep(0.61, 0.64, sn));
+  diffuseColor.rgb *= mix(vec3(1.0), K_STAIN_TINT * (0.9 + 0.2 * fine), stainIn * stainK * 0.6);
+  diffuseColor.rgb *= 1.0 - tideMark * 0.16 * stainK;
+
+  // Runs under every sill end, balcony slab end, hood and AC unit, rust under
+  // grille and bracket fixings, and soot round the units, from the run-off map.
+  float runDirt = 0.0;
+  if (frontal > 0.0) {
+    float side = vWorldPos.x < 0.0 ? ${f(RUN_H * RUN_PX_M + 2)} : 0.0;
+    vec2 ruv = vec2((vWorldPos.z + (mid.g - 0.5) * 0.07 - ${f(RUN_Z0)}) / ${f(RUN_ZS)},
+      (clamp(y, 0.0, ${f(RUN_H - 0.1)}) * ${f(RUN_PX_M)} + side) / ${f(RUN_H * RUN_PX_M * 2 + 2)});
+    vec3 ro = texture2D(runoff, ruv).rgb * frontal;
+    runDirt = clamp(ro.r * (0.3 + 1.4 * smoothstep(0.38, 0.72, fib)), 0.0, 1.0) * K_RUNOFF * amount * (1.0 - wPaper * 0.5);
+    diffuseColor.rgb *= mix(vec3(1.0), vec3(0.4, 0.38, 0.35), runDirt * 0.75);
+    float runRust = clamp(ro.g * (0.4 + 1.2 * smoothstep(0.4, 0.7, fib)), 0.0, 1.0) * min(K_RUST, 1.0) * amount;
+    diffuseColor.rgb *= mix(vec3(1.0), vec3(0.88, 0.5, 0.27), runRust * 0.7);
+    float acSoot = ro.b * smoothstep(0.3, 0.6, fine * 0.6 + micro * 0.4) * K_SOOT * amount;
+    diffuseColor.rgb *= mix(vec3(1.0), vec3(0.42, 0.41, 0.39), acSoot * 0.75);
+    wMatte = max(wMatte, acSoot);
+    wCover = max(wCover, max(runRust, acSoot * 0.5));
+  }
+
+  // Corrugated iron: the upper sheet laps over the lower one, so water leaves
+  // at every horizontal lap and runs down the sheet below, carrying rust from
+  // the cut edge and the screws; the vertical laps and the bottom edge rust too.
+  if (K_CORRODE > 0.0) {
+    float sheetW = 0.82, sheetH = 1.8;
+    float col = floor(h / sheetW);
+    float ly = (y + 0.35 * wHash(vec2(col, 3.0))) / sheetH;
+    float below = (1.0 - fract(ly)) * sheetH; // metres below the lap above
+    float lapLine = 1.0 - smoothstep(0.0, 0.02 + 0.02 * micro, below);
+    float lapRun = exp(-below / (0.1 + 0.45 * smoothstep(0.4, 0.75, fib)))
+      * smoothstep(0.4, 0.66, fib * 0.7 + fine * 0.3);
+    float dv = (0.5 - abs(fract(h / sheetW) - 0.5)) * sheetW;
+    float vLap = (1.0 - smoothstep(0.0, 0.02 + 0.04 * fine, dv)) * smoothstep(0.45, 0.6, fine);
+    float bottom = 1.0 - smoothstep(0.04, 0.35 + 0.35 * fine, y);
+    float lapRust = clamp(lapLine * 0.6 + lapRun * 0.75 + vLap * 0.4 + bottom * 0.8, 0.0, 1.0) * K_CORRODE * amount;
+    diffuseColor.rgb *= mix(vec3(1.0), vec3(0.9, 0.52, 0.28), lapRust * 0.8);
+    diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.22, 0.09, 0.03) * (0.7 + 0.6 * micro), lapRust * lapRun * 0.3);
+    wCover = max(wCover, lapRust);
+  }
+
   // Efflorescence: salts carried out by the water dry white under the
   // ledges, along a ragged rising-damp tide line, and in the joints of the
   // lower wall.
@@ -350,8 +536,16 @@ const AGEING = /* glsl */ `
   // drips are damp too, the growth holds water, and the sheltered soot
   // under the eaves stays dry. Water darkens a surface by filling its pores.
   float splash = 1.0 - smoothstep(0.18, 0.42, y + (fine - 0.5) * 0.35 + (blotch - 0.5) * 0.2);
-  wetness = clamp(max(max(splash, runs * 0.55), max(growth * 0.7, drip)), 0.0, 1.0) * (1.0 - soot * 0.6);
+  wetness = clamp(max(max(splash, max(runs * 0.55, runDirt * 0.5)), max(growth * 0.7, drip)), 0.0, 1.0) * (1.0 - soot * 0.6);
   diffuseColor.rgb *= mix(1.0, 0.62, wetness * (1.0 - wPaper * 0.5));
+
+  // Rain lying on the tops of sills, ledges, slabs and plinths: porous faces
+  // soak dark and a little more saturated, sealed ones (glaze, paint on
+  // iron) barely darken; both gloss over with a film that fills their relief.
+  wTop = smoothstep(0.55, 0.85, nW.y) * (0.75 + 0.25 * smoothstep(0.4, 0.6, mid.b)) * (1.0 - wPaper);
+  float lumTop = dot(diffuseColor.rgb, vec3(0.2126, 0.7152, 0.0722));
+  diffuseColor.rgb = mix(diffuseColor.rgb, max(mix(vec3(lumTop), diffuseColor.rgb, 1.12), 0.0) * K_WET_DARK, wTop);
+  wFlat = max(wFlat, wTop * 0.6);
 }`;
 
 const ROUGHNESS = /* glsl */ `
@@ -359,16 +553,19 @@ roughnessFactor = clamp(roughnessFactor * wRough, 0.05, 1.0);
 roughnessFactor = mix(roughnessFactor, 0.97, wMatte * 0.8);
 roughnessFactor = mix(roughnessFactor, 0.6, wPaper);
 roughnessFactor = mix(roughnessFactor, min(roughnessFactor, 0.4), wetness);
-roughnessFactor = mix(roughnessFactor, 0.32, wGloss * 0.6);`;
+roughnessFactor = mix(roughnessFactor, 0.32, wGloss * 0.6);
+roughnessFactor = mix(roughnessFactor, K_WET_ROUGH, wTop);`;
 
 /** Age a wall material: rain streaks, base grime, discolouration, salts,
  * rust, algae, soot, chipping, fading and poster remnants. */
 export function weathered(material: MeshStandardMaterial, w: Weather): void {
   const noise = grimeNoise();
+  const runs = runoffMap();
   let inferred: WallKind | null = null;
   const kind = () => w.kind ?? (inferred ??= inferKind(material));
   material.onBeforeCompile = (shader) => {
     shader.uniforms.grime = { value: noise };
+    shader.uniforms.runoff = { value: runs };
     shader.uniforms.floorH = { value: w.floor };
     shader.uniforms.amount = { value: Math.max(0, Math.min(1, w.amount)) };
     shader.vertexShader = shader.vertexShader
