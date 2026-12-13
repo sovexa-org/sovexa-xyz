@@ -961,7 +961,7 @@ export function buildStreet(assets: Assets, scene: Scene): Street {
   intro.rotation.y = -Math.PI / 2;
   root.add(intro);
 
-  const rain = drizzle();
+  const rain = drizzle(halos, STREET.half - 0.15);
   root.add(rain.lines);
 
   let time = 0;

@@ -142,7 +142,7 @@
   composer.addPass(
     new EffectPass(
       camera,
-      new BloomEffect({ intensity: 0.55, luminanceThreshold: 0.9, luminanceSmoothing: 0.2, mipmapBlur: true, radius: 0.72 }),
+      new BloomEffect({ intensity: 0.7, luminanceThreshold: 0.8, luminanceSmoothing: 0.2, mipmapBlur: true, radius: 0.72 }),
       // Tone curve, grade, lens and grain, after tokyo-platform's film pass.
       new FilmEffect({ exposure: 1.15, saturation: 1.05 }),
     ),
