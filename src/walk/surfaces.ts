@@ -23,7 +23,6 @@
  * phase match the scans' layouts, which street.ts and weathering.ts rely on. */
 import {
   DataTexture,
-  FloatType,
   GLSL3,
   HalfFloatType,
   LinearFilter,
@@ -34,7 +33,6 @@ import {
   OrthographicCamera,
   PlaneGeometry,
   RawShaderMaterial,
-  RedFormat,
   RepeatWrapping,
   RGBAFormat,
   RGFormat,
@@ -99,7 +97,6 @@ const NOISE = /* glsl */ `
 precision highp float;
 precision highp int;
 in vec2 vUv;
-out vec4 fragColor;
 uniform vec2 uSize; // the tile's extent in metres
 
 uvec3 pcg3d(uvec3 v) {
@@ -177,31 +174,36 @@ void asphalt(vec2 uv, out float h, out vec3 alb, out float r) {
   vec3 id;
   vec4 w = worley(uv * 290.0, ivec2(290), 4, id);
   float rad = mix(0.3, 0.52, id.y);
-  float rs = w.x / rad;
-  float hasStone = step(id.x, 0.32 + 0.4 * wear);
-  float stone = hasStone * (1.0 - smoothstep(0.8, 1.0, rs));
+  // Crushed stone is angular: a chip is its Voronoi cell shrunk by a random
+  // binder gap, so its faces are flat and its corners sharp.
+  float gap = mix(0.08, 0.42, id.y);
+  float inner = (w.y - w.x) - gap;
+  float hasStone = step(id.x, 0.55 + 0.35 * wear);
+  float stone = hasStone * smoothstep(0.0, 0.06, inner);
+  float rs = 1.0 - clamp(inner / 0.35, 0.0, 1.0);
   float dome = sqrt(max(0.0, 1.0 - rs * rs));
   // Fine aggregate: ~4 mm sand and chips in the mastic.
   vec3 id2;
   vec4 w2 = worley(uv * 760.0, ivec2(760), 5, id2);
-  float rad2 = mix(0.22, 0.45, id2.y);
-  float rs2 = w2.x / rad2;
-  float sand = step(id2.x, 0.5) * (1.0 - smoothstep(0.7, 1.0, rs2)) * (1.0 - stone);
+  float inner2 = (w2.y - w2.x) - mix(0.15, 0.5, id2.y);
+  float rs2 = 1.0 - clamp(inner2 / 0.3, 0.0, 1.0);
+  float sand = step(id2.x, 0.6) * smoothstep(0.0, 0.08, inner2) * (1.0 - stone);
   float sdome = sqrt(max(0.0, 1.0 - rs2 * rs2));
 
-  h = stone * (0.35 + 1.1 * dome) * mix(0.6, 1.25, fract(id.z * 7.31)) * (0.6 + 0.5 * wear);
-  h += sand * 0.4 * sdome + 0.12 * fine + 0.5 * mott;
+  h = stone * (0.6 + 1.8 * dome) * mix(0.6, 1.25, fract(id.z * 7.31)) * (0.6 + 0.5 * wear);
+  h += sand * 0.7 * sdome + 0.2 * fine + 0.5 * mott;
 
   // Lithology: mostly grey greywacke, some pale quartz/limestone, some basalt.
   float lith = id.z;
-  vec3 sc = lith < 0.22 ? vec3(0.06, 0.06, 0.062)
-          : lith < 0.78 ? vec3(0.15, 0.15, 0.155) * (0.75 + 0.5 * id.y)
-          : vec3(0.34, 0.325, 0.3) * (0.8 + 0.4 * id.y);
+  vec3 sc = lith < 0.18 ? vec3(0.06, 0.06, 0.062)
+          : lith < 0.68 ? vec3(0.19, 0.19, 0.192) * (0.75 + 0.5 * id.y)
+          : vec3(0.46, 0.44, 0.4) * (0.8 + 0.4 * id.y);
   // Binder film still coats the stone's flanks; worn tops are bare.
   sc *= mix(0.45, 1.0, smoothstep(0.15, 0.75, dome) * (0.45 + 0.55 * wear));
-  vec3 binder = vec3(0.05, 0.05, 0.053) * (0.8 + 0.25 * (mott * 0.5 + 0.5) + 0.1 * fine);
-  binder = mix(binder, vec3(0.085, 0.084, 0.082), 0.55 * smoothstep(0.35, 0.9, wear));
-  vec3 sandc = vec3(0.13, 0.125, 0.118) * (0.55 + 0.9 * id2.z);
+  float grit = gnoise(uv * 2048.0, ivec2(2048), 6);
+  vec3 binder = vec3(0.054, 0.054, 0.056) * (0.8 + 0.3 * (mott * 0.5 + 0.5) + 0.12 * fine + 0.18 * grit);
+  binder = mix(binder, vec3(0.125, 0.122, 0.118), 0.7 * smoothstep(0.3, 0.9, wear));
+  vec3 sandc = vec3(0.16, 0.155, 0.145) * (0.4 + 1.3 * id2.z * id2.z);
   alb = mix(binder, sandc, sand * 0.85);
   alb = mix(alb, sc, stone);
 
@@ -222,10 +224,21 @@ void asphalt(vec2 uv, out float h, out vec3 alb, out float r) {
   vec4 cv = worley(uv * 5.0 + 0.45 * cw, ivec2(5), 16, cid);
   float ew = (cv.y - cv.x) * uSize.x / 5.0; // metres to the cell edge
   float cmask = smoothstep(0.05, 0.35, fbm(uv, ivec2(4), 3, 17));
-  float crack = (1.0 - smoothstep(0.0007, 0.0024, ew)) * cmask * (1.0 - tar);
-  float lip = (1.0 - smoothstep(0.0024, 0.008, ew)) * cmask * (1.0 - tar);
+  float crack = (1.0 - smoothstep(0.0008, 0.0028, ew)) * cmask;
+  float lip = (1.0 - smoothstep(0.0028, 0.009, ew)) * cmask;
+  // One open longitudinal crack, jagged at every scale, its edges ravelled.
+  float cx = 0.72 + 0.035 * fbm(vec2(0.13, uv.y), ivec2(1, 3), 3, 18) + 0.006 * fbm(vec2(0.29, uv.y), ivec2(1, 30), 3, 19)
+    + 0.0015 * gnoise(vec2(0.5, uv.y * 400.0), ivec2(1, 400), 20);
+  float cdist = wrapd(uv.x, cx) * uSize.x;
+  float cwid = 0.003 + 0.006 * (fbm(vec2(0.61, uv.y), ivec2(1, 12), 3, 21) * 0.5 + 0.5);
+  // Ravelling: chips lost from the crack's edges, so it is wide and broken where they went.
+  float lost = hasStone * step(fract(id.z * 17.3), 0.7);
+  float main = 1.0 - smoothstep(cwid * 0.6, cwid, cdist - 0.006 * lost * (1.0 - smoothstep(0.004, 0.012, cdist)));
+  float ravel = (1.0 - smoothstep(cwid, cwid * 3.5, cdist)) * smoothstep(-0.2, 0.4, fine + mott);
+  crack = max(crack, main) * (1.0 - tar);
+  lip = max(lip, ravel) * (1.0 - tar);
   alb = mix(alb, alb * 0.8, lip * 0.5);
-  alb = mix(alb, vec3(0.012), crack);
+  alb = mix(alb, vec3(0.012) + 0.03 * smoothstep(0.3, 0.8, grit) , crack);
   h -= 1.8 * crack + 0.2 * lip;
 
   // Roughness: polished stone tops, gritty sand, smoother mastic in the worn
@@ -270,34 +283,35 @@ void cedar(vec2 uv, out float h, out vec3 alb, out float r) {
   float sp = mix(0.0022, 0.0048, h1.z);
   float t = fract(rr / sp);
   // Earlywood grades into a thin, dense dark latewood band at each ring's outer edge.
-  float late = smoothstep(0.55, 0.88, t) * (1.0 - smoothstep(0.93, 1.0, t));
+  float late = smoothstep(0.7, 0.9, t) * (1.0 - smoothstep(0.94, 1.0, t)) * (0.6 + 0.4 * fbm(uv + h2.xz, ivec2(14, 40), 2, 30));
   float fib = fbm(uv + h3.xy, ivec2(260, 5), 3, 36);
   float knot = hasKnot * (1.0 - smoothstep(kr * 0.85, kr, kdist));
   float krings = 0.5 + 0.5 * sin(kdist / 0.0011 * 6.2831853);
 
-  float tone = mix(0.6, 1.18, h3.y) * (0.94 + 0.12 * fbm(uv + h3.zx, ivec2(2, 3), 3, 37));
-  vec3 early = vec3(0.5, 0.158, 0.014);
-  vec3 latec = vec3(0.23, 0.062, 0.008);
+  float tone = mix(0.68, 1.22, h3.y) * (0.94 + 0.12 * fbm(uv + h3.zx, ivec2(2, 3), 3, 37));
+  vec3 early = vec3(0.56, 0.165, 0.004);
+  vec3 latec = vec3(0.34, 0.095, 0.003);
   alb = mix(early, latec, late) * tone * (1.0 + 0.09 * fib);
-  alb = mix(alb, vec3(0.55, 0.28, 0.06), step(0.84, h3.z) * 0.45); // a sapwood board
+  alb = mix(alb, vec3(0.56, 0.28, 0.025), step(0.84, h3.z) * 0.45); // a sapwood board
   // Knot: dark, resinous, its own tight rings, a dark ring where it meets the board.
   float kring = hasKnot * exp(-pow((kdist - kr) / (0.25 * kr), 2.0));
   alb = mix(alb, vec3(0.1, 0.03, 0.008) * (0.75 + 0.5 * krings), knot);
   alb *= 1.0 - 0.45 * kring;
   // UV silvering: lignin breaks down to a grey skin, in patches, and the soft
   // earlywood goes first.
-  float sil = smoothstep(0.5, 0.85, fbm(uv, ivec2(2, 4), 4, 38) * 0.5 + 0.5 + (h3.x - 0.5) * 0.35) * 0.5;
+  float sil = smoothstep(0.55, 0.9, fbm(uv + h3.yz, ivec2(10, 3), 4, 38) * 0.5 + 0.5 + (h3.x - 0.5) * 0.4) * 0.35;
   alb = mix(alb, vec3(0.2, 0.19, 0.18) * (1.0 - 0.35 * late) * (0.9 + 0.2 * fib), sil * (1.0 - 0.4 * late));
   // V-joints between the boards, and a butt joint in some boards.
   float e = min(xb, 1.0 - xb) * bw;
-  float joint = 1.0 - smoothstep(0.0006, 0.0024, e);
+  float joint = 1.0 - smoothstep(0.0008, 0.0035, e);
   float butt = step(h3.z, 0.3) * (1.0 - smoothstep(0.0004, 0.0016, wrapd(uv.y, h2.x) * uSize.y));
   float gap = max(joint, butt);
   alb *= mix(1.0, 0.22, gap);
 
-  h = 0.35 * (1.0 - pow(2.0 * xb - 1.0, 2.0))       // crowned board
-    + 0.1 * late * (0.4 + sil) + 0.03 * fib          // raised latewood, open fibre
-    + 0.12 * knot - 1.6 * joint - 1.0 * butt;
+  float pores = gnoise(uv * vec2(300.0, 600.0), ivec2(300, 600), 39);
+  h = 0.12 * (1.0 - pow(2.0 * xb - 1.0, 2.0))       // crowned board
+    + 0.06 * late * (0.5 + sil) + 0.025 * fib + 0.15 * pores // raised latewood, open fibre
+    + 0.08 * knot - 0.55 * joint - 0.4 * butt;
   r = 0.66 - 0.07 * late + 0.08 * sil + 0.03 * fib;
   r = mix(r, 0.55, knot);
   r = mix(r, 0.82, gap);
@@ -325,15 +339,15 @@ void tiles(vec2 uv, out float h, out vec3 alb, out float r) {
   float hg = 0.35 + 0.12 * sandn;
   h = mix(hg, ht, face);
   // Kiln variation between tiles, breaking glaze paler on the edges, pinholes.
-  vec3 glaze = vec3(0.098, 0.093, 0.079) * (0.84 + 0.32 * t1.x);
+  vec3 glaze = vec3(0.1, 0.095, 0.081) * (0.88 + 0.24 * t1.x);
   glaze *= mix(vec3(1.05, 1.0, 0.9), vec3(0.95, 0.98, 1.06), t1.y);
   glaze *= 1.0 + 0.08 * fbm(uv, ivec2(80, 26), 3, 45);
-  glaze *= 1.0 + 0.35 * (1.0 - smoothstep(0.0, 1.6, e));
+  glaze *= 1.0 + 0.25 * (1.0 - smoothstep(0.0, 1.6, e));
   vec3 pid;
   vec4 pw = worley(uv * 640.0, ivec2(640), 46, pid);
   float pin = step(pid.x, 0.06) * (1.0 - smoothstep(0.15, 0.3, pw.x)) * face;
   glaze *= 1.0 - 0.5 * pin;
-  vec3 grout = vec3(0.064, 0.061, 0.056) * (0.85 + 0.2 * sandn);
+  vec3 grout = vec3(0.074, 0.071, 0.065) * (0.85 + 0.2 * sandn);
   alb = mix(grout, glaze, face);
   r = mix(0.97, 0.8 + 0.1 * (t1.z - 0.5) + 0.02 * sandn, face);
   // Chipped corners: the glaze breaks away to the pale biscuit beneath.
@@ -357,29 +371,30 @@ void iron(vec2 uv, out float h, out vec3 alb, out float r) {
   float crest = 0.5 - 0.5 * sin(psi);
   h = -10.3 * sin(psi);                                   // 76 mm pitch, ~21 mm deep
   h += 0.8 * fbm(uv, ivec2(3), 3, 51) + 0.25 * fbm(uv, ivec2(12, 6), 3, 52); // oil-canning, dents
-  float peel = gnoise(uv * 700.0, ivec2(700), 53);
-  h += 0.012 * peel;
+  float peel = gnoise(uv * 500.0, ivec2(500), 53);
+  h += 0.2 * peel + 0.3 * fbm(uv, ivec2(40, 40), 3, 59);
   // Rain sheets down the flutes in long streaks.
   float streak = fbm(uv, ivec2(90, 2), 4, 54);
   // Rust bloom: clusters of blisters where the paint has failed, worst in the troughs.
   float field = bloomAt(uv, crest);
   vec3 rid;
   vec4 rw = worley(uv * 120.0, ivec2(120), 56, rid);
-  float blister = step(rid.x, smoothstep(0.6, 0.9, field)) * (1.0 - smoothstep(0.25, 0.5, rw.x));
-  float patchr = smoothstep(0.76, 0.86, field);
+  float blister = step(rid.x, smoothstep(0.68, 0.98, field)) * (1.0 - smoothstep(0.2, 0.45, rw.x));
+  float patchr = smoothstep(0.84, 0.92, field);
   float rust = max(blister, patchr);
   // Runs: rust carried down the sheet from the blooms above it.
   float run = 0.0;
   for (int k = 1; k <= 6; k++) {
     float dv = float(k) * 0.014;
-    run = max(run, smoothstep(0.7, 0.86, bloomAt(uv + vec2(0.0, dv), crest)) * exp(-0.35 * float(k)));
+    run = max(run, smoothstep(0.76, 0.9, bloomAt(uv + vec2(0.0, dv), crest)) * exp(-0.35 * float(k)));
   }
   run *= smoothstep(0.2, 0.7, fbm(uv, ivec2(120, 3), 3, 58) * 0.5 + 0.5) * (1.0 - rust);
-  vec3 paint = vec3(0.4, 0.45, 0.43) * (0.93 + 0.07 * streak + 0.02 * peel);
+  float spangle = fbm(uv, ivec2(150), 2, 60);
+  vec3 paint = vec3(0.425, 0.475, 0.455) * (0.95 + 0.12 * streak + 0.1 * fbm(uv, ivec2(4), 3, 50) + 0.03 * spangle + 0.02 * peel);
   vec3 rustc = mix(vec3(0.15, 0.055, 0.018), vec3(0.33, 0.125, 0.035), rid.y) * (0.8 + 0.3 * peel);
-  alb = mix(paint, paint * vec3(0.82, 0.6, 0.44), run * 0.7);
+  alb = mix(paint, paint * vec3(0.85, 0.66, 0.5), run * 0.6);
   alb = mix(alb, rustc, rust);
-  h += 0.18 * blister * (1.0 - rw.x * 2.0) + 0.05 * patchr * peel;
+  h += 0.18 * blister * (1.0 - rw.x * 2.0) + 0.05 * patchr * peel + 0.04 * streak;
   r = 0.68 + 0.03 * streak + 0.015 * peel;
   r = mix(r, 0.76, run);
   r = mix(r, 0.92, rust);
@@ -396,35 +411,52 @@ void plaster(vec2 uv, out float h, out vec3 alb, out float r) {
   float lip = 1.0 - smoothstep(0.0, 0.07, tw.y - tw.x);
   float tilt = dot(tw.zw, dir);
   float swirl = sin(length(tw.zw + dir * 0.9) * 90.0 + 4.0 * fbm(uv, ivec2(30), 2, 64));
+  // The trowel's trailing edge leaves an arc-shaped ridge across each pass.
+  float arc = exp(-pow((length(tw.zw - dir * 0.9) - 0.9) / 0.035, 2.0)) * (1.0 - smoothstep(0.35, 0.85, length(tw.zw)));
   float sand = gnoise(uv * 1100.0, ivec2(1100), 65);
   float grit = fbm(uv, ivec2(140), 3, 66);
   vec3 pid;
   vec4 pw = worley(uv * 260.0, ivec2(260), 67, pid);
-  float pit = step(pid.x, 0.12) * (1.0 - smoothstep(0.12, 0.28, pw.x));
+  float pit = step(pid.x, 0.06) * (1.0 - smoothstep(0.1, 0.2, pw.x / mix(0.5, 1.6, pid.y)));
   // Hairline shrinkage cracks, in fragments.
   vec2 cq = uv * 4.0 + 0.3 * vec2(fbm(uv, ivec2(5), 4, 68), fbm(uv, ivec2(5), 4, 69));
   vec3 cid;
   vec4 cv = worley(cq, ivec2(4), 70, cid);
   float ew = (cv.y - cv.x) * uSize.x / 4.0;
-  float crack = (1.0 - smoothstep(0.0003, 0.0018, ew)) * smoothstep(0.15, 0.45, fbm(uv, ivec2(6), 3, 71));
+  float crack = (1.0 - smoothstep(0.0003, 0.0016, ew)) * smoothstep(0.4, 0.7, fbm(uv, ivec2(6), 3, 71));
 
-  h = 0.22 * tilt + 0.1 * lip + 0.012 * swirl * (1.0 - lip) + 0.05 * sand + 0.08 * grit - 0.35 * pit - 0.4 * crack;
+  h = 1.2 * tilt + 0.15 * lip + 0.3 * arc + 0.1 * swirl * (1.0 - lip) + 0.3 * sand + 0.55 * grit - 1.2 * pit - 0.8 * crack;
 
   // Water stains and damp patches, mottling, and runs down the wall.
-  float blot = fbm(uv, ivec2(4), 6, 72) * 0.5 + 0.5;
-  float stain = smoothstep(0.48, 0.7, blot);
-  float mottle = fbm(uv, ivec2(20), 4, 73);
+  float mottle = fbm(uv, ivec2(12), 5, 73);
+  vec2 sw = vec2(fbm(uv, ivec2(10), 4, 75), fbm(uv, ivec2(10), 4, 76));
+  float blot = fbm(uv + 0.04 * sw, ivec2(7), 6, 72) * 0.5 + 0.5;
+  // Damp, soiled patches where the cement skin has weathered off: darker,
+  // open-textured, with crisp granular edges and a tide line.
+  float edge = blot + 0.05 * fbm(uv, ivec2(90), 3, 77) + 0.025 * sand;
+  float stain = 0.55 * smoothstep(0.53, 0.545, edge) + 0.45 * smoothstep(0.47, 0.6, blot);
+  // Small soiled spots, 1-4 cm.
+  vec3 spid;
+  vec4 spw = worley(uv * 110.0 + 0.4 * sw, ivec2(110), 78, spid);
+  float spot = (spw.x + 0.25 * fbm(uv, ivec2(300), 2, 79)) / mix(0.4, 1.1, spid.y);
+  stain = max(stain, step(spid.x, 0.1) * (1.0 - smoothstep(0.15, 0.45, spot)) * 0.55);
+  float tide = exp(-pow((edge - 0.527) / 0.006, 2.0)) * (0.6 + 0.4 * mottle);
+  h += stain * (0.25 * grit - 0.15); // and sit a little lower
+  // Uneven cure: the skin's tone wanders softly.
+  float tone = 0.5 * (0.5 - blot) + 0.35 * mottle;
   float runs = smoothstep(0.55, 0.85, fbm(uv, ivec2(30, 2), 4, 74) * 0.5 + 0.5);
-  alb = vec3(0.27, 0.262, 0.248) * (1.0 + 0.14 * mottle + 0.05 * sand + 0.06 * grit);
-  alb *= 1.0 - 0.07 * (1.0 - lip) * tid.y; // burnished trowel flats darken
-  alb = mix(alb, alb * vec3(0.5, 0.49, 0.47), stain * (0.75 + 0.25 * mottle));
+  alb = vec3(0.29, 0.282, 0.266) * exp2(1.4 * tone) * (1.0 + 0.06 * sand + 0.1 * grit + 0.06 * arc);
+  alb *= 1.0 - 0.03 * (1.0 - lip) * tid.y; // burnished trowel flats darken
+  alb = mix(alb, alb * vec3(0.56, 0.55, 0.53) * (1.0 + 0.25 * grit + 0.12 * sand), stain);
+  alb *= 1.0 - 0.18 * tide;
   alb *= 1.0 - 0.14 * runs;
   alb *= 1.0 - 0.45 * pit - 0.55 * crack;
-  r = 0.88 - 0.22 * stain - 0.06 * (1.0 - lip) * tid.y + 0.04 * sand - 0.05 * runs + 0.05 * grit;
+  r = 0.86 + 0.2 * tone - 0.16 * stain - 0.02 * (1.0 - lip) * tid.y + 0.04 * sand - 0.05 * runs + 0.05 * grit;
   r = mix(r, 0.97, max(pit, crack));
 }
 
-uniform int uMode; // 0 height (mm), 1 albedo (linear), 2 roughness
+layout(location = 0) out vec4 outSurface; // linear albedo, roughness
+layout(location = 1) out vec4 outHeight;  // height in mm, split into a half float and its remainder
 void main() {
   float h;
   vec3 alb;
@@ -441,8 +473,9 @@ void main() {
   #else
     plaster(uv, h, alb, r);
   #endif
-  r = clamp(r, 0.03, 1.0);
-  fragColor = uMode == 0 ? vec4(h, 0.0, 0.0, 1.0) : uMode == 1 ? vec4(clamp(alb, 0.0, 1.0), 1.0) : vec4(r, r, 0.0, 1.0);
+  outSurface = vec4(clamp(alb, 0.0, 1.0), clamp(r, 0.03, 1.0));
+  float hi = unpackHalf2x16(packHalf2x16(vec2(h, 0.0))).x;
+  outHeight = vec4(hi, h - hi, 0.0, 1.0);
 }`;
 
 const NORMAL = /* glsl */ `
@@ -452,7 +485,7 @@ in vec2 vUv;
 out vec4 fragColor;
 uniform highp sampler2D uHeight;
 uniform vec2 uTexel; // mm per texel
-float H(ivec2 c, ivec2 n) { return texelFetch(uHeight, (c + n) % n, 0).r; }
+float H(ivec2 c, ivec2 n) { vec2 h = texelFetch(uHeight, (c + n) % n, 0).rg; return h.x + h.y; }
 void main() {
   ivec2 n = textureSize(uHeight, 0);
   ivec2 c = ivec2(gl_FragCoord.xy);
@@ -464,6 +497,18 @@ void main() {
   vec2 slope = vec2(rr - l, t - b) / (32.0 * uTexel);
   vec3 nrm = normalize(vec3(-slope, 1.0));
   fragColor = vec4(nrm * 0.5 + 0.5, 1.0);
+}`;
+
+// Unpacks the half-float surface target into the 8-bit maps.
+const UNPACK = /* glsl */ `
+precision highp float;
+in vec2 vUv;
+out vec4 fragColor;
+uniform highp sampler2D uSurface;
+uniform int uRough;
+void main() {
+  vec4 s = texelFetch(uSurface, ivec2(gl_FragCoord.xy), 0);
+  fragColor = uRough == 1 ? vec4(s.a, s.a, 0.0, 1.0) : vec4(s.rgb, 1.0);
 }`;
 
 const MEAN = /* glsl */ `
@@ -483,13 +528,12 @@ export function generateSurfaces(renderer: WebGLRenderer, surfaces: Record<Surfa
   const start = performance.now();
   const ids = (Object.keys(surfaces) as SurfaceId[]).filter((id) => !surfaces[id].map.userData.generated);
   if (!ids.length) return { ms: 0, bytes: 0 };
-  const float = renderer.extensions.has("EXT_color_buffer_float");
   const quad = new Mesh(new PlaneGeometry(2, 2));
   quad.frustumCulled = false;
   const camera = new OrthographicCamera();
   const previous = renderer.getRenderTarget();
   const targets = new Map<string, WebGLRenderTarget>();
-  const target = (size: number, kind: "height" | "color" | "data" | "rough" | "mean") => {
+  const target = (size: number, kind: "fields" | "color" | "data" | "rough") => {
     const key = `${kind}${size}`;
     let rt = targets.get(key);
     if (!rt) {
@@ -498,8 +542,10 @@ export function generateSurfaces(renderer: WebGLRenderer, surfaces: Record<Surfa
         generateMipmaps: false,
         minFilter: NearestFilter,
         magFilter: NearestFilter,
-        format: kind === "height" ? RedFormat : kind === "rough" ? RGFormat : RGBAFormat,
-        type: kind === "height" ? (float ? FloatType : HalfFloatType) : UnsignedByteType,
+        // fields: [0] albedo + roughness, [1] height, both half float.
+        count: kind === "fields" ? 2 : 1,
+        format: kind === "rough" ? RGFormat : RGBAFormat,
+        type: kind === "fields" ? HalfFloatType : UnsignedByteType,
         colorSpace: kind === "color" ? SRGBColorSpace : NoColorSpace,
       });
       targets.set(key, rt);
@@ -511,43 +557,37 @@ export function generateSurfaces(renderer: WebGLRenderer, surfaces: Record<Surfa
     renderer.setRenderTarget(rt);
     renderer.render(quad, camera);
   };
-  const normalPass = new RawShaderMaterial({
-    glslVersion: GLSL3,
-    vertexShader: VERTEX,
-    fragmentShader: NORMAL,
-    uniforms: { uHeight: { value: null }, uTexel: { value: new Vector2() } },
-  });
-  const meanPass = new RawShaderMaterial({ glslVersion: GLSL3, vertexShader: VERTEX, fragmentShader: MEAN, uniforms: { uMap: { value: null } } });
+  const pass = (fragmentShader: string, uniforms: Record<string, { value: unknown }>) =>
+    new RawShaderMaterial({ glslVersion: GLSL3, vertexShader: VERTEX, fragmentShader, uniforms });
+  const normalPass = pass(NORMAL, { uHeight: { value: null }, uTexel: { value: new Vector2() } });
+  const unpackPass = pass(UNPACK, { uSurface: { value: null }, uRough: { value: 0 } });
+  const meanPass = pass(MEAN, { uMap: { value: null } });
   const pixel = new Uint8Array(4);
   let bytes = 0;
   for (const id of ids) {
     const spec = SPECS[id];
     const set = surfaces[id];
     const size = spec.size;
-    const fields = new RawShaderMaterial({
-      glslVersion: GLSL3,
-      defines: { MATERIAL: spec.material },
-      vertexShader: VERTEX,
-      fragmentShader: NOISE + MATERIALS,
-      uniforms: { uSize: { value: new Vector2(...spec.metres) }, uMode: { value: 0 } },
-    });
     for (const t of [set.map, set.normalMap, set.roughnessMap]) renderer.initTexture(t);
-    const height = target(size, "height");
-    draw(fields, height);
-    fields.uniforms.uMode.value = 1;
-    draw(fields, target(size, "color"));
+    const fields = pass(NOISE + MATERIALS, { uSize: { value: new Vector2(...spec.metres) } });
+    fields.defines = { MATERIAL: spec.material };
+    const rt = target(size, "fields");
+    draw(fields, rt);
+    fields.dispose();
+    unpackPass.uniforms.uSurface.value = rt.textures[0];
+    unpackPass.uniforms.uRough.value = 0;
+    draw(unpackPass, target(size, "color"));
     renderer.copyTextureToTexture(target(size, "color").texture, set.map);
-    fields.uniforms.uMode.value = 2;
-    draw(fields, target(size, "rough"));
+    unpackPass.uniforms.uRough.value = 1;
+    draw(unpackPass, target(size, "rough"));
     renderer.copyTextureToTexture(target(size, "rough").texture, set.roughnessMap);
-    normalPass.uniforms.uHeight.value = height.texture;
-    normalPass.uniforms.uTexel.value.set((spec.metres[0] * 1000) / size, (spec.metres[1] * 1000) / size);
+    normalPass.uniforms.uHeight.value = rt.textures[1];
+    (normalPass.uniforms.uTexel.value as Vector2).set((spec.metres[0] * 1000) / size, (spec.metres[1] * 1000) / size);
     draw(normalPass, target(size, "data"));
     renderer.copyTextureToTexture(target(size, "data").texture, set.normalMap);
-    fields.dispose();
     // Mean albedo from the top mip.
     meanPass.uniforms.uMap.value = set.map;
-    const mean = target(1, "mean");
+    const mean = target(1, "data");
     draw(meanPass, mean);
     renderer.readRenderTargetPixels(mean, 0, 0, 1, 1, pixel);
     set.map.userData.average = [pixel[0] / 255, pixel[1] / 255, pixel[2] / 255];
@@ -557,6 +597,7 @@ export function generateSurfaces(renderer: WebGLRenderer, surfaces: Record<Surfa
   renderer.setRenderTarget(previous);
   for (const rt of targets.values()) rt.dispose();
   normalPass.dispose();
+  unpackPass.dispose();
   meanPass.dispose();
   quad.geometry.dispose();
   return { ms: performance.now() - start, bytes };

@@ -46,7 +46,6 @@ import {
   GLSL3,
   HalfFloatType,
   LinearFilter,
-  Matrix4,
   Mesh,
   NearestFilter,
   OrthographicCamera,
@@ -66,6 +65,7 @@ import {
   type WebGLRenderer,
 } from "three";
 import { ATLAS_HEIGHT, ATLAS_WIDTH, GRID } from "./probes";
+import { MAX_DEPTH, packScene, TEX_SHIFT, TEX_WIDTH, type PackedScene } from "./bvh";
 import { GpuTimer } from "./quality";
 
 export interface TracerOptions {
@@ -87,7 +87,6 @@ export interface TracerBudget {
 }
 
 const BOUNCES = 3;
-const MAX_ALBEDO = 0.84;
 /** Slices of the probe grid per band: bands of 11 slices, or all 121 at once. */
 const BAND = 11;
 const BANDS = GRID.nz / BAND;
@@ -107,13 +106,6 @@ const LADDER: readonly { slices: number; rays: number }[] = [
 ];
 const MAX_RAYS_ROWS = Math.max(...LADDER.map((l) => l.slices * l.rays));
 const ladderPaths = (i: number) => SLICE * LADDER[i].slices * LADDER[i].rays;
-/** Data textures are this wide (a power of two, so texel addressing is a shift). */
-const TEX_SHIFT = 11;
-const TEX_WIDTH = 1 << TEX_SHIFT;
-/** BVH: leaf size cap, SAH bins, and the depth (and traversal stack) limit. */
-const MAX_LEAF = 8;
-const BINS = 16;
-const MAX_DEPTH = 40;
 
 // ---- scene capture ----------------------------------------------------------
 
@@ -121,6 +113,9 @@ const MAX_DEPTH = 40;
 const averages = new Map<unknown, Color>();
 function averageColor(t: Texture | null | undefined): Color {
   const white = new Color(1, 1, 1);
+  // Maps generated on the GPU (surfaces.ts) carry their mean (linear RGB).
+  const mean = t?.userData?.average as number[] | undefined;
+  if (mean) return new Color(mean[0], mean[1], mean[2]);
   const image = t?.image as CanvasImageSource | undefined;
   if (!image || !(image instanceof HTMLImageElement || image instanceof HTMLCanvasElement || image instanceof ImageBitmap)) return white;
   const hit = averages.get(image);
@@ -151,11 +146,21 @@ function describe(material: Material): { albedo: Color; emit: Color } | null {
  * albedo and emission. Sub-centimetre triangles are dropped; instanced
  * meshes and the skipped subtrees are left out. */
 function collect(root: Object3D, skip: Set<Object3D>) {
-  const positions: number[] = [];
-  const albedo: number[] = [];
-  const emit: number[] = [];
-  const a = new Vector3(), b = new Vector3(), c = new Vector3(), ab = new Vector3(), ac = new Vector3();
-  const world = new Matrix4();
+  // Growable typed arrays: nine floats per triangle, three each for albedo
+  // and emission.
+  let positions = new Float32Array(9 * 65536), albedo = new Float32Array(3 * 65536), emit = new Float32Array(3 * 65536);
+  let count = 0;
+  const grow = () => {
+    const more = (a: Float32Array) => {
+      const b = new Float32Array(a.length * 2);
+      b.set(a);
+      return b;
+    };
+    positions = more(positions);
+    albedo = more(albedo);
+    emit = more(emit);
+  };
+  let world = new Float64Array(0);
   root.updateMatrixWorld(true);
   const walk = (o: Object3D) => {
     if (skip.has(o) || !o.visible) return;
@@ -164,7 +169,16 @@ function collect(root: Object3D, skip: Set<Object3D>) {
       const g = mesh.geometry as BufferGeometry;
       const pos = g.attributes.position;
       if (pos) {
-        world.copy(mesh.matrixWorld);
+        // Every vertex to world space once.
+        if (world.length < pos.count * 3) world = new Float64Array(pos.count * 3);
+        const e = mesh.matrixWorld.elements;
+        for (let v = 0; v < pos.count; v++) {
+          const x = pos.getX(v), y = pos.getY(v), z = pos.getZ(v);
+          const w = 1 / (e[3] * x + e[7] * y + e[11] * z + e[15]);
+          world[v * 3] = (e[0] * x + e[4] * y + e[8] * z + e[12]) * w;
+          world[v * 3 + 1] = (e[1] * x + e[5] * y + e[9] * z + e[13]) * w;
+          world[v * 3 + 2] = (e[2] * x + e[6] * y + e[10] * z + e[14]) * w;
+        }
         const index = g.index;
         const n = index ? index.count : pos.count;
         const mats = Array.isArray(mesh.material) ? mesh.material : [mesh.material];
@@ -175,15 +189,29 @@ function collect(root: Object3D, skip: Set<Object3D>) {
           const emissive = info.emit.r + info.emit.g + info.emit.b > 0;
           const end = Math.min(n, group.start + group.count);
           for (let k = group.start; k + 2 < end; k += 3) {
-            const i0 = index ? index.getX(k) : k, i1 = index ? index.getX(k + 1) : k + 1, i2 = index ? index.getX(k + 2) : k + 2;
-            a.fromBufferAttribute(pos, i0).applyMatrix4(world);
-            b.fromBufferAttribute(pos, i1).applyMatrix4(world);
-            c.fromBufferAttribute(pos, i2).applyMatrix4(world);
-            const area2 = ab.subVectors(b, a).cross(ac.subVectors(c, a)).lengthSq();
-            if (area2 < (emissive ? 1e-9 : 4e-8)) continue;
-            positions.push(a.x, a.y, a.z, b.x, b.y, b.z, c.x, c.y, c.z);
-            albedo.push(info.albedo.r, info.albedo.g, info.albedo.b);
-            emit.push(info.emit.r, info.emit.g, info.emit.b);
+            const i0 = (index ? index.getX(k) : k) * 3, i1 = (index ? index.getX(k + 1) : k + 1) * 3, i2 = (index ? index.getX(k + 2) : k + 2) * 3;
+            const abx = world[i1] - world[i0], aby = world[i1 + 1] - world[i0 + 1], abz = world[i1 + 2] - world[i0 + 2];
+            const acx = world[i2] - world[i0], acy = world[i2 + 1] - world[i0 + 1], acz = world[i2 + 2] - world[i0 + 2];
+            const cx = aby * acz - abz * acy, cy = abz * acx - abx * acz, cz = abx * acy - aby * acx;
+            if (cx * cx + cy * cy + cz * cz < (emissive ? 1e-9 : 4e-8)) continue;
+            if (count * 9 >= positions.length) grow();
+            const o9 = count * 9, o3 = count * 3;
+            positions[o9] = world[i0];
+            positions[o9 + 1] = world[i0 + 1];
+            positions[o9 + 2] = world[i0 + 2];
+            positions[o9 + 3] = world[i1];
+            positions[o9 + 4] = world[i1 + 1];
+            positions[o9 + 5] = world[i1 + 2];
+            positions[o9 + 6] = world[i2];
+            positions[o9 + 7] = world[i2 + 1];
+            positions[o9 + 8] = world[i2 + 2];
+            albedo[o3] = info.albedo.r;
+            albedo[o3 + 1] = info.albedo.g;
+            albedo[o3 + 2] = info.albedo.b;
+            emit[o3] = info.emit.r;
+            emit[o3 + 1] = info.emit.g;
+            emit[o3 + 2] = info.emit.b;
+            count++;
           }
         }
       }
@@ -191,7 +219,7 @@ function collect(root: Object3D, skip: Set<Object3D>) {
     for (const child of o.children) walk(child);
   };
   walk(root);
-  return { positions: new Float32Array(positions), albedo: new Float32Array(albedo), emit: new Float32Array(emit) };
+  return { positions: positions.slice(0, count * 9), albedo: albedo.slice(0, count * 3), emit: emit.slice(0, count * 3) };
 }
 
 /** Every visible point, spot and area light, four texels each:
@@ -226,200 +254,6 @@ function gatherLights(root: Object3D): Float32Array {
     }
   });
   return new Float32Array(out);
-}
-
-// ---- BVH ----------------------------------------------------------------------
-
-/** A binned-SAH BVH over the triangles, flattened for the shader: every
- * interior node is four texels, the bounds and reference of each child
- * ((min, ref) (max, count)); a child with count > 0 is a leaf of `count`
- * triangles from `ref`, otherwise `ref` is the child's node index. The
- * triangles come back in leaf order. */
-function buildBVH(positions: Float32Array) {
-  const n = positions.length / 9;
-  const lo = new Float32Array(n * 3), hi = new Float32Array(n * 3), cen = new Float32Array(n * 3);
-  for (let i = 0; i < n; i++) {
-    for (let k = 0; k < 3; k++) {
-      const a = positions[i * 9 + k], b = positions[i * 9 + 3 + k], c = positions[i * 9 + 6 + k];
-      lo[i * 3 + k] = Math.min(a, b, c);
-      hi[i * 3 + k] = Math.max(a, b, c);
-      cen[i * 3 + k] = (a + b + c) / 3;
-    }
-  }
-  const idx = new Uint32Array(n);
-  for (let i = 0; i < n; i++) idx[i] = i;
-
-  // Build nodes: bounds, children (or a leaf's range).
-  const cap = Math.max(1, 2 * n);
-  const nLo = new Float32Array(cap * 3), nHi = new Float32Array(cap * 3);
-  const nLeft = new Int32Array(cap), nRight = new Int32Array(cap), nStart = new Int32Array(cap), nCount = new Int32Array(cap);
-  let nodes = 0;
-  const binLo = new Float32Array(BINS * 3), binHi = new Float32Array(BINS * 3), binN = new Int32Array(BINS);
-  const accArea = new Float64Array(BINS), accN = new Int32Array(BINS);
-  const area = (x0: number, y0: number, z0: number, x1: number, y1: number, z1: number) => {
-    const dx = x1 - x0, dy = y1 - y0, dz = z1 - z0;
-    return dx < 0 ? 0 : dx * dy + dy * dz + dz * dx;
-  };
-  const makeNode = (start: number, end: number) => {
-    const id = nodes++;
-    let x0 = Infinity, y0 = Infinity, z0 = Infinity, x1 = -Infinity, y1 = -Infinity, z1 = -Infinity;
-    for (let i = start; i < end; i++) {
-      const t = idx[i] * 3;
-      if (lo[t] < x0) x0 = lo[t];
-      if (lo[t + 1] < y0) y0 = lo[t + 1];
-      if (lo[t + 2] < z0) z0 = lo[t + 2];
-      if (hi[t] > x1) x1 = hi[t];
-      if (hi[t + 1] > y1) y1 = hi[t + 1];
-      if (hi[t + 2] > z1) z1 = hi[t + 2];
-    }
-    nLo[id * 3] = x0;
-    nLo[id * 3 + 1] = y0;
-    nLo[id * 3 + 2] = z0;
-    nHi[id * 3] = x1;
-    nHi[id * 3 + 1] = y1;
-    nHi[id * 3 + 2] = z1;
-    nStart[id] = start;
-    nCount[id] = end - start;
-    nLeft[id] = nRight[id] = -1;
-    return id;
-  };
-  const work: number[] = [makeNode(0, n), 0];
-  while (work.length) {
-    const depth = work.pop()!, id = work.pop()!;
-    const start = nStart[id], count = nCount[id], end = start + count;
-    if (count <= 1 || depth >= MAX_DEPTH - 1) continue;
-    // Split along the longest axis of the centroids' bounds.
-    let c0x = Infinity, c0y = Infinity, c0z = Infinity, c1x = -Infinity, c1y = -Infinity, c1z = -Infinity;
-    for (let i = start; i < end; i++) {
-      const t = idx[i] * 3;
-      const x = cen[t], y = cen[t + 1], z = cen[t + 2];
-      if (x < c0x) c0x = x;
-      if (y < c0y) c0y = y;
-      if (z < c0z) c0z = z;
-      if (x > c1x) c1x = x;
-      if (y > c1y) c1y = y;
-      if (z > c1z) c1z = z;
-    }
-    const ex = c1x - c0x, ey = c1y - c0y, ez = c1z - c0z;
-    const axis = ex >= ey && ex >= ez ? 0 : ey >= ez ? 1 : 2;
-    const cmin = axis === 0 ? c0x : axis === 1 ? c0y : c0z;
-    const extent = axis === 0 ? ex : axis === 1 ? ey : ez;
-    let mid = -1;
-    if (extent > 1e-9) {
-      binLo.fill(Infinity);
-      binHi.fill(-Infinity);
-      binN.fill(0);
-      const scale = BINS / extent;
-      for (let i = start; i < end; i++) {
-        const t = idx[i] * 3;
-        const bin = Math.min(BINS - 1, Math.floor((cen[t + axis] - cmin) * scale));
-        binN[bin]++;
-        for (let k = 0; k < 3; k++) {
-          if (lo[t + k] < binLo[bin * 3 + k]) binLo[bin * 3 + k] = lo[t + k];
-          if (hi[t + k] > binHi[bin * 3 + k]) binHi[bin * 3 + k] = hi[t + k];
-        }
-      }
-      // Sweep from the left, then from the right, costing each plane.
-      let x0 = Infinity, y0 = Infinity, z0 = Infinity, x1 = -Infinity, y1 = -Infinity, z1 = -Infinity, cnt = 0;
-      for (let b = 0; b < BINS - 1; b++) {
-        x0 = Math.min(x0, binLo[b * 3]);
-        y0 = Math.min(y0, binLo[b * 3 + 1]);
-        z0 = Math.min(z0, binLo[b * 3 + 2]);
-        x1 = Math.max(x1, binHi[b * 3]);
-        y1 = Math.max(y1, binHi[b * 3 + 1]);
-        z1 = Math.max(z1, binHi[b * 3 + 2]);
-        cnt += binN[b];
-        accArea[b] = cnt ? area(x0, y0, z0, x1, y1, z1) : 0;
-        accN[b] = cnt;
-      }
-      x0 = y0 = z0 = Infinity;
-      x1 = y1 = z1 = -Infinity;
-      cnt = 0;
-      let best = Infinity, bestPlane = -1;
-      for (let b = BINS - 1; b > 0; b--) {
-        x0 = Math.min(x0, binLo[b * 3]);
-        y0 = Math.min(y0, binLo[b * 3 + 1]);
-        z0 = Math.min(z0, binLo[b * 3 + 2]);
-        x1 = Math.max(x1, binHi[b * 3]);
-        y1 = Math.max(y1, binHi[b * 3 + 1]);
-        z1 = Math.max(z1, binHi[b * 3 + 2]);
-        cnt += binN[b];
-        const left = accN[b - 1];
-        if (!cnt || !left) continue;
-        const cost = accArea[b - 1] * left + area(x0, y0, z0, x1, y1, z1) * cnt;
-        if (cost < best) {
-          best = cost;
-          bestPlane = b;
-        }
-      }
-      const parent = area(nLo[id * 3], nLo[id * 3 + 1], nLo[id * 3 + 2], nHi[id * 3], nHi[id * 3 + 1], nHi[id * 3 + 2]);
-      // Traversal costs about one triangle test; a small node that would not
-      // gain from a split stays a leaf.
-      const leafCost = count;
-      const splitCost = 1 + (parent > 0 ? best / parent : count);
-      if (bestPlane > 0 && !(count <= MAX_LEAF && leafCost <= splitCost)) {
-        let i = start, j = end - 1;
-        while (i <= j) {
-          const t = idx[i] * 3;
-          const bin = Math.min(BINS - 1, Math.floor((cen[t + axis] - cmin) * scale));
-          if (bin < bestPlane) i++;
-          else {
-            const tmp = idx[i];
-            idx[i] = idx[j];
-            idx[j] = tmp;
-            j--;
-          }
-        }
-        mid = i;
-      }
-    }
-    if (mid <= start || mid >= end) {
-      if (count <= MAX_LEAF) continue;
-      // Degenerate (all centroids together): halve by position in the list.
-      mid = (start + end) >> 1;
-    }
-    const left = makeNode(start, mid);
-    const right = makeNode(mid, end);
-    nLeft[id] = left;
-    nRight[id] = right;
-    work.push(right, depth + 1, left, depth + 1);
-  }
-
-  // Number the interior nodes depth first, so the left child tends to follow.
-  const out = new Int32Array(nodes).fill(-1);
-  let interior = 0;
-  const order: number[] = [];
-  const stack = [0];
-  while (stack.length) {
-    const id = stack.pop()!;
-    if (nLeft[id] < 0) continue;
-    out[id] = interior++;
-    order.push(id);
-    stack.push(nRight[id], nLeft[id]);
-  }
-  // A one-leaf scene still needs an interior root.
-  const rootIsLeaf = nLeft[0] < 0;
-  const nodeCount = rootIsLeaf ? 1 : interior;
-  const nodeData = new Float32Array(Math.ceil((nodeCount * 4) / TEX_WIDTH) * TEX_WIDTH * 4);
-  const writeChild = (o: number, child: number) => {
-    nodeData.set([nLo[child * 3], nLo[child * 3 + 1], nLo[child * 3 + 2]], o);
-    nodeData.set([nHi[child * 3], nHi[child * 3 + 1], nHi[child * 3 + 2]], o + 4);
-    const leaf = nLeft[child] < 0;
-    nodeData[o + 3] = leaf ? nStart[child] : out[child];
-    nodeData[o + 7] = leaf ? nCount[child] : 0;
-  };
-  if (rootIsLeaf) {
-    writeChild(0, 0);
-    // An empty right child: a box no ray reaches.
-    nodeData.set([1e30, 1e30, 1e30, 0, 1e30, 1e30, 1e30, 0], 8);
-  } else {
-    for (let k = 0; k < order.length; k++) {
-      const id = order[k];
-      writeChild(k * 16, nLeft[id]);
-      writeChild(k * 16 + 8, nRight[id]);
-    }
-  }
-  return { order: idx, nodeData, nodeCount };
 }
 
 // ---- shaders --------------------------------------------------------------------
@@ -573,7 +407,8 @@ const traceShader = /* glsl */ `
     float v = asin(clamp(d.y, -1.0, 1.0)) / PI + 0.5;
     ivec2 size = textureSize(skyTex, 0);
     int col = min(size.x - 1, int(floor(u * float(size.x))));
-    int row = min(size.y - 1, int(floor((skyParams.w > 0.5 ? 1.0 - v : v) * float(size.y))));
+    // A flipped texture was uploaded upside down: the same data row, counted from the top.
+    int row = skyParams.w > 0.5 ? size.y - 1 - min(size.y - 1, int(floor((1.0 - v) * float(size.y)))) : min(size.y - 1, int(floor(v * float(size.y))));
     return texelFetch(skyTex, ivec2(col, row), 0).rgb * skyParams.z;
   }
 
@@ -771,6 +606,8 @@ export class ProbeTracer {
   private readonly gatherMaterial: RawShaderMaterial;
   private readonly resolveMaterial: RawShaderMaterial;
   private compiled = false;
+  private packed = false;
+  private disposed = false;
   private read = 0;
   private level = 0;
   private cool = 0;
@@ -781,39 +618,48 @@ export class ProbeTracer {
   constructor(renderer: WebGLRenderer, root: Object3D, options: TracerOptions) {
     this.renderer = renderer;
     const t0 = performance.now();
-    const { positions, albedo, emit } = collect(root, new Set(options.skip));
+    const scene = collect(root, new Set(options.skip));
     const lights = gatherLights(root);
-    const t1 = performance.now();
-    const { order, nodeData, nodeCount } = buildBVH(positions);
-    const t2 = performance.now();
-    const tris = order.length;
-    const triData = new Float32Array(Math.max(1, Math.ceil((tris * 4) / TEX_WIDTH)) * TEX_WIDTH * 4);
-    for (let k = 0; k < tris; k++) {
-      const i = order[k], o = k * 16, p = i * 9;
-      const ax = positions[p], ay = positions[p + 1], az = positions[p + 2];
-      triData[o] = ax;
-      triData[o + 1] = ay;
-      triData[o + 2] = az;
-      triData[o + 4] = positions[p + 3] - ax;
-      triData[o + 5] = positions[p + 4] - ay;
-      triData[o + 6] = positions[p + 5] - az;
-      triData[o + 8] = positions[p + 6] - ax;
-      triData[o + 9] = positions[p + 7] - ay;
-      triData[o + 10] = positions[p + 8] - az;
-      triData[o + 3] = Math.min(albedo[i * 3], MAX_ALBEDO);
-      triData[o + 7] = Math.min(albedo[i * 3 + 1], MAX_ALBEDO);
-      triData[o + 11] = Math.min(albedo[i * 3 + 2], MAX_ALBEDO);
-      triData[o + 12] = emit[i * 3];
-      triData[o + 13] = emit[i * 3 + 1];
-      triData[o + 14] = emit[i * 3 + 2];
-    }
     const lightData = new Float32Array(Math.max(1, Math.ceil(lights.length / 4 / TEX_WIDTH)) * TEX_WIDTH * 4);
     lightData.set(lights);
-    this.textures = [dataTexture(triData), dataTexture(nodeData), dataTexture(lightData)];
-    console.info(
-      `walk: light: ${tris} triangles, ${lights.length / 16} lights, ${nodeCount} BVH nodes; ` +
-        `scene ${(t1 - t0).toFixed(0)} ms, BVH ${(t2 - t1).toFixed(0)} ms, packing ${(performance.now() - t2).toFixed(0)} ms`,
-    );
+    const collectMs = performance.now() - t0;
+    // The geometry arrives from the BVH build (a worker where possible).
+    this.textures = [dataTexture(new Float32Array(TEX_WIDTH * 4)), dataTexture(new Float32Array(TEX_WIDTH * 4)), dataTexture(lightData)];
+    const use = (packed: PackedScene) => {
+      if (this.disposed) return;
+      this.textures[0].dispose();
+      this.textures[1].dispose();
+      this.textures[0] = dataTexture(packed.triData);
+      this.textures[1] = dataTexture(packed.nodeData);
+      this.traceMaterial.uniforms.triTex.value = this.textures[0];
+      this.traceMaterial.uniforms.nodeTex.value = this.textures[1];
+      this.packed = true;
+      console.info(
+        `walk: light: ${packed.triangles} triangles, ${lights.length / 16} lights, ${packed.nodes} BVH nodes; ` +
+          `scene ${collectMs.toFixed(0)} ms, BVH ${packed.ms.toFixed(0)} ms (${worker ? "worker" : "main thread"})`,
+      );
+    };
+    let worker: Worker | null = null;
+    try {
+      worker = new Worker(new URL("./bvh.worker.ts", import.meta.url), { type: "module" });
+    } catch {
+      worker = null;
+    }
+    if (worker) {
+      const w = worker;
+      w.onmessage = (event: MessageEvent<PackedScene>) => {
+        use(event.data);
+        w.terminate();
+      };
+      w.onerror = (event) => {
+        console.warn("walk: light: BVH worker failed, building here", event.message);
+        w.terminate();
+        worker = null;
+        use(packScene(scene.positions, scene.albedo, scene.emit));
+      };
+      // Copied, not transferred: the arrays stay here for the fallback.
+      w.postMessage(scene);
+    } else queueMicrotask(() => use(packScene(scene.positions, scene.albedo, scene.emit)));
 
     // Running means in float where it can be rendered to, else half float
     // (a mean, unlike a sum, keeps its precision there).
@@ -886,7 +732,7 @@ export class ProbeTracer {
   /** Trace one frame's share. `warming`: the page is still compiling and not
    * drawing, so the first full sweep may run at once. */
   step(budget: TracerBudget, warming: boolean): void {
-    if (this.converged || !this.compiled) return;
+    if (this.converged || !this.compiled || !this.packed) return;
     const minimum = this.samplesPerProbe;
     if (minimum >= budget.samples) {
       this.finish();
@@ -980,6 +826,7 @@ export class ProbeTracer {
   }
 
   dispose(): void {
+    this.disposed = true;
     if (!this.converged) this.release();
     this.converged = true;
     this.atlas.dispose();

@@ -255,8 +255,8 @@ function makeAtlas(): Atlas {
               const tt = t + f * L.veinAngle * (0.6 + f * 0.8) * 0.18;
               pts.push([s * f * L.shape(Math.min(1, tt)) * 0.93, Math.min(1, tt)]);
             }
-            ctx.lineWidth = 1.5 * w;
-            ctx.globalAlpha = 0.4;
+            ctx.lineWidth = 1.3 * w;
+            ctx.globalAlpha = 0.16 + 0.12 * rnd();
             polyline(ctx, L.tile, pts);
             ctx.stroke();
           }
@@ -641,11 +641,12 @@ function potMaterial(): MeshStandardMaterial {
           if (k < 0.5) {
             c *= 0.78 + 0.32 * n1 + 0.14 * n2;
             // Salt bloom on the dry upper wall.
-            float salt = smoothstep(0.6, 0.78, potNoise(vPotP * 12.0 + 3.0)) * smoothstep(0.35, 0.85, hf);
-            c = mix(c, vec3(0.42, 0.40, 0.36), salt * 0.55);
+            float salt = smoothstep(0.62, 0.8, potNoise(vPotP * 12.0 + 3.0)) * smoothstep(0.35, 0.85, hf);
+            c = mix(c, vec3(0.26, 0.24, 0.21), salt * 0.4);
+            c *= 0.9 + 0.2 * potNoise(vPotP * 400.0);
             // Water wicked up from the ground, and runs down from the rim.
             float runs = smoothstep(0.55, 0.85, potNoise(vec3(vPot.z * 40.0, hf * 2.5, 0.0)));
-            float wet = max(1.0 - smoothstep(0.12, 0.38 + 0.2 * n1, hf), runs * 0.8);
+            float wet = max(max(1.0 - smoothstep(0.12, 0.38 + 0.2 * n1, hf), runs * 0.8), 0.3);
             c *= mix(1.0, 0.52, wet);
             potRough = mix(0.88, 0.32, wet);
           } else if (k < 1.5) {
@@ -654,7 +655,7 @@ function potMaterial(): MeshStandardMaterial {
             c *= mix(0.75, 1.0, smoothstep(0.1, 0.5, hf));
             float foot = 1.0 - smoothstep(0.05, 0.07, hf);
             c = mix(c, vec3(0.16, 0.13, 0.1), foot);
-            potRough = mix(0.08 + 0.08 * n2, 0.8, foot);
+            potRough = mix(0.2 + 0.1 * n2, 0.8, foot);
           } else if (k < 2.5) {
             c *= 0.9 + 0.2 * n2;
             float dust = smoothstep(0.55, 0.8, n1) * 0.6;
@@ -668,7 +669,7 @@ function potMaterial(): MeshStandardMaterial {
             potRough = mix(0.75, 0.12, pool);
           } else {
             // Pebbles: Voronoi cells across the top.
-            vec2 p = vPotP.xz * 70.0;
+            vec2 p = vPotP.xz * 75.0 + vec2(potNoise(vPotP * 40.0), potNoise(vPotP * 40.0 + 9.0)) * 1.2;
             vec2 ip = floor(p);
             float d1 = 9.0, d2 = 9.0, id = 0.0;
             for (int j = -1; j <= 1; j++) for (int i = -1; i <= 1; i++) {
@@ -678,9 +679,11 @@ function potMaterial(): MeshStandardMaterial {
               if (d < d1) { d2 = d1; d1 = d; id = potHash(vec3(cell, 3.0)); }
               else if (d < d2) d2 = d;
             }
-            float edge = smoothstep(0.0, 0.12, d2 - d1);
-            c = mix(vec3(0.62, 0.6, 0.55), vec3(0.32, 0.3, 0.27), id) * (0.25 + 0.75 * edge) * (0.85 + 0.3 * n2);
-            potRough = mix(0.5, 0.18, edge);
+            float gap = smoothstep(0.04, 0.22, d2 - d1);
+            float dome = sqrt(max(0.0, 1.0 - d1 * d1 * 1.6));
+            vec3 stone = mix(vec3(0.44, 0.42, 0.38), vec3(0.1, 0.095, 0.09), id * id) * (0.45 + 0.55 * dome) * (0.8 + 0.4 * n2);
+            c = mix(vec3(0.05, 0.04, 0.03), stone, gap);
+            potRough = mix(0.6, 0.15, gap * dome);
           }
           diffuseColor.rgb = c;
         }`,
@@ -702,48 +705,99 @@ const enum Pot {
   Pebbles,
 }
 
+/** A growable float array. */
+class Floats {
+  data = new Float32Array(4096);
+  length = 0;
+  push3(a: number, b: number, c: number): void {
+    if (this.length + 3 > this.data.length) this.grow();
+    const d = this.data, n = this.length;
+    d[n] = a;
+    d[n + 1] = b;
+    d[n + 2] = c;
+    this.length = n + 3;
+  }
+  push2(a: number, b: number): void {
+    if (this.length + 2 > this.data.length) this.grow();
+    this.data[this.length] = a;
+    this.data[this.length + 1] = b;
+    this.length += 2;
+  }
+  private grow(): void {
+    const d = new Float32Array(this.data.length * 2);
+    d.set(this.data);
+    this.data = d;
+  }
+  array(): Float32Array {
+    return this.data.slice(0, this.length);
+  }
+}
+
 /** Growing vertex arrays with a current placement transform. */
 class Buf {
-  readonly pos: number[] = [];
-  readonly nor: number[] = [];
-  readonly uv: number[] = [];
-  readonly col: number[] = [];
-  readonly ext: number[] = [];
-  readonly idx: number[] = [];
+  readonly pos = new Floats();
+  readonly nor = new Floats();
+  readonly uv = new Floats();
+  readonly col = new Floats();
+  readonly ext = new Floats();
+  idx: number[] = [];
   readonly m = new Matrix4();
   readonly nm = new Matrix3();
   scale = 1;
+  private n = 0;
   private readonly t = new Vector3();
+  private readonly s = new Vector3();
+
+  constructor(private readonly extSize: 2 | 3) {}
 
   place(x: number, y: number, z: number, scale: number, ry: number): void {
-    this.m.makeRotationY(ry).scale(new Vector3(scale, scale, scale)).setPosition(x, y, z);
+    this.m.makeRotationY(ry).scale(this.s.set(scale, scale, scale)).setPosition(x, y, z);
     this.nm.getNormalMatrix(this.m);
     this.scale = scale;
   }
   get count(): number {
-    return this.pos.length / 3;
+    return this.n;
   }
-  vert(p: Vector3, n: Vector3 | null, u: number, v: number, c: Color, e: number[]): number {
+  vert(p: Vector3, n: Vector3 | null, u: number, v: number, c: Color, e0: number, e1: number, e2 = 0): number {
     const t = this.t.copy(p).applyMatrix4(this.m);
-    this.pos.push(t.x, t.y, t.z);
+    this.pos.push3(t.x, t.y, t.z);
     if (n) {
       t.copy(n).applyMatrix3(this.nm).normalize();
-      this.nor.push(t.x, t.y, t.z);
+      this.nor.push3(t.x, t.y, t.z);
     }
-    this.uv.push(u, v);
-    this.col.push(c.r, c.g, c.b);
-    for (const x of e) this.ext.push(x);
-    return this.count - 1;
+    this.uv.push2(u, v);
+    this.col.push3(c.r, c.g, c.b);
+    if (this.extSize === 3) this.ext.push3(e0, e1, e2);
+    else this.ext.push2(e0, e1);
+    return this.n++;
   }
-  geometry(extName: string, extSize: number, normals: boolean): BufferGeometry {
+  /** Area-weighted vertex normals from the triangles (three's
+   * computeVertexNormals, on raw arrays: several times faster). */
+  private smoothNormals(): Float32Array {
+    const p = this.pos.data, idx = this.idx, n = new Float32Array(this.n * 3);
+    for (let i = 0; i < idx.length; i += 3) {
+      const a = idx[i] * 3, b = idx[i + 1] * 3, c = idx[i + 2] * 3;
+      const ux = p[b] - p[a], uy = p[b + 1] - p[a + 1], uz = p[b + 2] - p[a + 2];
+      const vx = p[c] - p[a], vy = p[c + 1] - p[a + 1], vz = p[c + 2] - p[a + 2];
+      const nx = uy * vz - uz * vy, ny = uz * vx - ux * vz, nz = ux * vy - uy * vx;
+      n[a] += nx; n[a + 1] += ny; n[a + 2] += nz;
+      n[b] += nx; n[b + 1] += ny; n[b + 2] += nz;
+      n[c] += nx; n[c + 1] += ny; n[c + 2] += nz;
+    }
+    for (let i = 0; i < n.length; i += 3) {
+      const l = Math.hypot(n[i], n[i + 1], n[i + 2]) || 1;
+      n[i] /= l; n[i + 1] /= l; n[i + 2] /= l;
+    }
+    return n;
+  }
+  geometry(extName: string, normals: boolean): BufferGeometry {
     const g = new BufferGeometry();
-    g.setAttribute("position", new Float32BufferAttribute(this.pos, 3));
-    g.setAttribute("uv", new Float32BufferAttribute(this.uv, 2));
-    g.setAttribute("color", new Float32BufferAttribute(this.col, 3));
-    g.setAttribute(extName, new Float32BufferAttribute(this.ext, extSize));
+    g.setAttribute("position", new Float32BufferAttribute(this.pos.array(), 3));
+    g.setAttribute("uv", new Float32BufferAttribute(this.uv.array(), 2));
+    g.setAttribute("color", new Float32BufferAttribute(this.col.array(), 3));
+    g.setAttribute(extName, new Float32BufferAttribute(this.ext.array(), this.extSize));
     g.setIndex(this.idx);
-    if (normals) g.setAttribute("normal", new Float32BufferAttribute(this.nor, 3));
-    else g.computeVertexNormals();
+    g.setAttribute("normal", new Float32BufferAttribute(normals ? this.nor.array() : this.smoothNormals(), 3));
     g.computeBoundingSphere();
     return g;
   }
@@ -831,7 +885,7 @@ function blade(b: Buf, o: BladeOpts): void {
       const lift = o.fold * Math.abs(x) * w - (o.curl ?? 0) * Math.pow(Math.abs(x), 4) * w;
       v.copy(P[i]).addScaledVector(S[i], x * w).addScaledVector(N[i], lift);
       const [u, vv] = tileUV(o.tile, x * shape(t), t);
-      b.vert(v, null, u, vv, o.tint, [(o.lever + t * t * o.length * 1.4) * b.scale, o.phase]);
+      b.vert(v, null, u, vv, o.tint, (o.lever + t * t * o.length * 1.4) * b.scale, o.phase);
     }
   }
   const row = o.nU + 1;
@@ -861,7 +915,7 @@ function tube(b: Buf, pts: Vector3[], r0: number, r1: number, tile: Tile, tint: 
       const a = (k / sides) * Math.PI * 2;
       v.copy(pts[i]).addScaledVector(side, Math.cos(a) * r).addScaledVector(bi, Math.sin(a) * r);
       const [u, vv] = tileUV(tile, -1 + (2 * k) / sides, f);
-      b.vert(v, null, u, vv, tint, [(lever0 + (lever1 - lever0) * f * f) * b.scale, phase]);
+      b.vert(v, null, u, vv, tint, (lever0 + (lever1 - lever0) * f * f) * b.scale, phase);
     }
   }
   const row = sides + 1;
@@ -874,27 +928,28 @@ function tube(b: Buf, pts: Vector3[], r0: number, r1: number, tile: Tile, tint: 
 
 /** A fern pinna: a kite of seven vertices, its vein folded down a little so
  * the halves rise in a shallow V, the tip dipping. */
+const PINNA: [number, number, number][] = [
+  [0, 0, 0],
+  [-PINNA_W1, PINNA_T1, 0.04],
+  [-1, PINNA_T2, 0.05],
+  [PINNA_W1, PINNA_T1, 0.04],
+  [1, PINNA_T2, 0.05],
+  [0, PINNA_T2, -0.02],
+  [0, 1, -0.12],
+];
+const PINNA_UV = PINNA.map(([x, t]) => [Tile.Pinna, x, t]).map(([tile, x, t]) => tileUV(tile as Tile, x, t));
+const PINNA_TRIS = [0, 5, 1, 1, 5, 2, 2, 5, 6, 0, 3, 5, 3, 4, 5, 4, 6, 5];
+const ps = new Vector3(), pn = new Vector3(), pv = new Vector3();
 function pinna(b: Buf, base: Vector3, dir: Vector3, n: Vector3, len: number, wid: number, tint: Color, lever: number, phase: number): void {
-  const s = new Vector3().crossVectors(dir, n).normalize();
-  const nn = new Vector3().crossVectors(s, dir).normalize();
-  const at = (x: number, t: number, lift: number) =>
-    base.clone().addScaledVector(dir, len * t).addScaledVector(s, x * wid).addScaledVector(nn, lift * len);
-  const pts: [Vector3, number, number][] = [
-    [at(0, 0, 0), 0, 0],
-    [at(-PINNA_W1, PINNA_T1, 0.04), -PINNA_W1, PINNA_T1],
-    [at(-1, PINNA_T2, 0.05), -1, PINNA_T2],
-    [at(PINNA_W1, PINNA_T1, 0.04), PINNA_W1, PINNA_T1],
-    [at(1, PINNA_T2, 0.05), 1, PINNA_T2],
-    [at(0, PINNA_T2, -0.02), 0, PINNA_T2],
-    [at(0, 1, -0.12), 0, 1],
-  ];
+  ps.crossVectors(dir, n).normalize();
+  pn.crossVectors(ps, dir).normalize();
   const first = b.count;
-  for (const [p, x, t] of pts) {
-    const [u, v] = tileUV(Tile.Pinna, x, t);
-    b.vert(p, null, u, v, tint, [(lever + t * len * 0.5) * b.scale, phase]);
+  for (let k = 0; k < 7; k++) {
+    const [x, t, lift] = PINNA[k];
+    pv.copy(base).addScaledVector(dir, len * t).addScaledVector(ps, x * wid).addScaledVector(pn, lift * len);
+    b.vert(pv, null, PINNA_UV[k][0], PINNA_UV[k][1], tint, (lever + t * len * 0.5) * b.scale, phase);
   }
-  const i = (k: number) => first + k;
-  b.idx.push(i(0), i(5), i(1), i(1), i(5), i(2), i(2), i(5), i(6), i(0), i(3), i(5), i(3), i(4), i(5), i(4), i(6), i(5));
+  for (const k of PINNA_TRIS) b.idx.push(first + k);
 }
 
 /** A revolved pot wall from a (radius, height) profile with smooth normals. */
@@ -915,7 +970,7 @@ function lathe(b: Buf, profile: [number, number][], kind: Pot, color: Color, seg
       const ca = Math.cos(a), sa = Math.sin(a);
       p.set(r * ca, y, r * sa);
       nv.set(pn[i][0] * ca, pn[i][1], pn[i][0] * sa);
-      b.vert(p, nv, 0, 0, color, [kind, y / hMax, k / segs]);
+      b.vert(p, nv, 0, 0, color, kind, y / hMax, k / segs);
     }
   }
   const row = segs + 1;
@@ -930,10 +985,10 @@ function lathe(b: Buf, profile: [number, number][], kind: Pot, color: Color, seg
 function disc(b: Buf, r: number, y: number, kind: Pot, color: Color, segs: number): void {
   const first = b.count;
   const up = UP;
-  b.vert(new Vector3(0, y, 0), up, 0, 0, color, [kind, 1, 0]);
+  b.vert(new Vector3(0, y, 0), up, 0, 0, color, kind, 1, 0);
   for (let k = 0; k <= segs; k++) {
     const a = (k / segs) * Math.PI * 2;
-    b.vert(new Vector3(r * Math.cos(a), y, r * Math.sin(a)), up, 0, 0, color, [kind, 1, k / segs]);
+    b.vert(new Vector3(r * Math.cos(a), y, r * Math.sin(a)), up, 0, 0, color, kind, 1, k / segs);
   }
   for (let k = 0; k < segs; k++) b.idx.push(first, first + 2 + k, first + 1 + k);
 }
@@ -952,6 +1007,8 @@ function potProfile(style: "terracotta" | "bulb" | "nursery" | "cylinder", R: nu
   }
 }
 
+const fP = new Vector3(), fT = new Vector3(), fS = new Vector3(), fN = new Vector3(), fD = new Vector3();
+
 export type Broadleaf = "rubber" | "aspidistra" | "pothos";
 
 const tintOf = (rng: Rng, base: Color, spread: number, yellow = 0) =>
@@ -965,8 +1022,8 @@ const WHITE = new Color(1, 1, 1);
 /** The plants of one spot: two meshes once built. Positions are in the
  * caller's group space, as for the scanned models they replace. */
 export class PlantBatch {
-  private readonly leaves = new Buf();
-  private readonly pots = new Buf();
+  private readonly leaves = new Buf(2);
+  private readonly pots = new Buf(3);
   private readonly rng: Rng;
   private readonly t0 = performance.now();
 
@@ -986,34 +1043,35 @@ export class PlantBatch {
     for (let f = 0; f < fronds; f++) {
       const young = f < 2;
       const az = az0 + f * GOLDEN + (rng() - 0.5) * 0.3;
-      const elev = young ? 1.25 + rng() * 0.2 : 0.55 + rng() * 0.6;
+      const elev = young ? 1.3 + rng() * 0.2 : 0.75 + rng() * 0.6;
       const dir = new Vector3(Math.cos(az) * Math.cos(elev), Math.sin(elev), Math.sin(az) * Math.cos(elev));
-      const len = young ? 0.14 + rng() * 0.06 : 0.32 + rng() * 0.2;
+      const len = young ? 0.16 + rng() * 0.06 : 0.4 + rng() * 0.22;
       const nT = young ? 8 : 14;
       const tint = tintOf(rng, young ? new Color(1.1, 1.18, 0.82) : WHITE, 0.2, rng() * (1 - elev) * 0.6);
       const phase = rng();
       const frame = centreline(
         new Vector3(Math.cos(az) * 0.02, 0, Math.sin(az) * 0.02), dir, UP, len, nT,
-        young ? 1 : 3.2 + rng() * 2.2, young ? 5.5 : 0.8 + rng() * 0.8, (rng() - 0.5) * 0.6,
+        young ? 1 : 2.4 + rng() * 2, young ? 5.5 : 0.8 + rng() * 0.8, (rng() - 0.5) * 0.6,
       );
       tube(b, frame.P, 0.0035, 0.0012, Tile.Stem, tint, 0, len * len * 1.4, phase, 3);
       // Alternating pinnae, short at the base, longest a third along, tapering.
-      const pairs = young ? 10 : 20;
+      // Small ferns get fewer, relatively larger pinnae: the same look for fewer triangles.
+      const pairs = young ? 9 : Math.round(12 + 8 * Math.min(1, scale / 0.5));
       const pmax = len * (young ? 0.12 : 0.16);
       for (let k = 1; k < pairs * 2; k++) {
         const t = 0.06 + (k / (pairs * 2)) * 0.92;
         const side = k % 2 ? 1 : -1;
         const fi = t * nT;
         const i0 = Math.min(nT - 1, Math.floor(fi)), a = fi - i0;
-        const P = frame.P[i0].clone().lerp(frame.P[i0 + 1], a);
-        const T = frame.T[i0].clone().lerp(frame.T[i0 + 1], a).normalize();
-        const S = frame.S[i0].clone().lerp(frame.S[i0 + 1], a).normalize();
-        const N = frame.N[i0].clone().lerp(frame.N[i0 + 1], a).normalize();
+        const P = fP.lerpVectors(frame.P[i0], frame.P[i0 + 1], a);
+        const T = fT.lerpVectors(frame.T[i0], frame.T[i0 + 1], a).normalize();
+        const S = fS.lerpVectors(frame.S[i0], frame.S[i0 + 1], a).normalize();
+        const N = fN.lerpVectors(frame.N[i0], frame.N[i0 + 1], a).normalize();
         const profile = (0.35 + 0.65 * smooth(0, 0.3, t)) * Math.pow(1 - t, 0.55);
         const L = pmax * profile * (0.9 + rng() * 0.2);
         if (L < 0.004) continue;
         // Pinnae sweep forward ~60 degrees from the rachis and rise a little.
-        const dirP = S.clone().multiplyScalar(side * 0.82).addScaledVector(T, 0.5).addScaledVector(N, 0.18).normalize();
+        const dirP = fD.copy(S).multiplyScalar(side * 0.82).addScaledVector(T, 0.5).addScaledVector(N, 0.18).normalize();
         pinna(b, P, dirP, N, L, L * 0.2, tint, len * t * t * 1.4, phase);
       }
     }
@@ -1028,7 +1086,7 @@ export class PlantBatch {
     p.place(x, y, z, scale, ry);
     const style = kind === "rubber" ? "bulb" : kind === "aspidistra" ? "terracotta" : "nursery";
     const potKind = style === "terracotta" ? Pot.Terracotta : style === "bulb" ? Pot.Glaze : Pot.Plastic;
-    const potColor = style === "terracotta" ? new Color("#9a5636") : style === "bulb" ? new Color(rng() < 0.5 ? "#1f2d45" : "#3b2a20") : new Color("#191919");
+    const potColor = style === "terracotta" ? new Color("#9a5636") : style === "bulb" ? new Color(rng() < 0.5 ? "#2c3d5c" : "#5a3a26") : new Color("#191919");
     lathe(p, potProfile(style, R, H), potKind, potColor, 28, H);
     const soilY = H * 0.9;
     disc(p, R * (style === "bulb" ? 0.8 : 0.94), soilY, Pot.Soil, new Color("#3a2a1e"), 28);
@@ -1045,7 +1103,7 @@ export class PlantBatch {
     const stems = 2 + Math.floor(rng() * 2);
     for (let s = 0; s < stems; s++) {
       const a = rng() * Math.PI * 2;
-      const height = 0.36 + rng() * 0.22 + (s === 0 ? 0.12 : 0);
+      const height = 0.3 + rng() * 0.18 + (s === 0 ? 0.14 : 0);
       const lean = new Vector3(Math.cos(a), 0, Math.sin(a)).multiplyScalar(0.12 + rng() * 0.1);
       const base = new Vector3(Math.cos(a) * R * 0.25, soilY, Math.sin(a) * R * 0.25);
       const pts: Vector3[] = [];
@@ -1055,10 +1113,10 @@ export class PlantBatch {
       }
       const stemPhase = rng();
       tube(b, pts, 0.011, 0.006, Tile.Wood, WHITE, 0, height * 0.25, stemPhase, 5);
-      const nodes = 7 + Math.floor(rng() * 4);
+      const nodes = 10 + Math.floor(rng() * 4);
       const az0 = rng() * Math.PI * 2;
       for (let n = 0; n < nodes; n++) {
-        const t = 0.3 + (n / nodes) * 0.7;
+        const t = 0.12 + (n / (nodes - 1)) * 0.88;
         const fi = t * 8, i0 = Math.min(7, Math.floor(fi));
         const at = pts[i0].clone().lerp(pts[i0 + 1], fi - i0);
         const az = az0 + n * GOLDEN;
@@ -1072,18 +1130,18 @@ export class PlantBatch {
         const petEnd = at.clone().addScaledVector(petDir, petLen);
         const phase = rng();
         tube(b, [at, at.clone().lerp(petEnd, 0.5).add(new Vector3(0, 0.004, 0)), petEnd], 0.004, 0.003, Tile.Stem, WHITE, height * t * 0.25, height * t * 0.25 + 0.02, phase, 3);
-        const size = top ? 0.5 : 0.75 + age * 0.35 + rng() * 0.15;
+        const size = top ? 0.45 : 0.8 + age * 0.3 + rng() * 0.15;
         const bladeDir = out.clone().multiplyScalar(Math.cos(elev)).add(new Vector3(0, Math.sin(elev), 0));
         const yellow = n === 0 && rng() < 0.4 ? 1 : 0;
         blade(b, {
-          tile: top ? Tile.YoungRubber : Tile.Rubber, base: petEnd, dir: bladeDir, length: 0.24 * size, width: 0.075 * size,
-          droop: 1.6 + age * 1.6, fold: top ? 0.5 : 0.16, curl: 0.08, twist: (rng() - 0.5) * 0.5,
+          tile: top ? Tile.YoungRubber : Tile.Rubber, base: petEnd, dir: bladeDir, length: 0.29 * size, width: 0.09 * size,
+          droop: 1.2 + age * 1.8, fold: top ? 0.5 : 0.12, curl: 0.1, twist: (rng() - 0.5) * 0.5,
           nT: 9, nU: 6, tint: tintOf(rng, WHITE, 0.16, yellow), lever: height * t * 0.25 + 0.02, phase,
         });
       }
       // The red sheath over the growing tip.
       const tip = pts[8];
-      tube(b, [tip, tip.clone().add(new Vector3(0.004, 0.05, 0))], 0.008, 0.0015, Tile.YoungRubber, new Color(1.5, 0.75, 0.6), height * 0.25, height * 0.25 + 0.03, stemPhase, 5);
+      tube(b, [tip, tip.clone().add(new Vector3(0.003, 0.035, 0))], 0.0055, 0.001, Tile.YoungRubber, new Color(1.25, 0.7, 0.6), height * 0.25, height * 0.25 + 0.03, stemPhase, 5);
     }
   }
 
@@ -1097,19 +1155,19 @@ export class PlantBatch {
       const r0 = R * (0.1 + rng() * 0.4);
       const base = new Vector3(out.x * r0, soilY, out.z * r0);
       // Long upright petioles, splaying out from the rhizome.
-      const splay = 0.1 + rng() * 0.25;
-      const petLen = 0.12 + rng() * 0.12;
+      const splay = 0.15 + rng() * 0.3;
+      const petLen = 0.08 + rng() * 0.1;
       const petDir = out.clone().multiplyScalar(Math.sin(splay)).add(new Vector3(0, Math.cos(splay), 0));
       const petEnd = base.clone().addScaledVector(petDir, petLen);
       const phase = rng();
       tube(b, [base, base.clone().lerp(petEnd, 0.5), petEnd], 0.004, 0.003, Tile.Stem, WHITE, 0, petLen * 0.3, phase, 3);
-      const elev = 0.75 + rng() * 0.6;
+      const elev = 0.5 + rng() * 0.6;
       const dir = out.clone().multiplyScalar(Math.cos(elev)).add(new Vector3(0, Math.sin(elev), 0));
       const size = 0.8 + rng() * 0.4;
       const old = rng() < 0.2;
       blade(b, {
-        tile: Tile.Aspidistra, base: petEnd, dir, length: 0.4 * size, width: 0.055 * size,
-        droop: 2.2 + rng() * 2 + (old ? 1.5 : 0), fold: 0.22, curl: 0.05, twist: (rng() - 0.5) * 1.2,
+        tile: Tile.Aspidistra, base: petEnd, dir, length: 0.46 * size, width: 0.055 * size,
+        droop: 3 + rng() * 2 + (old ? 1.5 : 0), fold: 0.22, curl: 0.05, twist: (rng() - 0.5) * 1.2,
         nT: 12, nU: 4, tint: tintOf(rng, WHITE, 0.18, old ? 0.8 : 0), lever: petLen * 0.3, phase,
       });
     }
@@ -1117,33 +1175,35 @@ export class PlantBatch {
 
   private pothos(soilY: number, R: number): void {
     const b = this.leaves, rng = this.rng;
-    const vines = 6 + Math.floor(rng() * 3);
+    const vines = 8 + Math.floor(rng() * 3);
     const az0 = rng() * Math.PI * 2;
     for (let v = 0; v < vines; v++) {
       const az = az0 + v * GOLDEN * 2.0 + (rng() - 0.5) * 0.5;
       const out = new Vector3(Math.cos(az), 0, Math.sin(az));
-      const trailing = v >= 3;
+      const trailing = v >= 4;
       const pts: Vector3[] = [];
       const seg = 12;
+      const reach = 0.3 + rng() * 0.05;
+      const hang = 0.1 + (v % 3) * 0.08 + rng() * 0.06;
+      const rise = 0.18 + v * 0.06 + rng() * 0.08;
       for (let i = 0; i <= seg; i++) {
         const t = i / seg;
         let r: number, y: number;
         if (trailing) {
-          // Up out of the soil, over the rim, down the side of the pot.
-          const reach = 0.35 + rng() * 0.02;
-          const hang = 0.12 + (v % 3) * 0.1;
-          r = R * 0.3 + Math.min(1, t / reach) * R * 0.85 + Math.max(0, t - reach) * 0.08;
-          y = soilY + Math.sin(Math.min(1, t / reach) * Math.PI * 0.5) * 0.06 - Math.max(0, (t - reach) / (1 - reach)) * (0.06 + hang);
+          // Up out of the soil, over the rim, then down the pot's side, close to it.
+          const a = Math.min(1, t / reach), d = Math.max(0, (t - reach) / (1 - reach));
+          r = R * (0.3 + 0.8 * Math.sin(a * Math.PI * 0.5)) + d * 0.025;
+          y = soilY + Math.sin(a * Math.PI) * 0.05 + (a >= 1 ? 0.012 : 0) - d * (0.04 + hang);
         } else {
-          r = R * 0.2 + t * R * 0.5;
-          y = soilY + t * (0.25 + v * 0.07);
+          r = R * 0.15 + t * R * 0.55;
+          y = soilY + t * rise;
         }
         const wob = Math.sin(t * 7 + v) * 0.1;
         pts.push(new Vector3(Math.cos(az + wob) * r, y, Math.sin(az + wob) * r));
       }
       const phase = rng();
       tube(b, pts, 0.004, 0.003, Tile.Stem, WHITE, 0, trailing ? 0.12 : 0.08, phase, 3);
-      const leaves = trailing ? 7 : 5;
+      const leaves = trailing ? 9 : 7;
       for (let k = 0; k < leaves; k++) {
         const t = 0.15 + (k / leaves) * 0.85;
         const fi = t * seg, i0 = Math.min(seg - 1, Math.floor(fi));
@@ -1156,11 +1216,11 @@ export class PlantBatch {
         const petLen = 0.04 + rng() * 0.03;
         const petEnd = at.clone().addScaledVector(petDir, petLen);
         tube(b, [at, petEnd], 0.0025, 0.002, Tile.Stem, WHITE, t * 0.1, t * 0.1 + 0.02, phase, 3);
-        const size = (trailing ? 0.7 + (1 - t) * 0.3 : 1.0) * (0.85 + rng() * 0.3);
+        const size = (trailing ? 0.75 + (1 - t) * 0.3 : 1.0) * (0.85 + rng() * 0.3);
         const elev = 0.1 + rng() * 0.5;
         const dir = lateral.clone().addScaledVector(out, 1).normalize().multiplyScalar(Math.cos(elev)).add(new Vector3(0, Math.sin(elev), 0));
         blade(b, {
-          tile: Tile.Pothos, base: petEnd.clone().addScaledVector(dir, -0.02 * size), dir, length: 0.13 * size, width: 0.05 * size,
+          tile: Tile.Pothos, base: petEnd.clone().addScaledVector(dir, -0.02 * size), dir, length: 0.17 * size, width: 0.068 * size,
           droop: 2.5, fold: 0.18, curl: 0.04, twist: (rng() - 0.5) * 0.6,
           nT: 8, nU: 6, tint: tintOf(rng, WHITE, 0.15), lever: t * 0.1 + 0.02, phase: rng(),
         });
@@ -1192,7 +1252,7 @@ export class PlantBatch {
       const dir = out.clone().multiplyScalar(Math.cos(elev)).add(new Vector3(0, Math.sin(elev), 0));
       const size = 0.55 + f * 0.6;
       blade(b, {
-        tile: Tile.Succulent, base: new Vector3(out.x * 0.006, topY, out.z * 0.006), dir, length: 0.085 * size, width: 0.017 * size,
+        tile: Tile.Succulent, base: new Vector3(out.x * 0.006, topY, out.z * 0.006), dir, length: 0.1 * size, width: 0.02 * size,
         droop: 1.5, fold: 0.9, curl: 0, twist: 0, nT: 3, nU: 2, tint: tintOf(rng, WHITE, 0.12, f > 0.9 ? 0.6 : 0), lever: 0, phase: rng(),
       });
     }
@@ -1201,8 +1261,8 @@ export class PlantBatch {
   /** The foliage and pot meshes for this batch, casting and taking shadows. */
   build(): Mesh[] {
     const out: Mesh[] = [];
-    if (this.leaves.idx.length) out.push(new Mesh(this.leaves.geometry("aSway", 2, false), foliageMaterial()));
-    if (this.pots.idx.length) out.push(new Mesh(this.pots.geometry("aPot", 3, true), potMaterial()));
+    if (this.leaves.count) out.push(new Mesh(this.leaves.geometry("aSway", false), foliageMaterial()));
+    if (this.pots.count) out.push(new Mesh(this.pots.geometry("aPot", true), potMaterial()));
     for (const m of out) {
       m.castShadow = true;
       m.receiveShadow = true;

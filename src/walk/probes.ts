@@ -1,5 +1,6 @@
 /** Indirect light for the street: a dense irradiance volume down the lane,
- * after tokyo-platform's daylight.bin.
+ * after tokyo-platform's daylight.bin (which it bakes offline; this one is
+ * traced at runtime).
  *
  * Every half metre across and along the lane (and up the facades, coarser
  * above the shopfronts) the volume records an "ambient cube": the light
@@ -17,7 +18,7 @@
  * of nx side by side) and `ny * nz` tall (each z slice is ny rows). The
  * shader filters x and y in hardware and blends two slices for z.
  */
-import { DataTexture, DataUtils, HalfFloatType, LinearFilter, Mesh, RGBAFormat, Vector3, type Material, type Object3D, type Texture } from "three";
+import type { Material, Mesh, Object3D, Texture } from "three";
 
 /** The grid, in world metres. y levels are uneven: fine near the ground. */
 export const GRID = {
@@ -28,9 +29,6 @@ export const GRID = {
   step: 0.5,
   ys: [0.25, 0.75, 1.25, 1.75, 2.25, 2.75, 3.25, 3.75, 4.25, 4.75, 5.5, 6.5, 7.5, 8.5, 9.5, 10.5, 11.5, 12.5, 13.5, 14.5, 15.5],
 };
-export const PROBE_COUNT = GRID.nx * GRID.ys.length * GRID.nz;
-/** Six lobes of RGBA half floats per probe. */
-export const HALVES_PER_PROBE = 24;
 /** The atlas, in texels. */
 export const ATLAS_WIDTH = GRID.nx * 6;
 export const ATLAS_HEIGHT = GRID.ys.length * GRID.nz;
@@ -147,29 +145,8 @@ function patch(material: Material): void {
   material.needsUpdate = true;
 }
 
-/** Upload precomputed lobes (half floats in the atlas layout). */
-export function useProbeData(data: Uint16Array): void {
-  if (data.length !== PROBE_COUNT * HALVES_PER_PROBE) throw new Error(`probe data has ${data.length} values, expected ${PROBE_COUNT * HALVES_PER_PROBE}`);
-  const t = new DataTexture(data, ATLAS_WIDTH, ATLAS_HEIGHT, RGBAFormat, HalfFloatType);
-  t.minFilter = t.magFilter = LinearFilter;
-  t.needsUpdate = true;
-  useProbeTexture(t);
-}
-
 /** Point the materials at an atlas texture (gi.ts renders into one). */
 export function useProbeTexture(texture: Texture): void {
   probeUniforms.probeField.value = texture;
   probeUniforms.probeOn.value = 1;
 }
-
-/** World position of probe (ix, iy, iz). */
-export function probePosition(ix: number, iy: number, iz: number, out = new Vector3()): Vector3 {
-  return out.set(GRID.x0 + ix * GRID.step, GRID.ys[iy], GRID.z0 + iz * GRID.step);
-}
-
-/** Where lobe `lobe` of probe (ix, iy, iz) starts in the half-float array. */
-export function lobeOffset(ix: number, iy: number, iz: number, lobe: number): number {
-  return ((iz * GRID.ys.length + iy) * GRID.nx * 6 + lobe * GRID.nx + ix) * 4;
-}
-
-export const toHalf = DataUtils.toHalfFloat;

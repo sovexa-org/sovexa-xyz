@@ -21,7 +21,8 @@
  *   short and climbs out of the lit layer at once (a dark zenith); towards
  *   the horizon it is long and stays in the bright low air (a faint warm
  *   band), and the far deck dissolves into it with no fade hack.
- * - Below the horizon the same haze, darkening towards the ground.
+ * - Below the horizon the ray ends a short way off on the dark, wet city
+ *   floor: the horizon haze, falling within ~9 degrees to `groundShade`.
  *
  * Uses:
  * 1. `mesh`: the live, drifting sky. An inverted sphere that follows the
@@ -87,7 +88,8 @@ export interface CloudSkyOptions {
   hazeDensity?: number;
   /** Scale height of the haze's city lighting, metres. */
   hazeHeight?: number;
-  /** Below the horizon, relative to the horizon haze, at the nadir. */
+  /** Below the horizon (the dark street and city floor), relative to the
+   * horizon haze; reached about 9 degrees down. */
   groundShade?: number;
 }
 
@@ -224,13 +226,13 @@ const skyChunk = /* glsl */ `
 
     // Lit drizzle haze between the eye and the deck (closed-form integral of
     // an exponentially height-lit layer). Below the horizon the ray never
-    // reaches the deck and sees haze only, darkening towards the ground.
+    // reaches the deck: horizon haze, then the dark floor a short way off.
     float s = up > 0.0 ? dist : 1e5;
     float mu = max(up, 0.0);
     float kh = hazeDensity + mu / hazeHeight;
     vec3 inscatter = hazeGlow * (hazeDensity / kh) * (1.0 - exp(-kh * s));
     vec3 col = deck * exp(-hazeDensity * s) + inscatter;
-    if (up < 0.0) col *= mix(1.0, groundShade, smoothstep(0.0, -0.6, up));
+    if (up < 0.0) col *= mix(1.0, groundShade, smoothstep(0.0, -0.15, up));
 
     col *= intensity;
     col = clamp(col, 0.0, 4.0);
@@ -304,12 +306,12 @@ export function cloudSky(options: CloudSkyOptions = {}): CloudSky {
     billowShade: new Uniform(options.billowShade ?? 0.55),
     cloudTau: new Uniform(options.cloudTau ?? 24),
     cityGlow: new Uniform(options.cityGlow ?? new Color(0.026, 0.025, 0.029)),
-    twilight: new Uniform(options.twilight ?? new Color(0.0032, 0.0058, 0.0135)),
-    twilightHorizon: new Uniform(options.twilightHorizon ?? new Color(0.008, 0.0095, 0.018)),
-    hazeGlow: new Uniform(options.hazeGlow ?? new Color(0.048, 0.04, 0.038)),
+    twilight: new Uniform(options.twilight ?? new Color(0.003, 0.0056, 0.0145)),
+    twilightHorizon: new Uniform(options.twilightHorizon ?? new Color(0.0075, 0.0095, 0.0195)),
+    hazeGlow: new Uniform(options.hazeGlow ?? new Color(0.05, 0.04, 0.036)),
     hazeDensity: new Uniform(options.hazeDensity ?? 1 / 2000),
     hazeHeight: new Uniform(options.hazeHeight ?? 150),
-    groundShade: new Uniform(options.groundShade ?? 0.6),
+    groundShade: new Uniform(options.groundShade ?? 0.12),
   };
   const shared = {
     depthWrite: false,

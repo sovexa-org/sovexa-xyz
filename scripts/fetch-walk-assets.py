@@ -9,7 +9,8 @@ is used) and capped at 1024 px, so the whole lab stays a reasonable download.
 
 Not fetched here: the lane's people (public/walk/models/people/sam.glb), a CC0
 model from Innerscene that is downloaded by hand and optimised with
-gltf-transform; see CREDITS.md.
+gltf-transform; see CREDITS.md. The street's surface sets are not assets at
+all: src/walk/surfaces.ts generates them on the GPU at load.
 """
 import io
 import sys
@@ -18,24 +19,15 @@ import shutil
 import subprocess
 from pathlib import Path
 
-from PIL import Image, ImageEnhance
+from PIL import Image
 
 OUT = Path(__file__).resolve().parent.parent / "public" / "walk"
 API = "https://api.polyhaven.com/files/"
 
-MODELS = [
-    "exterior_aircon_unit", "rollershutter_door",
-    "metal_trash_can", "utility_box_01", "plastic_crate_01",
-    "trashbag", "rollershutter_window_01",
-    "potted_plant_02", "potted_plant_04", "fern_02", "planter_box_01", "planter_box_02", "planter_pot_clay",
-]
-# Surface sets: (asset, resolution).
-SURFACES = [
-    ("asphalt_02", "2k"), ("japanese_cedar_planks", "1k"), ("rectangular_facade_tiles", "1k"),
-    ("corrugated_iron", "1k"), ("grey_plaster_02", "1k"),
-]
-# The plaster photographs warm; the street wants a cooler render.
-DESATURATE = {"grey_plaster_02": 0.35}
+# The hard-surface props (air conditioner, shutters, bin, utility box, crate,
+# bag, planters, pot) are built in code by src/walk/propgen.ts, and the plants
+# by src/walk/plantgen.ts.
+MODELS: list[str] = []
 
 
 def get(url: str) -> bytes:
@@ -91,19 +83,6 @@ def model(asset: str) -> None:
     print("model", asset, sum(p.stat().st_size for p in folder.iterdir()) // 1024, "KiB")
 
 
-def surface(asset: str, res: str) -> None:
-    folder = OUT / "textures"
-    folder.mkdir(parents=True, exist_ok=True)
-    entry = files(asset)
-    for key, suffix in (("Diffuse", "diff"), ("nor_gl", "nor"), ("Rough", "rough")):
-        data = get(entry[key][res]["jpg"]["url"])
-        image = Image.open(io.BytesIO(data)).convert("RGB")
-        if suffix == "diff" and asset in DESATURATE:
-            image = ImageEnhance.Color(image).enhance(DESATURATE[asset])
-        image.save(folder / f"{asset}_{suffix}.jpg", "JPEG", quality=82, optimize=True)
-    print("surface", asset)
-
-
 if __name__ == "__main__":
     # With names given, fetch only those models (to add to an existing set).
     if len(sys.argv) > 1:
@@ -112,5 +91,3 @@ if __name__ == "__main__":
         raise SystemExit
     for name in MODELS:
         model(name)
-    for name, res in SURFACES:
-        surface(name, res)

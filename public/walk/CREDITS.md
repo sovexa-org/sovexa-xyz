@@ -2,19 +2,17 @@
 
 Every asset here is CC0. All but the people are from [Poly Haven](https://polyhaven.com/license),
 fetched and re-encoded by `scripts/fetch-walk-assets.py`. The sky and its environment light are
-procedural (`src/walk/sky.ts`), with no image asset.
+procedural (`src/walk/sky.ts`), with no image asset. So are the street's surface sets (asphalt,
+cedar planks, facade tiles, corrugated iron, plaster): `src/walk/surfaces.ts` renders them on the
+GPU at load. They replaced Poly Haven scans; their names (`asphalt_02` and so on) are kept only as ids.
 
-- Surfaces: [Asphalt 02](https://polyhaven.com/a/asphalt_02), [Japanese Cedar Planks](https://polyhaven.com/a/japanese_cedar_planks),
-  [Rectangular Facade Tiles](https://polyhaven.com/a/rectangular_facade_tiles), [Corrugated Iron](https://polyhaven.com/a/corrugated_iron),
-  [Grey Plaster 02](https://polyhaven.com/a/grey_plaster_02)
-- Models: [Exterior Aircon Unit](https://polyhaven.com/a/exterior_aircon_unit),
-  [Rollershutter Door](https://polyhaven.com/a/rollershutter_door), [Rollershutter Window 01](https://polyhaven.com/a/rollershutter_window_01),
-  [Metal Trash Can](https://polyhaven.com/a/metal_trash_can), [Utility Box 01](https://polyhaven.com/a/utility_box_01),
-  [Plastic Crate 01](https://polyhaven.com/a/plastic_crate_01),
-  [Trashbag](https://polyhaven.com/a/trashbag), [Potted Plant 02](https://polyhaven.com/a/potted_plant_02),
-  [Potted Plant 04](https://polyhaven.com/a/potted_plant_04), [Fern 02](https://polyhaven.com/a/fern_02),
-  [Planter Box 01](https://polyhaven.com/a/planter_box_01), [Planter Box 02](https://polyhaven.com/a/planter_box_02),
-  [Planter Pot Clay](https://polyhaven.com/a/planter_pot_clay)
+The potted plants (the ferns, the rubber plant, aspidistra and pothos pots, the succulents) are grown
+in code (`src/walk/plantgen.ts`), leaf textures included, with no model or image asset. They replace
+Poly Haven's Potted Plant 02, Potted Plant 04 and Fern 02 scans, in the same places.
+
+The hard-surface props (the air conditioners, roller shutters, bin, utility box, crate, rubbish bag,
+planter boxes and clay pot) are generated in code (`src/walk/propgen.ts`), with no model or image asset.
+They replace Poly Haven scans of the same names, which kept their sizes and placements.
 
 The lane's people are one CC0 model from elsewhere:
 

@@ -136,21 +136,9 @@ export function buildStreet(assets: Assets, scene: Scene): Street {
     const source = part ? assets.models[id].getObjectByName(part) : assets.models[id];
     const holder = new Group();
     if (!source) return holder;
+    // Clones share geometry and material: the hard-surface props (propgen.ts)
+    // are one opaque mesh each, so a placed prop costs one draw.
     const copy = source.clone(true);
-    // The air conditioner's grille materials (`*_02`) are flagged BLEND in the
-    // glTF, but their colour map is an opaque JPEG and their opacity is 1:
-    // they only look opaque. Transparent and double-sided, three draws them in
-    // two passes and bumps their version for each, re-resolving the program
-    // twice per draw; drawn opaque (still double-sided), they look the same.
-    if (id === "exterior_aircon_unit") {
-      copy.traverse((o) => {
-        const m = (o as Mesh).material as MeshStandardMaterial | undefined;
-        if (m?.transparent && m.opacity === 1 && !m.alphaMap) {
-          m.transparent = false;
-          m.depthWrite = true;
-        }
-      });
-    }
     copy.position.set(0, 0, 0);
     copy.rotation.set(0, 0, 0);
     holder.add(copy);

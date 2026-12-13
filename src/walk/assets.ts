@@ -9,25 +9,15 @@ import {
 } from "three";
 import { GLTFLoader } from "three/examples/jsm/loaders/GLTFLoader.js";
 import { surfaceSet } from "./surfaces";
+import { propModels, type PropId } from "./propgen";
 
 const BASE = "/walk/";
 
-export const MODEL_IDS = [
-  "exterior_aircon_unit",
-  "rollershutter_door",
-  "metal_trash_can",
-  "utility_box_01",
-  "plastic_crate_01",
-  "trashbag",
-  "rollershutter_window_01",
-  "potted_plant_02",
-  "potted_plant_04",
-  "fern_02",
-  "planter_box_01",
-  "planter_box_02",
-  "planter_pot_clay",
-] as const;
-export type ModelId = (typeof MODEL_IDS)[number];
+/** Poly Haven glTF models still shipped. The plants are grown in code
+ * (plantgen.ts, called from street.ts) and need no entry here. */
+export const MODEL_IDS = [] as const;
+/** glTF models, plus the hard-surface props built in code (propgen.ts). */
+export type ModelId = (typeof MODEL_IDS)[number] | PropId;
 
 export const SURFACE_IDS = ["asphalt_02", "japanese_cedar_planks", "rectangular_facade_tiles", "corrugated_iron", "grey_plaster_02"] as const;
 export type SurfaceId = (typeof SURFACE_IDS)[number];
@@ -41,8 +31,6 @@ export interface Surface {
 export interface Assets {
   models: Record<ModelId, Group>;
   surfaces: Record<SurfaceId, Surface>;
-  /** Baked irradiance probes, or null if the bake has not been run. */
-  light: Uint16Array | null;
 }
 
 /** A surface set with its own repeat. Clones share the GPU texture. */
@@ -68,19 +56,12 @@ export async function loadAssets(onProgress: (fraction: number) => void): Promis
   // Empty until World calls generateSurfaces() with its renderer.
   const surfaces = Object.fromEntries(SURFACE_IDS.map((id) => [id, surfaceSet(id)])) as Record<SurfaceId, Surface>;
 
-  // Skipped when baking, so the bake never reads its own stale output.
-  const bake = new URLSearchParams(location.search).has("bake");
-  const lightPromise = bake
-    ? Promise.resolve(null)
-    : fetch(`${BASE}light.bin`)
-        .then((r) => (r.ok ? r.arrayBuffer() : null))
-        .then((b) => (b ? new Uint16Array(b) : null))
-        .catch(() => null);
-
-  const [models, light] = await Promise.all([Promise.all(modelEntries), lightPromise]);
+  const models = await Promise.all(modelEntries);
+  const t0 = performance.now();
+  const props = propModels();
+  console.info(`walk: props generated in ${(performance.now() - t0).toFixed(0)} ms`);
   return {
-    models: Object.fromEntries(models) as Record<ModelId, Group>,
+    models: { ...(Object.fromEntries(models) as Record<(typeof MODEL_IDS)[number], Group>), ...props },
     surfaces,
-    light,
   };
 }
