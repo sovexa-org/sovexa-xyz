@@ -8,7 +8,8 @@ than they did before it. A change that only builds is not done.
 
 | Reference | The essential quality (not the implementation detail) |
 | --- | --- |
-| norio/tokyo-platform (real-time WebGL Tokyo) | Density at every scale: nothing is a bare plane at eye level. Light comes from many small warm and cool sources, and the dark between them is allowed to stay dark. Wet surfaces carry the image. |
+| norio/tokyo-platform (Kōenji Station at sunset, 2026 and a flooded 2126). Not a night or rain scene; a benchmark for craft | One key light plus a baked path-traced irradiance volume, with no fill lights, so the darks stay dark. Restrained post: bloom weight about 0.1, saturation below neutral (0.87), exposure about 1.08. Water optics: distance-damped ripples, fresnel, a darkened wet film. Scanned materials, world-space grime, heavy batching. |
+| Rain and night rendering: Lagarde "Water drop" (Remember Me), Tatarchuk ToyShop (SIGGRAPH 2006), Garg & Nayar rain streaks, Wronski AC IV, Cyberpunk 2077 GDC 2022 lighting | Rain is visible only where a light is behind it. Wet reflections are stretched vertically into coloured streaks. Porous surfaces darken when wet; sealed ones gloss. A clear brightness hierarchy: a few hot spots, a lot of true black. |
 | Night photos of Tokyo backstreets (yokochō, shōtengai side lanes) | Clutter is functional: meters, pipes, AC units, mailboxes, crates, bikes. Signage is layered, mostly hand-made and partly unlit. Wires cut the sky. |
 | Rain cinematography | Rain shows only where it is backlit. Streaks are thin and faint; the ground (ripples, mirror-like puddles, reflected neon) sells the rain more than the drops do. |
 | Retail at night | A shop window is lit by spots: pools on the product, walls falling off, the glass visible through reflections and droplets. |
@@ -64,5 +65,12 @@ a temporary pre-tick and revert it.
   per-frame cost (pedestrians.ts, in progress).
 - The GI bake predates facade detail, shopfronts, signage and the gallery
   rework; rebake after the above lands.
+- From the reference gap analysis, ranked by visual impact:
+  1. Murky mid-tones with no true darks: the hemisphere fill, a stale bake, and lamps that clip the ground to white.
+  2. Post too glowy and saturated: bloom about 0.7, saturation 1.05, plus the halo, the mist and the purple sky stacking up.
+  3. Rain visible against dark walls and sky.
+  4. Reflections form broad white sheets instead of vertical coloured streaks, and the pavements don't read as wet.
+  5. Big walls lack low-frequency run-off stains.
+  6. Signs are uniformly bright and pristine.
 - The far cross street overlaps the gallery volume around z -46…-55. It can't
   be seen from inside the lane.
