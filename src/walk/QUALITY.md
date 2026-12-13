@@ -73,8 +73,9 @@ and wet-paint gloss).
 
 Still open:
 - Rain is faint where no lamp is ahead (by design). Watch it on a real GPU.
-- At full stride the trench skirt clips the forward thigh a little, and its
-  hem is slightly wavy. With only one free model, every person is male.
+- With only one free model, every person is male. (The trench clipping and
+  wavy hem are fixed: smooth skin-weight falloff, a level oval hem, and
+  clearance driven by leg capsules. Hem RMS 34 to 14 mm.)
 - Ground-floor rust on corrugated walls starts with a hard edge at the white floor band.
 - Check the corrugation glints for shimmer in motion on a real GPU.
 - The far cross street overlaps the gallery volume around z -46…-55. It can't
