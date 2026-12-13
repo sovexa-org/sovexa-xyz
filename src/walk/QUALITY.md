@@ -81,3 +81,31 @@ Still open:
 - The far cross street overlaps the gallery volume around z -46…-55. It can't
   be seen from inside the lane.
 - The "push rbp" road text is a placeholder.
+
+### Validation sweep (after v38: tiers, phone, ultrawide, motion, CPU profile)
+
+SwiftShader in a container, so CPU-side counts only. Ranked:
+1. Shader compile hitch when the first person appears (7 programs compile
+   mid-walk). Cause: the warm-up compile runs before the people model loads.
+2. Transparent double-sided aircon, umbrella and vinyl materials bump their
+   version twice per draw, so their programs are re-resolved every draw.
+3. Every material's program is re-resolved about once per frame
+   (3–4 MB of garbage per frame). Suspected cause: the light state flips
+   between the reflection pass and the main pass.
+4. Low keeps High's draws (about 1,900), lights (30) and full-scene
+   reflection. Low only changes resolution, MSAA, post and rain counts.
+5. Rain nearly vanishes at Low (pixel ratio 0.5–0.75 and no MSAA).
+6. No anti-aliasing at Low.
+7. The coin laundry (z -28…-35) is a flat, blown-out canvas. No view covers it.
+8. The lane-end shop is a grey box, and the door at (-2.4, -44) is near-white.
+9. Portrait phones see a ~35° horizontal tunnel (vertical FOV fixed at 68°).
+10. Ultrawide stretches at 116° horizontal FOV.
+11. One blank High frame at 2560×1080 that didn't reproduce. Retest on a real GPU.
+12. Per-frame allocations in `junction.ts` `tick()` and the skin path.
+13. Warning on every load: "PCFSoftShadowMap removed".
+14. Pedestrian LOD at 12 m switches hard, with no hysteresis.
+15. Intro: dots in the font vanish at 1× DPR, the phone card has no margin,
+    and the copy says "blue hour" at full night.
+
+Passed: no NaN or black areas in any tier, no shader or page errors, collision
+slides cleanly, head bob is subtle, and people keep clear of the player.
