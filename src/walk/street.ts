@@ -56,6 +56,7 @@ import { drizzle } from "./rain";
 import { drips, type DripEdge } from "./drips";
 import { steam } from "./steam";
 import { groundClutter } from "./clutter";
+import { rainyProps } from "./umbrellas";
 import { bicycle, menuBoard } from "./props";
 import { LAMP_Y, utilityPoles } from "./poles";
 import { weathered } from "./weathering";
@@ -981,6 +982,7 @@ export function buildStreet(assets: Assets, scene: Scene): Street {
   const rain = drizzle(halos, STREET.half - 0.15);
   // Grates, manholes, patched asphalt, wet litter, leaves and weeds.
   root.add(groundClutter());
+  root.add(rainyProps());
   const plume = steam(vents);
   root.add(plume.mesh);
   root.add(rain.lines);

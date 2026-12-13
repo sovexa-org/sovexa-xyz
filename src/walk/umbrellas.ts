@@ -180,7 +180,7 @@ function flatPolygon(points: Vector2[], y: number): BufferGeometry {
   for (let i = 0; i < points.length; i++) idx.push(0, 1 + ((i + 1) % points.length), 1 + i);
   const g = new BufferGeometry();
   g.setAttribute("position", new Float32BufferAttribute(pos, 3));
-  g.setAttribute("uv", new Float32BufferAttribute(new Array((points.length + 1) * 2).fill(0), 2));
+  g.setAttribute("uv", new Float32BufferAttribute(new Float32Array((points.length + 1) * 2), 2));
   g.setIndex(idx);
   g.computeVertexNormals();
   return g;
@@ -325,7 +325,8 @@ function umbrella(b: Batch, m: Matrix4, o: UmbrellaSpec, rng: Rng): (s: number, 
   }
   hook.push(new Vector3(0.076, top + 0.085, 0));
   const handle = bent(hook, 0.012, 20, 6);
-  const hm = sub(new Matrix4().makeRotationY(rng() * Math.PI * 2));
+  // The hook turned away from the wall (+x), the way it gets dropped in.
+  const hm = sub(new Matrix4().makeRotationY((rng() - 0.5) * Math.PI));
   if (o.handle === "clear") b.add("vinyl", handle, "#dfe8ec", hm);
   else b.add("plastic", handle, o.handle === "white" ? "#eeeeea" : "#2b211b", hm);
   // The strap and its snap, around a folded one.
@@ -400,7 +401,7 @@ function roundStand(b: Batch, lx: number, lz: number, rng: Rng, specs: UmbrellaS
 /** An open umbrella left upside down by the wall, tipped onto its rim, with
  * rain standing in the bowl. */
 function forgottenUmbrella(b: Batch, lx: number, lz: number, rng: Rng): void {
-  const spec: UmbrellaSpec = { open: 0.95, rib: 0.44, fabric: null, handle: "white", strap: false, twist: 0 };
+  const spec: UmbrellaSpec = { open: 0.95, rib: 0.41, fabric: null, handle: "white", strap: false, twist: 0 };
   // Tip it along the street, the handle leaning a little toward the wall.
   const rx = 0.36, rz = 0.06;
   const m0 = T(0, 0, 0, rx, 0, rz);
@@ -467,7 +468,10 @@ function coveredScooter(b: Batch, cx: number, rng: Rng): void {
     let best = Infinity, bu = u0;
     for (let u = u0 - 0.08; u <= u0 + 0.08; u += 0.004) {
       const y = surf(u, 0.5).y;
-      if (y < best) (best = y), (bu = u);
+      if (y < best) {
+        best = y;
+        bu = u;
+      }
     }
     const level = best + 0.016;
     const reach = (step: (t: number) => Vector3) => {
@@ -551,7 +555,7 @@ function crate(b: Batch, m: Matrix4, color: string, rng: Rng, fill: number): voi
 }
 
 function crateStack(b: Batch, rng: Rng): void {
-  const lx = 0.22, y0 = ground(lx);
+  const lx = 0.245, y0 = ground(lx);
   const colors = ["#c79a1e", "#a8322a", "#2f6a46"].sort(() => rng() - 0.5);
   crate(b, T(lx, y0, -0.23, 0, range(rng, -0.03, 0.03)), colors[0], rng, 0.85);
   crate(b, T(lx, y0, 0.23, 0, range(rng, -0.03, 0.03)), colors[1], rng, 0.75);
@@ -618,7 +622,7 @@ function cardboard(b: Batch, rng: Rng): void {
  * its sags, two concrete blocks weighing down the hem. */
 function tarp(b: Batch, rng: Rng): void {
   const seed = Math.floor(rng() * 1000);
-  const X0 = 0.06, X1 = 0.56, Z = 0.48, rc = 0.05;
+  const X0 = 0.09, X1 = 0.56, Z = 0.48, rc = 0.05;
   const sd = (x: number, z: number) => {
     const qx = Math.abs(x - (X0 + X1) / 2) - ((X1 - X0) / 2 - rc), qz = Math.abs(z) - (Z - rc);
     return Math.hypot(Math.max(qx, 0), Math.max(qz, 0)) + Math.min(Math.max(qx, qz), 0) - rc;
@@ -631,7 +635,7 @@ function tarp(b: Batch, rng: Rng): void {
     const t = Math.pow(smooth(-0.02, 0.17, d), 0.8);
     return top + (ground(x) + 0.004 - top) * t;
   };
-  const GX0 = 0.02, GX1 = 0.75, GZ = 0.66;
+  const GX0 = 0.07, GX1 = 0.74, GZ = 0.66;
   const blue = new Color("#2457b5");
   const g = sheet(48, 80, (u, v) => {
     let x = GX0 + (GX1 - GX0) * u, z = -GZ + 2 * GZ * v;
@@ -676,9 +680,9 @@ const POT = new LatheGeometry(
 );
 
 function potRow(b: Batch, rng: Rng): void {
-  const lx = 0.18, y0 = ground(lx);
-  b.add("matte", new BoxGeometry(0.3, 0.14, 1.1), "#8e8d88", T(lx, y0 + 0.07, 0));
-  b.add("matte", new BoxGeometry(0.3, 0.012, 1.1), "#6f6e69", T(lx, y0 + 0.14, 0));
+  const lx = 0.19, y0 = ground(lx);
+  b.add("matte", new BoxGeometry(0.26, 0.14, 1.1), "#8e8d88", T(lx, y0 + 0.07, 0));
+  b.add("matte", new BoxGeometry(0.26, 0.012, 1.1), "#6f6e69", T(lx, y0 + 0.14, 0));
   const top = y0 + 0.146;
   const greens = ["#3f6b34", "#4f7d3a", "#2f5a2e", "#5c8a43"];
   const pots = ["#a4553a", "#1e1e1e", "#3a5a3d", "#d9d6cc", "#9a4a32"];
@@ -852,29 +856,29 @@ function build(seed: number): Batch {
   // Izakaya (left, z 1..-5): its door runs z -0.3..-3.7, the downpipe stands
   // at z 0.58; the stand goes between.
   b.begin(-1, 0.12);
-  squareStand(b, 0.185, 0, rng, [vinylSpec(rng), vinylSpec(rng), vinylSpec(rng), vinylSpec(rng, range(rng, 0.22, 0.3)), darkSpec(rng, "#141416"), vinylSpec(rng)]);
+  squareStand(b, 0.195, 0, rng, [vinylSpec(rng), vinylSpec(rng), vinylSpec(rng), vinylSpec(rng, range(rng, 0.22, 0.3)), darkSpec(rng, "#141416"), vinylSpec(rng)]);
   b.end();
 
   // Kissa (right, z -4..-11): door z -5.8..-9.2, the vending lot's box ends at -3.7.
   b.begin(1, -5.0);
-  squareStand(b, 0.185, 0, rng, [vinylSpec(rng), vinylSpec(rng, range(rng, 0.2, 0.28)), darkSpec(rng, "#1b2335"), vinylSpec(rng), vinylSpec(rng)]);
+  squareStand(b, 0.195, 0, rng, [vinylSpec(rng), vinylSpec(rng, range(rng, 0.2, 0.28)), darkSpec(rng, "#1b2335"), vinylSpec(rng), vinylSpec(rng)]);
   b.end();
 
   // Ramen (left, z -17..-22): a bucket stand between the downpipe (z -17.42)
   // and the door (from z -17.8).
   b.begin(-1, -17.63);
-  roundStand(b, 0.185, 0, rng, [vinylSpec(rng), vinylSpec(rng, 0.24), vinylSpec(rng), darkSpec(rng, "#1f2a22")]);
+  roundStand(b, 0.19, 0, rng, [vinylSpec(rng), vinylSpec(rng, 0.24), vinylSpec(rng), darkSpec(rng, "#1f2a22")]);
   b.end();
 
   // Left, z 4.3: under the residential letterboxes (from y 0.95), past the pole.
   b.begin(-1, 4.3);
-  forgottenUmbrella(b, 0.42, 0, rng);
+  forgottenUmbrella(b, 0.43, 0, rng);
   b.end();
 
   // Left, z -40.3..-42: residential frontage between the plant pots (to -39.5)
   // and the letterbox bank by the far pole (from -42.8).
   b.begin(-1, -41.15);
-  coveredScooter(b, 0.4, rng);
+  coveredScooter(b, 0.42, rng);
   b.end();
 
   // Right, z -35.3..-37.2: shutters, between the parked bicycle and the downpipe.

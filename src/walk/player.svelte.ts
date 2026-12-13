@@ -17,6 +17,7 @@
  * `camera.position.set(player.x, player.y, player.z); camera.rotation.set(player.pitch, player.yaw, 0)`
  * still works, just without the sideways sway, nod and roll. */
 import { BOUNDS, EYE, START, colliders, type Box } from "./layout";
+import { rainyPropColliders } from "./umbrellas";
 
 const RADIUS = 0.35;
 /** A relaxed stroll, and an unhurried jog with Shift (m/s). */
@@ -65,7 +66,10 @@ export class Player {
   private strafe = 0;
   private time = 0;
   private readonly keys = new Set<string>();
-  private readonly boxes: Box[] = colliders();
+  private readonly boxes: Box[] = [
+    ...colliders(),
+    ...rainyPropColliders().map(([minX, minZ, maxX, maxZ]) => ({ minX, minZ, maxX, maxZ })),
+  ];
   /** Analog input from the touch stick, -1..1 on each axis. */
   stick = { x: 0, y: 0 };
   bob = $state(true);
