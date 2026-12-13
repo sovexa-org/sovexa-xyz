@@ -63,6 +63,15 @@ float windGust(float t, vec3 p) {
 }
 `;
 
+/** CPU twin of `windGust`, for objects swung from script (lanterns). */
+export function gustAt(t: number, x: number, z: number): number {
+  const u = t * 0.31 + z * 0.045 + x * 0.012;
+  const n = 0.5 * Math.sin(u) + 0.3 * Math.sin(u * 2.13 + 1.7) + 0.2 * Math.sin(u * 4.37 + 0.6);
+  const k = Math.min(1, Math.max(0, (n + 0.25) / 1.1));
+  const g = k * k * (3 - 2 * k);
+  return g * g * (0.75 + 0.25 * Math.sin(t * 1.9 + z * 0.3));
+}
+
 // ---- the shops -----------------------------------------------------------
 
 type Rng = () => number;

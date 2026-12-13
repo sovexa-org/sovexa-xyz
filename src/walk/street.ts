@@ -57,7 +57,7 @@ import { drips, type DripEdge } from "./drips";
 import { steam } from "./steam";
 import { groundClutter } from "./clutter";
 import { rainyProps } from "./umbrellas";
-import { noren } from "./noren";
+import { gustAt, noren } from "./noren";
 import { tickUpperFloorLife, upperFloorLife } from "./balconies";
 import { paintMaterial, stopMarking } from "./roadpaint";
 import { bicycle, menuBoard } from "./props";
@@ -274,18 +274,29 @@ export function buildStreet(assets: Assets, scene: Scene): Street {
     }
     return new LatheGeometry(pts, 28);
   })();
+  // A lantern hangs from its top ring: the group's origin is the hook, so
+  // rotating the group swings it like a pendulum rather than spinning it.
   const lantern = (text: string, scale: number, paper?: string) => {
     const g = new Group();
+    const drop = -0.5 * scale * 1.35;
     const body = new Mesh(lanternGeo, emissive(lanternSkin(text, paper), 2.2));
     body.scale.set(scale, scale * 1.35, scale);
+    body.position.y = drop;
     g.add(body);
     for (const y of [-0.5, 0.5]) {
       const ring = new Mesh(new CylinderGeometry(0.075, 0.075, 0.05, 20), blackWire);
-      ring.position.y = y * scale * 1.35;
+      ring.position.y = drop + y * scale * 1.35;
       ring.scale.setScalar(scale / 0.42);
       g.add(ring);
     }
     return g;
+  };
+  // Swing in the lane's shared gusts: pushed down-lane (toward -z) by puffs,
+  // with a damped pendulum wobble on top. Longer drops swing slower.
+  const swing = (l: Group, phase: number, amp: number, freq: number) => (t: number) => {
+    const g = gustAt(t, l.position.x, l.position.z);
+    l.rotation.x = -amp * (0.6 * g + (0.35 + 0.5 * g) * Math.sin(freq * t + phase) + 0.12 * Math.sin(1.73 * freq * t + 2 * phase));
+    l.rotation.z = amp * (0.3 + 0.4 * g) * Math.sin(0.91 * freq * t + 1.3 * phase + 1);
   };
 
   for (const lot of LOTS) {
@@ -486,10 +497,10 @@ export function buildStreet(assets: Assets, scene: Scene): Street {
       if (lot.kind === "izakaya" || lot.kind === "yakitori") {
         for (const x of [-doorW / 2 - 0.35, doorW / 2 + 0.35]) {
           const l = lantern(lot.kind === "izakaya" ? "酒" : "焼鳥", 0.42);
-          l.position.set(x, 2.15, 0.45);
+          l.position.set(x, 2.15 + 0.5 * 0.42 * 1.35, 0.45);
           group.add(l);
           const phase = rand() * 6;
-          animated.push((t) => (l.rotation.z = 0.03 * Math.sin(t * 0.9 + phase)));
+          animated.push(swing(l, phase, 0.05, 3.2));
         }
         const glow = new PointLight("#ff6a3a", 4, 7, 1.8);
         glow.position.copy(local(0, 2.1, 0.9));
@@ -736,10 +747,10 @@ export function buildStreet(assets: Assets, scene: Scene): Street {
       const t = i / n;
       const p = new Vector3().lerpVectors(a, b, t).add(new Vector3(0, -0.6 * 4 * t * (1 - t), 0));
       const l = lantern(i % 2 ? "祭" : "", 0.16, i % 2 ? "#e23a24" : "#f6efe0");
-      l.position.copy(p).add(new Vector3(0, -0.2, 0));
+      l.position.copy(p).add(new Vector3(0, -0.2 + 0.5 * 0.16 * 1.35, 0));
       root.add(l);
       const phase = rand() * 6;
-      animated.push((time) => (l.rotation.x = 0.06 * Math.sin(time * 1.1 + phase)));
+      animated.push(swing(l, phase, 0.09, 4.2));
     }
     const glow = new PointLight("#ff9a5a", 2.2, 7, 1.8);
     glow.position.set(0, 3.7, gz + 0.3);
