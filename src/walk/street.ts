@@ -248,7 +248,7 @@ export function buildStreet(assets: Assets, scene: Scene): Street {
     m.rotation.z = Math.PI;
   }
   // Gutters along the facades.
-  const gutter = new MeshStandardMaterial({ ...tiled(sf.grey_plaster_02, 0.2, ROAD_L / 2), color: "#77797c", roughness: 0.8 });
+  const gutter = new MeshStandardMaterial({ ...tiled(sf.grey_plaster_02, 0.2, ROAD_L / 2), color: "#77797c", roughness: 0.35 });
   for (const s of [-1, 1]) {
     const g = new Mesh(new BoxGeometry(0.32, 0.04, ROAD_L), gutter);
     g.position.set(s * (STREET.half - 0.16), 0.02, ROAD_CZ);

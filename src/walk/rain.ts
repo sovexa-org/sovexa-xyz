@@ -150,7 +150,7 @@ const vertex = /* glsl */ `
       float d2 = dot(l, l);
       float forward = max(dot(view, l * inversesqrt(d2)), 0.0);
       // Mostly forward scatter, with a faint side glint off the drop.
-      float phase = 0.015 + 1.1 * pow(forward, 6.0) + 5.0 * pow(forward, 40.0);
+      float phase = 0.035 + 1.1 * pow(forward, 6.0) + 5.0 * pow(forward, 40.0);
       light += lightColor[i] * phase / (d2 + 0.4);
     }
     vLight = light;

@@ -716,6 +716,15 @@ export function gallery(o: GalleryOptions): Gallery {
     depthWrite: false,
     envMapIntensity: 2.6,
   });
+  // Steep bead normals at grazing angles can drive the near-mirror specular to
+  // NaN, which the post chain's sanitize pass turns into black specks: keep
+  // the additive layer finite and non-negative.
+  sheen.onBeforeCompile = (s) => {
+    s.fragmentShader = s.fragmentShader.replace(
+      "#include <dithering_fragment>",
+      "#include <dithering_fragment>\n  vec3 sheenC = gl_FragColor.rgb;\n  if (!(sheenC.r == sheenC.r) || !(sheenC.g == sheenC.g) || !(sheenC.b == sheenC.b)) sheenC = vec3(0.0);\n  gl_FragColor = vec4(clamp(sheenC, 0.0, 16.0), gl_FragColor.a);",
+    );
+  };
   const filmMesh = new Mesh(glassGeo, film);
   filmMesh.renderOrder = 1;
   const sheenMesh = new Mesh(glassGeo, sheen);
