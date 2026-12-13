@@ -299,6 +299,7 @@ export class QualityMonitor {
   private sinceChange = 0;
   private sinceUp = Number.POSITIVE_INFINITY;
   private sinceCheck = 0;
+  private upAfter: number;
   private readonly o: Required<MonitorOptions>;
 
   constructor(
@@ -310,6 +311,7 @@ export class QualityMonitor {
     this.tier = tier;
     this.pinned = pinned;
     this.o = { slowMs: 24, verySlowMs: 40, fastMs: 12, fastGpuMs: 8, downAfter: 3, upAfter: 10, cooldown: 4, ...options };
+    this.upAfter = this.o.upAfter;
   }
 
   /**
@@ -342,10 +344,12 @@ export class QualityMonitor {
 
     const i = TIERS.indexOf(this.tier);
     if ((this.slowFor >= this.o.downAfter || this.verySlowFor >= this.o.downAfter) && i > 0) {
-      // Stepped up and straight back down: that tier is out of reach here.
-      if (this.sinceUp < 20) this.ceiling = TIERS[i - 1];
+      // Stepped up and soon back down: that tier is out of reach here. Any
+      // later fall after a step up also makes the next step up wait longer.
+      if (this.sinceUp < 60) this.ceiling = TIERS[i - 1];
+      else if (Number.isFinite(this.sinceUp)) this.upAfter *= 2;
       this.move(TIERS[i - 1]);
-    } else if (this.fastFor >= this.o.upAfter && i < TIERS.indexOf(this.ceiling)) {
+    } else if (this.fastFor >= this.upAfter && i < TIERS.indexOf(this.ceiling)) {
       this.sinceUp = 0;
       this.move(TIERS[i + 1]);
     }

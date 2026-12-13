@@ -18,6 +18,7 @@
   import { cloudSky } from "./sky";
   import { citySkyline } from "./skyline";
   import { junctions } from "./junction";
+  import { lanePeople } from "./pedestrians";
   import { SanitizeEffect } from "./sanitize";
   import { buildStreet } from "./street";
   import { rainControl } from "./rain";
@@ -70,7 +71,9 @@
   const skyline = citySkyline();
   // Cross streets past both ends of the lane, with signals and traffic.
   const junction = junctions();
-  if (!new URLSearchParams(location.search).has("bake")) scene.add(sky.mesh, skyline.group, junction.group);
+  // A few people under umbrellas running errands along the lane.
+  const people = lanePeople();
+  if (!new URLSearchParams(location.search).has("bake")) scene.add(sky.mesh, skyline.group, junction.group, people.group);
   let skyClock = 0;
 
   // Baked bounce light replaces the flat sky fill wherever it is available.
@@ -122,7 +125,7 @@
   function captureStreet(): void {
     const cube = new WebGLCubeRenderTarget(256, { type: HalfFloatType });
     const eye = new CubeCamera(0.05, 120, cube);
-    const hidden = [...lab.transient, ...junction.transient];
+    const hidden = [...lab.transient, ...junction.transient, ...people.transient];
     const done: { z: number; texture: Texture }[] = [];
     const spots = [2, -16, -34];
     const next = () => {
@@ -270,7 +273,7 @@
       scene.remove(lab.root);
       composer.dispose();
       sky.dispose();
-      scene.remove(skyline.group, junction.group);
+      scene.remove(skyline.group, junction.group, people.group);
       skyline.dispose();
       envTarget.dispose();
       for (const c of captures) c.texture.dispose();
@@ -304,6 +307,7 @@
     sky.update(skyClock);
     skyline.update(skyClock);
     junction.tick(skyClock, dt, camera.position);
+    people.tick(skyClock, dt, player.x, player.z);
     if (captures.length) {
       let best = captures[0];
       for (const c of captures) if (Math.abs(c.z - player.z) < Math.abs(best.z - player.z)) best = c;

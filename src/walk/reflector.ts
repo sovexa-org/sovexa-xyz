@@ -419,6 +419,19 @@ export function reflective(material: MeshStandardMaterial, reflector: Reflector,
   const uniforms = (reflector.material as unknown as { uniforms: { textureMatrix: { value: Matrix4 } } }).uniforms;
   const texture: Texture = reflector.getRenderTarget().texture;
   wet.puddles.colorSpace = NoColorSpace;
+  // The road lies in the mirror plane and samples the reflection, so drawing
+  // it into that same reflection is a framebuffer feedback loop the browser
+  // rejects every frame. Leave it out of the mirrored view.
+  const mirror = reflector.onBeforeRender;
+  reflector.onBeforeRender = function (this: Reflector, ...args: Parameters<Reflector["onBeforeRender"]>) {
+    const was = material.visible;
+    material.visible = false;
+    try {
+      mirror.apply(this, args);
+    } finally {
+      material.visible = was;
+    }
+  };
   material.onBeforeCompile = (shader) => {
     shader.uniforms.reflMatrix = uniforms.textureMatrix;
     shader.uniforms.reflMap = { value: texture };
