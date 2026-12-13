@@ -53,6 +53,7 @@ import { floorReflection, reflective } from "./reflector";
 import { drizzle } from "./rain";
 import { bicycle, menuBoard, plants } from "./props";
 import { weathered } from "./weathering";
+import { Kit, balcony, entrance, facadeMaterials, piers, rooftop, services, slidingWindow } from "./facade";
 import { helix, sponge, trefoil } from "./specimens";
 import {
   blockDecal,
@@ -170,6 +171,7 @@ export function buildStreet(assets: Assets, scene: Scene): Street {
   const glass = new MeshPhysicalMaterial({ color: "#ffffff", roughness: 0.03, transparent: true, opacity: 0.1, envMapIntensity: 1.5, depthWrite: false });
   const paint = new MeshStandardMaterial({ color: "#e8e6dd", roughness: 0.6, polygonOffset: true, polygonOffsetFactor: -2 });
   const chrome = new MeshPhysicalMaterial({ color: "#f2f2f4", metalness: 1, roughness: 0.07, clearcoat: 0.6 });
+  const FM = facadeMaterials({ aluminium, concrete, darkMetal, pvc, blackWire });
   const emissive = (map: Texture, intensity = 1.6, color = "#ffffff") =>
     new MeshStandardMaterial({ color: "#000000", emissive: new Color(color), emissiveMap: map, emissiveIntensity: intensity, roughness: 0.4 });
 
@@ -315,63 +317,55 @@ export function buildStreet(assets: Assets, scene: Scene): Street {
 
     // Downpipe at one edge.
     const pipe = new Mesh(new CylinderGeometry(0.05, 0.05, H), pvc);
-    pipe.position.set(-L / 2 + 0.15, H / 2, 0.08);
+    pipe.position.set(-L / 2 + 0.42, H / 2, 0.08);
     group.add(shadowed(pipe));
 
-    // Upper floors: windows, some with balconies and air-conditioner units.
+    // Upper floors: framed sliding windows, balconies, air-conditioner units.
+    const kit = new Kit();
+    const masonry = lot.facade !== "iron";
+    if (masonry && lot.facade !== "cedar") piers(kit, FM, L, H);
+    rooftop(kit, FM, L, H, rand);
+    const count = Math.max(1, Math.floor((L - 0.6) / 1.9));
     for (let f = 1; f < lot.floors; f++) {
-      const count = Math.max(1, Math.floor((L - 0.6) / 1.9));
-      const balcony = lot.kind === "residential" && rand() < 0.6;
+      const balc = lot.kind === "residential" && rand() < 0.6;
+      if (balc) balcony(kit, FM, L, f * FLOOR, count, rand);
       for (let i = 0; i < count; i++) {
         const x = -L / 2 + (L / count) * (i + 0.5);
-        const y = f * FLOOR + 1.45;
-        const recess = new Mesh(new BoxGeometry(1.32, 1.22, 0.12), darkMetal);
-        recess.position.set(x, y, 0.0);
-        group.add(recess);
+        // Behind a balcony the opening is a full-height sliding door.
+        const w = balc ? 1.5 : 1.2, h = balc ? 2.05 : 1.1;
+        const y = balc ? f * FLOOR + 0.16 + h / 2 + 0.02 : f * FLOOR + 1.45;
         const lit = windowGlow(Math.floor(rand() * 100000));
-        const pane = new Mesh(new PlaneGeometry(1.2, 1.1), lit ? emissive(lit, 1.1) : darkGlass);
-        pane.position.set(x, y, 0.065);
+        const pane = new Mesh(new PlaneGeometry(w - 0.06, h - 0.06), lit ? emissive(lit, 1.1) : darkGlass);
+        pane.position.set(x, y, 0.02);
         group.add(pane);
-        const mullion = new Mesh(new BoxGeometry(0.035, 1.1, 0.02), aluminium);
-        mullion.position.set(x, y, 0.075);
-        group.add(mullion);
-        // A concrete sill that sheds the rain streaks below it.
-        const sill = new Mesh(new BoxGeometry(1.45, 0.06, 0.16), concrete);
-        sill.position.set(x, y - 0.62, 0.08);
-        group.add(shadowed(sill));
+        slidingWindow(kit, FM, {
+          x, y, w, h,
+          surround: masonry && !balc,
+          sill: !balc,
+          grille: !balc && (f === 1 ? rand() < 0.6 : rand() < 0.2),
+          hood: !balc && masonry && rand() < 0.45,
+        });
         if (lit && rand() < 0.25) {
           const glow = new PointLight(rand() < 0.5 ? "#ffcf8a" : "#cfe3ff", 0.6, 4, 2);
           glow.position.copy(local(x, y, 0.6));
           root.add(glow);
         }
-        if (!balcony && rand() < 0.35) {
+        if (balc && i === count - 1) {
+          const ac = model("exterior_aircon_unit", "exterior_aircon_unit");
+          ac.scale.setScalar(0.62);
+          ac.position.set(x + w / 2 + 0.05 > L / 2 - 0.5 ? x - w / 2 - 0.3 : x + w / 2 + 0.35, f * FLOOR + 0.16, 0.45);
+          group.add(ac);
+        } else if (!balc && rand() < 0.35) {
           const ac = model("exterior_aircon_unit", rand() < 0.5 ? "exterior_aircon_unit" : "exterior_aircon_unit_rusted");
           ac.scale.setScalar(0.62);
-          ac.position.set(x + (rand() - 0.5) * 0.4, f * FLOOR + 0.25, 0.22);
+          ac.position.set(x + (rand() - 0.5) * 0.4, f * FLOOR + 0.25, 0.3);
           group.add(ac);
-          const bracket = new Mesh(new BoxGeometry(0.6, 0.03, 0.45), darkMetal);
-          bracket.position.set(ac.position.x, f * FLOOR + 0.23, 0.22);
-          group.add(bracket);
+          kit.box(darkMetal, 0.6, 0.03, 0.5, ac.position.x, f * FLOOR + 0.23, 0.27);
+          for (const sx of [-0.27, 0.27]) kit.box(darkMetal, 0.03, 0.3, 0.03, ac.position.x + sx, f * FLOOR + 0.08, 0.05);
         }
-      }
-      if (balcony) {
-        const slab = new Mesh(new BoxGeometry(L - 0.3, 0.14, 0.9), roofMat);
-        slab.position.set(0, f * FLOOR + 0.07, 0.45);
-        group.add(shadowed(slab));
-        const rail = new Mesh(new BoxGeometry(L - 0.3, 0.04, 0.04), aluminium);
-        rail.position.set(0, f * FLOOR + 1.05, 0.88);
-        group.add(rail);
-        for (let x = -L / 2 + 0.25; x <= L / 2 - 0.2; x += 0.12) {
-          const bar = new Mesh(new BoxGeometry(0.018, 0.9, 0.018), aluminium);
-          bar.position.set(x, f * FLOOR + 0.6, 0.88);
-          group.add(bar);
-        }
-        const ac = model("exterior_aircon_unit", "exterior_aircon_unit");
-        ac.scale.setScalar(0.62);
-        ac.position.set(L / 2 - 0.8, f * FLOOR + 0.14, 0.5);
-        group.add(ac);
       }
     }
+    if (lot.kind === "residential") services(kit, FM, -L / 2 + 0.75, H, rand);
 
     // A slim projecting vertical sign, lit both sides.
     if (lot.sign && lot.kind !== "gallery") {
@@ -561,20 +555,25 @@ export function buildStreet(assets: Assets, scene: Scene): Street {
     } else if (lot.kind === "gallery") {
       buildGallery(group, L, local);
     } else {
-      // Residential entrance: a steel door, a light over it, letterboxes.
-      const door = new Mesh(new BoxGeometry(0.95, 2.1, 0.06), darkMetal);
-      door.position.set(L / 2 - 1.1, 1.05, 0.03);
-      group.add(shadowed(door));
-      const lamp = new Mesh(new BoxGeometry(0.22, 0.12, 0.1), emissive(lanternSkin(" ", "#fff2d6"), 2.2));
-      lamp.position.set(L / 2 - 1.1, 2.35, 0.08);
-      group.add(lamp);
-      const boxes = new Mesh(new BoxGeometry(0.8, 0.5, 0.14), aluminium);
-      boxes.position.set(L / 2 - 2.2, 1.2, 0.07);
-      group.add(shadowed(boxes));
-      const glow = new PointLight("#ffe2b0", 1.2, 3.5, 2);
-      glow.position.copy(local(L / 2 - 1.1, 2.2, 0.4));
+      // Residential entrance: portal and canopy, steel door, letterboxes,
+      // and barred windows either side on the ground floor.
+      const dx = L / 2 - 1.3;
+      const { lamp, plate } = entrance(kit, FM, dx, `${Math.floor(1 + rand() * 9)}-${Math.floor(1 + rand() * 30)}`);
+      group.add(plate);
+      const bulb = new Mesh(new BoxGeometry(0.24, 0.06, 0.24), emissive(lanternSkin(" ", "#fff2d6"), 2.2));
+      bulb.position.copy(lamp);
+      group.add(bulb);
+      for (let x = -L / 2 + 2.9; x < dx - 2.6; x += 2.1) {
+        const pane = new Mesh(new PlaneGeometry(1.0, 0.8), darkGlass);
+        pane.position.set(x, 1.6, 0.02);
+        group.add(pane);
+        slidingWindow(kit, FM, { x, y: 1.6, w: 1.06, h: 0.86, surround: lot.facade !== "iron", grille: true, hood: true });
+      }
+      const glow = new PointLight("#ffe2b0", 1.4, 4, 2);
+      glow.position.copy(local(dx, 2.3, 0.7));
       root.add(glow);
     }
+    kit.into(group, new Set([FM.frosted, ...FM.cloth]));
   }
 
   // The specimens behind glass: a deep shop window with three lit plinths.
