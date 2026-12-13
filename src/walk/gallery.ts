@@ -673,7 +673,9 @@ export function gallery(o: GalleryOptions): Gallery {
       mesh = new Mesh(trefoil(), o.chrome);
       mesh.scale.setScalar(0.27);
     } else if (sp.id === "sponge") {
-      mesh = sponge(o.chrome, 0.42);
+      // Its own copy: one material drawn both instanced (the sponge) and not
+      // (the other two) has its program re-resolved at every switch.
+      mesh = sponge(o.chrome.clone(), 0.42);
     } else {
       mesh = new Mesh(helix(), o.chrome);
       mesh.scale.setScalar(0.17);

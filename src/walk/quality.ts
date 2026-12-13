@@ -52,9 +52,12 @@ export interface TierSettings {
   junctionRange: number;
   /** The gallery's traced floor reflection and soft shadows. */
   galleryDetail: boolean;
-  /** Area lights kept (the nearest, of 9) and the minor fill lights on or off
-   * (budget.ts). Changing either recompiles the lit materials at a tier move. */
+  /** Area lights kept (those nearest, of the 8 along the lane's sides; the
+   * one at its end always stays), spot lights standing in for the others,
+   * and the minor fill lights on or off (budget.ts). Changing any of them
+   * recompiles the lit materials at a tier move. */
   rectLights: number;
+  rectStandIns: number;
   minorLights: boolean;
   /** Static meshes smaller than this (bounding radius, m) are left out of the
    * floor reflection; 0 keeps everything. */
@@ -98,7 +101,8 @@ export function tierSettings(tier: Tier): TierSettings {
         // Lights reach 40 m and the camera sees 120 m: past 160 m none can show.
         junctionRange: 160,
         galleryDetail: true,
-        rectLights: 9,
+        rectLights: 99,
+        rectStandIns: 0,
         minorLights: true,
         reflectMinRadius: 0,
         detailRadius: 0,
@@ -127,11 +131,12 @@ export function tierSettings(tier: Tier): TierSettings {
         junctionLights: 16,
         junctionRange: 90,
         galleryDetail: true,
-        rectLights: 5,
+        rectLights: 4,
+        rectStandIns: 4,
         minorLights: false,
-        reflectMinRadius: 0.3,
-        detailRadius: 0.25,
-        detailFar: 22,
+        reflectMinRadius: 0.8,
+        detailRadius: 0.3,
+        detailFar: 18,
         smaa: false,
         rainPixelFloor: true,
       };
@@ -144,9 +149,11 @@ export function tierSettings(tier: Tier): TierSettings {
         reflection: 512,
         reflectionEvery: 2,
         reflectParticles: false,
-        rain: 4000,
+        // Rain is one instanced draw, lit per vertex: streaks and lamps are
+        // cheap, and with fewer it all but vanished at this resolution.
+        rain: 5500,
         splashes: 600,
-        rainLights: 4,
+        rainLights: 6,
         mistSteps: 4,
         mistOctaves: 2,
         contactTaps: 8,
@@ -157,8 +164,9 @@ export function tierSettings(tier: Tier): TierSettings {
         junctionRange: 60,
         galleryDetail: false,
         rectLights: 3,
+        rectStandIns: 5,
         minorLights: false,
-        reflectMinRadius: 0.8,
+        reflectMinRadius: 1.2,
         detailRadius: 0.4,
         detailFar: 14,
         smaa: true,

@@ -10,7 +10,7 @@
     SMAAPreset,
   } from "postprocessing";
   import { onMount, untrack } from "svelte";
-  import { CubeCamera, Euler, FogExp2, HalfFloatType, PerspectiveCamera, PMREMGenerator, Raycaster, Vector3, WebGLCubeRenderTarget, type DataTexture, type Mesh, type Texture, type WebGLRenderer } from "three";
+  import { CubeCamera, Euler, FogExp2, HalfFloatType, PerspectiveCamera, PMREMGenerator, Raycaster, Vector3, WebGLCubeRenderTarget, WebGLRenderTarget, type DataTexture, type Mesh, type Object3D, type Texture, type WebGLRenderer } from "three";
   import type { Assets } from "./assets";
   import { installProbes, probeUniforms, useProbeData } from "./probes";
   import { galleryDetail } from "./gallery";
@@ -228,6 +228,7 @@
   // Light and detail budgets (budget.ts): area lights and fills, small
   // meshes far away, and what the floor reflection bothers to mirror.
   const lights = new LightBudget(lab.root);
+  const look = new Vector3();
   const detail = new DetailCull(lab.root, lab.transient, 1);
 
   /** Set every knob for a tier. Uniforms, instance counts and visibility,
@@ -254,8 +255,8 @@
     ao.enabled = settings.ao;
     junction.setLightBudget(settings.junctionLights, settings.junctionRange);
     galleryDetail.value = settings.galleryDetail ? 1 : 0;
-    lights.configure(settings.rectLights, settings.minorLights);
-    lights.update(camera.position);
+    lights.configure(settings.rectLights, settings.rectStandIns, settings.minorLights);
+    lights.update(camera.position, camera.getWorldDirection(look));
     detail.configure(settings.detailRadius, settings.detailFar);
     smaaPass.enabled = settings.smaa;
     smaaPass.renderToScreen = settings.smaa;
@@ -268,11 +269,11 @@
     // for. Compile the new tier's programs in the background with its lights
     // set, keep drawing the old tier meanwhile, then switch.
     const lit = tierSettings(next);
-    lights.configure(lit.rectLights, lit.minorLights);
-    lights.update(camera.position);
+    lights.configure(lit.rectLights, lit.rectStandIns, lit.minorLights);
+    lights.update(camera.position, camera.getWorldDirection(look));
     const compiled = renderer.compileAsync(scene, camera);
-    lights.configure(settings.rectLights, settings.minorLights);
-    lights.update(camera.position);
+    lights.configure(settings.rectLights, settings.rectStandIns, settings.minorLights);
+    lights.update(camera.position, camera.getWorldDirection(look));
     void compiled
       .catch((error: unknown) => console.warn(error))
       .finally(() => {
@@ -291,10 +292,25 @@
   // Compile every program the scene needs before the first frame, in
   // parallel where the browser can (KHR_parallel_shader_compile), instead of
   // one by one inside the first render. The bake keeps its own flow.
+  // A program depends on what it draws into: the scene is only ever drawn
+  // into render targets (the composer's buffers, the reflection, the
+  // captures), which take linear colour, so compile with one bound. With
+  // none bound (the canvas, sRGB) every program compiled here went unused
+  // and the first frame compiled them all again.
+  const warm = (object: Object3D) => {
+    const bound = renderer.getRenderTarget();
+    const target = new WebGLRenderTarget(1, 1);
+    renderer.setRenderTarget(target);
+    try {
+      return renderer.compileAsync(object, camera, scene);
+    } finally {
+      renderer.setRenderTarget(bound);
+      target.dispose();
+    }
+  };
   let warming = !baking;
   if (!baking) {
-    renderer
-      .compileAsync(scene, camera)
+    warm(scene)
       .catch((error: unknown) => console.warn(error))
       .finally(() => {
         if (disposed) return;
@@ -302,6 +318,13 @@
         startCaptures();
         onReady?.();
       });
+    // The people's model arrives after that compile, and their bodies (skin,
+    // clothes, hair, eyes...) would otherwise compile in the frame the first
+    // of them fades in. Compile them as soon as it loads. compile() walks
+    // hidden objects too, so the bodies need not be shown for it.
+    void (people.group.userData.ready as Promise<void> | undefined)?.then(() => {
+      if (!disposed) warm(people.group).catch((error: unknown) => console.warn(error));
+    });
   } else untrack(() => onReady?.());
 
   $effect(() => {
@@ -352,7 +375,7 @@
       onFocus(next);
     }
     lab.update(dt, player.x, player.z, focused);
-    lights.update(camera.position);
+    lights.update(camera.position, forward);
     detail.update(camera.position);
     skyClock += dt;
     sky.update(skyClock);

@@ -26,6 +26,7 @@ import {
   Vector3,
 } from "three";
 import { mergeGeometries } from "three/examples/jsm/utils/BufferGeometryUtils.js";
+import { steelDoor } from "./backshops";
 
 export class Kit {
   private parts = new Map<Material, BufferGeometry[]>();
@@ -79,6 +80,8 @@ export interface FacadeMats {
   frosted: Material;
   cloth: Material[];
   letterbox: Material;
+  /** The apartment entrances' steel door (backshops.ts steelDoor). */
+  door: Material;
   gasPipe: Material;
   valve: Material;
   duct: Material;
@@ -94,6 +97,10 @@ export function facadeMaterials(base: Pick<FacadeMats, "aluminium" | "concrete" 
     frosted: new MeshStandardMaterial({ color: "#9aa4ad", roughness: 0.25, metalness: 0.1, transparent: true, opacity: 0.55 }),
     cloth,
     letterbox: new MeshStandardMaterial({ map: letterboxTexture(), metalness: 0.55, roughness: 0.45 }),
+    door: (() => {
+      const t = steelDoor();
+      return new MeshStandardMaterial({ map: t.map, roughnessMap: t.roughness, roughness: 1, bumpMap: t.bump, bumpScale: 1.5, metalness: 0.25 });
+    })(),
     gasPipe: new MeshStandardMaterial({ color: "#a8a493", roughness: 0.45, metalness: 0.65 }),
     valve: new MeshStandardMaterial({ color: "#b8331f", roughness: 0.5 }),
     duct: new MeshStandardMaterial({ color: "#e4ddc8", roughness: 0.55 }),
@@ -312,7 +319,7 @@ export function entrance(kit: Kit, M: FacadeMats, dx: number, number: string): {
   // Door in a frame, set back.
   kit.box(M.darkMetal, dw + 0.1, 0.06, 0.08, dx, dh + 0.03, 0.04);
   for (const s of [-1, 1]) kit.box(M.darkMetal, 0.05, dh, 0.08, dx + s * (dw / 2 + 0.025), dh / 2, 0.04);
-  kit.box(M.board, dw, dh, 0.045, dx, dh / 2, 0.025);
+  kit.box(M.door, dw, dh, 0.045, dx, dh / 2, 0.025);
   kit.box(M.aluminium, 0.13, 0.025, 0.04, dx - dw / 2 + 0.16, 1.0, 0.07);
   kit.box(M.aluminium, 0.05, 0.12, 0.012, dx - dw / 2 + 0.11, 1.0, 0.052);
   kit.rod(M.darkMetal, 0.008, 0.02, dx, 1.52, 0.05, "z");
@@ -328,8 +335,17 @@ export function entrance(kit: Kit, M: FacadeMats, dx: number, number: string): {
   c.width = 128;
   c.height = 48;
   const ctx = c.getContext("2d")!;
-  ctx.fillStyle = "#e6e2d6";
+  // An enamelled plate, yellowed, its rim dark and its foot grimy.
+  ctx.fillStyle = "#cdc6b2";
   ctx.fillRect(0, 0, 128, 48);
+  const grime = ctx.createLinearGradient(0, 0, 0, 48);
+  grime.addColorStop(0.55, "rgba(60,50,35,0)");
+  grime.addColorStop(1, "rgba(60,50,35,0.35)");
+  ctx.fillStyle = grime;
+  ctx.fillRect(0, 0, 128, 48);
+  ctx.strokeStyle = "#5e5a4e";
+  ctx.lineWidth = 3;
+  ctx.strokeRect(2, 2, 124, 44);
   ctx.fillStyle = "#1c2a4a";
   ctx.font = '700 30px "Hiragino Kaku Gothic ProN", "Noto Sans JP", "Yu Gothic", "IPAGothic", sans-serif';
   ctx.textAlign = "center";

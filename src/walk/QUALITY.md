@@ -53,6 +53,8 @@ The views are `?quality=high&view=x,z,yawDeg,pitchDeg`, rendered with
 | back | 0,0,180,2 | Lane end, skyline |
 | yaki | 0.6,-17,-65,4 | Yakitori shopfront |
 | izak | 0.9,-0.5,70,2 | Izakaya shopfront |
+| laundry | 0.6,-27,38,4 | Coin laundry: interior depth through wet glass, fluorescent spill on the road |
+| end | 0.6,-40,18,5 | Lane end: the lab storefront, the cabinets, the residential door |
 
 People move very slowly under SwiftShader (dt is clamped), so to shoot them use
 a temporary pre-tick and revert it.
@@ -107,7 +109,13 @@ SwiftShader in a container, so CPU-side counts only. Ranked:
 15. Intro: dots in the font vanish at 1× DPR, the phone card has no margin,
     and the copy says "blue hour" at full night.
 
-Fixed since: #9 and #10 (the FOV is fitted to the aspect: horizontal FOV is
+Fixed since: #4–#6 (budget.ts):
+- Low now issues 54–64% of High's draws and shades 21 lights per fragment instead of 30.
+- How: the nearest area lights are kept and the rest hand over to wide spot stand-ins; minor fills are dropped; small far meshes are culled from the view and the reflection.
+- Rain gets a pixel floor below a pixel ratio of 1, and Low gets SMAA.
+- High is unchanged, with identical counts.
+- Low still lacks the warm strip from the yakitori door light, and small far objects pop in and out at 14–28 m.
+#9 and #10 (the FOV is fitted to the aspect: horizontal FOV is
 clamped to 58–104°, and 16:9 is unchanged; checked at 390×844) and #15 (copy,
 phone margin, 16px text).
 

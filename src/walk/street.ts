@@ -24,7 +24,6 @@ import {
   PointLight,
   RectAreaLight,
   SpotLight,
-  SRGBColorSpace,
   TubeGeometry,
   Vector2,
   Vector3,
@@ -69,6 +68,7 @@ import { shopInterior, shopfrontFrame, tickShopfronts } from "./shopfront";
 import { lightBox, tickSigns } from "./signs";
 import { Kit, acBracket, balcony, entrance, facadeMaterials, piers, rooftop, services, slidingWindow } from "./facade";
 import { gallery } from "./gallery";
+import { labGlass, laundryGlass, laundrySign, tickBackShops } from "./backshops";
 import { vendingBank } from "./vending";
 import {
   blockDecal,
@@ -195,7 +195,6 @@ export function buildStreet(assets: Assets, scene: Scene): Street {
   const pvc = new MeshStandardMaterial({ color: "#b8b9b4", roughness: 0.55 });
   const timber = new MeshStandardMaterial({ ...tiled(sf.japanese_cedar_planks, 0.3, 1), color: "#6b4a2e", roughness: 0.7 });
   const roofTile = new MeshStandardMaterial({ color: "#3a3d42", roughness: 0.5, metalness: 0.3 });
-  const glass = new MeshPhysicalMaterial({ color: "#ffffff", roughness: 0.03, transparent: true, opacity: 0.1, envMapIntensity: 1.5, depthWrite: false });
   const chrome = new MeshPhysicalMaterial({ color: "#f2f2f4", metalness: 1, roughness: 0.07, clearcoat: 0.6 });
   const FM = facadeMaterials({ aluminium, concrete, darkMetal, pvc, blackWire });
   const emissive = (map: Texture, intensity = 1.6, color = "#ffffff") =>
@@ -564,37 +563,32 @@ export function buildStreet(assets: Assets, scene: Scene): Street {
         group.add(bin);
       }
     } else if (lot.kind === "laundry") {
-      const c = document.createElement("canvas");
-      c.width = 512;
-      c.height = 256;
-      const ctx = c.getContext("2d")!;
-      ctx.fillStyle = "#e9f1ff";
-      ctx.fillRect(0, 0, 512, 256);
-      for (let i = 0; i < 6; i++) {
-        ctx.fillStyle = "#c9d2de";
-        ctx.fillRect(14 + i * 82, 90, 72, 150);
-        ctx.fillStyle = "#3b4656";
-        ctx.beginPath();
-        ctx.arc(50 + i * 82, 150, 24, 0, Math.PI * 2);
-        ctx.fill();
-        ctx.fillStyle = "#9fb4cc";
-        ctx.beginPath();
-        ctx.arc(50 + i * 82, 150, 16, 0, Math.PI * 2);
-        ctx.fill();
-      }
-      const t = new CanvasTexture(c);
-      t.colorSpace = SRGBColorSpace;
-      t.needsUpdate = true;
-      const front2 = new Mesh(new PlaneGeometry(L - 1, 2.4), emissive(t, 1.5));
-      front2.position.set(0, 1.25, 0.03);
+      // A small coin laundry behind an aluminium storefront: the room, its
+      // machines and its fluorescent panels are traced in the glass's
+      // shader (backshops.ts); the frame is real and merges into the kit.
+      const gw = L - 1, sill = 0.12, gh = 2.33, doorW = 1.6;
+      const front2 = new Mesh(new PlaneGeometry(gw, gh), laundryGlass(gw, gh, sill, doorW));
+      front2.position.set(0, sill + gh / 2, 0.03);
       group.add(front2);
-      const pane = new Mesh(new PlaneGeometry(L - 1, 2.4), glass);
-      pane.position.set(0, 1.25, 0.06);
-      group.add(pane);
-      const sign = new Mesh(new PlaneGeometry(L - 1.2, 0.5), litSign(fascia("コインランドリー", "#1f5fd6", "#ffffff", "24H"), 1.4, [L - 1.2, 0.5]));
-      sign.position.set(0, 2.85, 0.05);
+      // Satin anodised sash: duller than the window frames' mill finish.
+      const sash = new MeshStandardMaterial({ color: "#7d8187", metalness: 0.55, roughness: 0.42 });
+      kit.box(sash, gw + 0.12, sill, 0.14, 0, sill / 2, 0.05);
+      kit.box(sash, gw + 0.12, 0.1, 0.14, 0, sill + gh + 0.05, 0.05);
+      kit.box(sash, gw, 0.05, 0.08, 0, 2.12, 0.06);
+      for (const x of [-gw / 2, -1.95, -doorW / 2, doorW / 2, 1.95, gw / 2]) kit.box(sash, 0.07, gh, 0.12, x, sill + gh / 2, 0.05);
+      // The automatic door's two leaves: meeting stiles and kick rails.
+      kit.box(sash, 0.05, 2.0, 0.06, 0, sill + 1.0, 0.07);
+      for (const x of [-doorW / 4, doorW / 4]) kit.box(sash, doorW / 2 - 0.06, 0.14, 0.05, x, sill + 0.07, 0.07);
+      // Sensor over the door, a concrete step, the fascia's backing box.
+      kit.box(darkMetal, 0.5, 0.09, 0.12, 0, sill + gh + 0.15, 0.07);
+      kit.box(concrete, gw + 0.3, 0.06, 0.32, 0, 0.03, 0.16);
+      kit.box(darkMetal, L - 0.95, 0.62, 0.26, 0, 2.86, 0.0);
+      const sw = L - 1.2, sh = 0.5;
+      const sign = new Mesh(new PlaneGeometry(sw, sh), litSign(laundrySign(sw, sh), 1.2, [sw, sh]));
+      sign.position.set(0, 2.86, 0.135);
       group.add(sign);
-      rectLight("#e3eeff", 5, L - 1, 2.2, local(0, 1.25, 0.1), local(0, 1.0, 4));
+      // The panels' cool spill through the glass onto the wet street.
+      rectLight("#dbe8ff", 4.2, gw, 2.0, local(0, 1.2, 0.22), local(0, 0.8, 4));
     } else if (lot.kind === "gallery") {
       buildGallery(group, L, local);
       // The display case's top frame: a slow drip onto the plinth's ledge.
@@ -790,40 +784,32 @@ export function buildStreet(assets: Assets, scene: Scene): Street {
     const shop = new Mesh(new BoxGeometry(ROAD_W + 0.2, H, DEPTH), facadeMat(shopLot, ROAD_W, H));
     shop.position.set(0, H / 2, SHOP_Z - DEPTH / 2);
     root.add(shadowed(shop));
-    // Storefront: a dark lab glimpsed through glass, terminals glowing inside.
-    const c = document.createElement("canvas");
-    c.width = 1024;
-    c.height = 384;
-    const ctx = c.getContext("2d")!;
-    const g = ctx.createLinearGradient(0, 0, 0, 384);
-    g.addColorStop(0, "#151826");
-    g.addColorStop(1, "#06070b");
-    ctx.fillStyle = g;
-    ctx.fillRect(0, 0, 1024, 384);
-    for (let i = 0; i < 9; i++) {
-      ctx.fillStyle = i % 3 === 0 ? "#9fb0ff" : "#3a4166";
-      ctx.globalAlpha = 0.85;
-      ctx.fillRect(60 + i * 104, 180, 70, 52);
-      ctx.globalAlpha = 0.25;
-      ctx.fillRect(60 + i * 104, 236, 70, 6);
-    }
-    ctx.globalAlpha = 1;
-    ctx.fillStyle = "#0b0c10";
-    ctx.fillRect(0, 250, 1024, 134);
-    const t = new CanvasTexture(c);
-    t.colorSpace = SRGBColorSpace;
-    t.needsUpdate = true;
-    const store = new Mesh(new PlaneGeometry(ROAD_W - 0.6, 2.5), emissive(t, 1.2));
-    store.position.set(0, 1.3, SHOP_Z + 0.03);
+    // Storefront: a dark lab glimpsed through wet glass, its room traced in
+    // the glass's shader (backshops.ts); the frame and the masonry round it
+    // are real, merged into one mesh per material.
+    const gw = ROAD_W - 0.6, gh = 2.5, sill = 0.05;
+    const store = new Mesh(new PlaneGeometry(gw, gh), labGlass(gw, gh, sill));
+    store.position.set(0, sill + gh / 2, SHOP_Z + 0.04);
     root.add(store);
-    const pane = new Mesh(new PlaneGeometry(ROAD_W - 0.6, 2.5), glass);
-    pane.position.set(0, 1.3, SHOP_Z + 0.06);
-    root.add(pane);
-    for (const x of [-STREET.half + 0.3, -1, 1, STREET.half - 0.3]) {
-      const m = new Mesh(new BoxGeometry(0.08, 2.6, 0.08), darkMetal);
-      m.position.set(x, 1.3, SHOP_Z + 0.06);
-      root.add(m);
+    animated.push(tickBackShops);
+    const sk = new Kit();
+    for (const x of [-STREET.half + 0.3, -1, 1, STREET.half - 0.3]) sk.box(darkMetal, 0.08, gh + 0.1, 0.1, x, sill + gh / 2, SHOP_Z + 0.06);
+    sk.box(darkMetal, gw + 0.1, 0.08, 0.12, 0, sill + gh + 0.04, SHOP_Z + 0.06);
+    sk.box(darkMetal, gw + 0.1, 0.1, 0.14, 0, 0.05, SHOP_Z + 0.07);
+    // The door: a steel push bar and a kick plate on each leaf.
+    sk.box(darkMetal, 0.04, gh, 0.06, 0, sill + gh / 2, SHOP_Z + 0.07);
+    for (const x of [-0.5, 0.5]) {
+      sk.box(aluminium, 0.62, 0.035, 0.035, x, 1.05, SHOP_Z + 0.13);
+      for (const e of [-0.27, 0.27]) sk.box(aluminium, 0.03, 0.03, 0.08, x + e, 1.05, SHOP_Z + 0.1);
+      sk.box(aluminium, 0.9, 0.22, 0.012, x, sill + 0.16, SHOP_Z + 0.08);
     }
+    // Concrete piers at the ends, a lintel over the glass, a worn step.
+    for (const s2 of [-1, 1]) sk.box(concrete, 0.34, 2.8, 0.2, s2 * (STREET.half - 0.12), 1.4, SHOP_Z + 0.1);
+    sk.box(concrete, ROAD_W, 0.2, 0.2, 0, 2.7, SHOP_Z + 0.1);
+    sk.box(concrete, gw + 0.2, 0.08, 0.25, 0, 0.04, SHOP_Z + 0.125);
+    // A rubber mat outside the door.
+    sk.box(blackWire, 1.3, 0.012, 0.6, 0, 0.006, SHOP_Z + 0.58);
+    sk.into(root);
     const sign = new Mesh(new PlaneGeometry(4.2, 0.7), litSign(fascia("SOVEXA 研究所", "#08080a", "#f4f4f8", "REVERSING TOOLS / MODIFIED WEIGHTS"), 1.8, [4.2, 0.7]));
     sign.position.set(0, 3.15, SHOP_Z + 0.05);
     root.add(sign);
@@ -847,7 +833,7 @@ export function buildStreet(assets: Assets, scene: Scene): Street {
     });
     owl.position.set(0, 4.35, SHOP_Z);
     root.add(owl);
-    rectLight("#aab4ff", 4, ROAD_W - 0.6, 2.4, new Vector3(0, 1.3, SHOP_Z + 0.1), new Vector3(0, 1.0, 0));
+    rectLight("#c8bfe0", 2.6, ROAD_W - 0.6, 2.4, new Vector3(0, 1.3, SHOP_Z + 0.25), new Vector3(0, 1.0, 0));
     const wash = new SpotLight("#c8ceff", 12, 6, 0.6, 0.8, 1.5);
     wash.position.set(0, 2.4, SHOP_Z + 1.6);
     wash.target.position.set(0, 4.3, SHOP_Z);
