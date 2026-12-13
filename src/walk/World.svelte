@@ -17,6 +17,7 @@
   import { ContactShadowEffect } from "./contact";
   import { cloudSky } from "./sky";
   import { citySkyline } from "./skyline";
+  import { junctions } from "./junction";
   import { SanitizeEffect } from "./sanitize";
   import { buildStreet } from "./street";
   import type { Terminal } from "./layout";
@@ -61,7 +62,9 @@
   const sky = cloudSky();
   // Distant blocks, rooftop signs and aviation lights beyond the street ends.
   const skyline = citySkyline();
-  if (!new URLSearchParams(location.search).has("bake")) scene.add(sky.mesh, skyline.group);
+  // Cross streets past both ends of the lane, with signals and traffic.
+  const junction = junctions();
+  if (!new URLSearchParams(location.search).has("bake")) scene.add(sky.mesh, skyline.group, junction.group);
   let skyClock = 0;
 
   // Baked bounce light replaces the flat sky fill wherever it is available.
@@ -111,8 +114,9 @@
     const cube = new WebGLCubeRenderTarget(256, { type: HalfFloatType });
     const eye = new CubeCamera(0.05, 120, cube);
     scene.add(eye);
-    const shown = lab.transient.map((o) => o.visible);
-    lab.transient.forEach((o) => (o.visible = false));
+    const hidden = [...lab.transient, ...junction.transient];
+    const shown = hidden.map((o) => o.visible);
+    hidden.forEach((o) => (o.visible = false));
     const autoClear = renderer.autoClear;
     renderer.autoClear = true;
     for (const z of [2, -16, -34]) {
@@ -121,7 +125,7 @@
       captures.push({ z, texture: pmrem.fromCubemap(cube.texture).texture });
     }
     renderer.autoClear = autoClear;
-    lab.transient.forEach((o, i) => (o.visible = shown[i]));
+    hidden.forEach((o, i) => (o.visible = shown[i]));
     scene.remove(eye);
     cube.dispose();
     scene.environmentRotation.set(0, 0, 0);
@@ -177,7 +181,7 @@
       scene.remove(lab.root);
       composer.dispose();
       sky.dispose();
-      scene.remove(skyline.group);
+      scene.remove(skyline.group, junction.group);
       skyline.dispose();
       envTarget.dispose();
       for (const c of captures) c.texture.dispose();
@@ -210,6 +214,7 @@
     skyClock += dt;
     sky.update(skyClock);
     skyline.update(skyClock);
+    junction.tick(skyClock, dt);
     if (captures.length) {
       let best = captures[0];
       for (const c of captures) if (Math.abs(c.z - player.z) < Math.abs(best.z - player.z)) best = c;
