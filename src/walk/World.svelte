@@ -12,6 +12,7 @@
   import type { Assets } from "./assets";
   import { installProbes, probeUniforms, useProbeData } from "./probes";
   import { FilmEffect } from "./film";
+  import { HaloEffect, MotionBlurEffect } from "./lens";
   import { SanitizeEffect } from "./sanitize";
   import { buildStreet } from "./street";
   import type { Terminal } from "./layout";
@@ -76,8 +77,8 @@
       paused = true;
       const { pathBake } = await import("./pathbake");
       const data = await pathBake(lab.root, {
-        rays: 128,
-        bounces: 2,
+        rays: 256,
+        bounces: 3,
         sky: { texture: assets.skyHDR as DataTexture, turn: skyTurn.y, scale: 0.2 },
         skip: lab.transient,
         onProgress: (done, total) => {
@@ -136,6 +137,8 @@
   ao.configuration.halfRes = true;
   ao.setQualityMode("Medium");
   composer.addPass(ao);
+  // Mist glowing around the lamps, then the shutter smear and lens fringing.
+  composer.addPass(new EffectPass(camera, new HaloEffect(camera, lab.halos), new MotionBlurEffect(camera)));
   composer.addPass(
     new EffectPass(
       camera,

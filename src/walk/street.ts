@@ -19,6 +19,7 @@ import {
   MeshPhysicalMaterial,
   MeshStandardMaterial,
   Object3D,
+  type Light,
   PlaneGeometry,
   PointLight,
   RectAreaLight,
@@ -81,6 +82,8 @@ export interface Street {
   root: Group;
   /** Objects to hide while baking light: the rain and the reflector. */
   transient: Object3D[];
+  /** Lights whose glow shows in the misty air. */
+  halos: Light[];
   /** The flat sky fill used when no baked light is available. */
   fill: HemisphereLight;
   screens: Map<Mesh, Terminal>;
@@ -107,6 +110,7 @@ export function buildStreet(assets: Assets, scene: Scene): Street {
   RectAreaLightUniformsLib.init();
   scene.fog = new FogExp2("#2a3144", 0.016);
   const root = new Group();
+  const halos: Light[] = [];
   const rand = stream(20261213);
   const animated: ((t: number, dt: number) => void)[] = [];
 
@@ -468,6 +472,7 @@ export function buildStreet(assets: Assets, scene: Scene): Street {
         const glow = new PointLight("#ff6a3a", 4, 7, 1.8);
         glow.position.copy(local(0, 2.1, 0.9));
         root.add(glow);
+        halos.push(glow);
         const crates = model("plastic_crate_01");
         crates.position.set(L / 2 - 0.4, 0, 0.35);
         group.add(crates);
@@ -494,7 +499,7 @@ export function buildStreet(assets: Assets, scene: Scene): Street {
       bag.rotation.y = rand() * 3;
       group.add(bag);
       if (lot.sign) {
-        const sign = new Mesh(new PlaneGeometry(Math.min(L - 0.6, 2.8), 0.5), emissive(fascia(lot.sign, "#e8e4da", "#b4121a"), 0.9));
+        const sign = new Mesh(new PlaneGeometry(Math.min(L - 0.6, 2.8), 0.5), emissive(fascia(lot.sign, "#ddd6c8", "#b4121a"), 0.6));
         sign.position.set(0, 2.75, 0.32);
         group.add(sign);
       }
@@ -673,6 +678,7 @@ export function buildStreet(assets: Assets, scene: Scene): Street {
     const lamp = new SpotLight("#dfe8ff", 70, 16, 1.0, 0.75, 1.6);
     lamp.position.set(head.position.x, 3.98, z);
     lamp.target.position.set(head.position.x * 0.2, 0, z);
+    halos.push(lamp);
     lamp.castShadow = true;
     lamp.shadow.mapSize.set(1024, 1024);
     lamp.shadow.bias = -0.0004;
@@ -724,6 +730,7 @@ export function buildStreet(assets: Assets, scene: Scene): Street {
     const glow = new PointLight("#ff9a5a", 2.2, 7, 1.8);
     glow.position.set(0, 3.7, gz + 0.3);
     root.add(glow);
+    halos.push(glow);
   }
 
   // ---- clutter along the walls ------------------------------------------
@@ -971,5 +978,5 @@ export function buildStreet(assets: Assets, scene: Scene): Street {
     }
   }
 
-  return { root, screens, update, transient: [rain.lines, reflector], fill };
+  return { root, screens, update, transient: [rain.lines, reflector], fill, halos };
 }

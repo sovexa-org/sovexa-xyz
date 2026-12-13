@@ -3,9 +3,10 @@
 // Builds nothing itself: run `npm run build` first, then
 //   node scripts/bake-walk-light.mjs
 // It serves dist/ with `vite preview`, opens /walk/?bake in headless Chromium
-// (Playwright), waits for the page to render and project every probe, and
-// writes the coefficients. Rerun it whenever the street's geometry or lights
-// change. A GPU-backed browser takes seconds; software rendering, minutes.
+// (Playwright), and waits while the page path-traces every probe of the
+// ambient-cube grid on the CPU (src/walk/pathbake.ts), then writes the
+// half-float lobes. Rerun it whenever the street's geometry or lights change.
+// It takes several minutes.
 import { spawn } from "node:child_process";
 import { writeFileSync } from "node:fs";
 import { createRequire } from "node:module";

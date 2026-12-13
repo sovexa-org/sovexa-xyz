@@ -1,0 +1,189 @@
+/** Two camera effects learned from tokyo-platform's film pass, plus a third
+ * for our wet night air.
+ *
+ * - MotionBlurEffect: each pixel's world position, rebuilt from depth, is
+ *   projected with last frame's camera to find how far it moved on screen.
+ *   The image is smeared along that path for a short shutter, with taps that
+ *   land on a different depth discarded so edges don't bleed.
+ * - Chromatic aberration rides along in the same pass: red and blue sampled
+ *   a hair outward and inward, growing towards the frame's edge and with
+ *   camera speed, like a cheap lens.
+ * - HaloEffect: light scattered towards the eye by the misty air around the
+ *   street lamps and lanterns. For each light, the single-scattering integral
+ *   along the view ray up to the visible surface has a closed form
+ *   (atan(t-b)/h + atan(b)/h) / h; spot lights also take their cone at the
+ *   ray's closest approach, so the lamps throw soft beams. */
+import { BlendFunction, Effect, EffectAttribute } from "postprocessing";
+import { Matrix4, Uniform, Vector3, Vector4, type Camera, type Light, type PerspectiveCamera, type SpotLight } from "three";
+
+const blur = /* glsl */ `
+  uniform mat4 inverseViewProjection;
+  uniform mat4 previousViewProjection;
+  uniform float shutter;
+
+  vec3 worldAt(vec2 uv, float depth) {
+    vec4 p = inverseViewProjection * vec4(uv * 2.0 - 1.0, depth * 2.0 - 1.0, 1.0);
+    return p.xyz / p.w;
+  }
+
+  void mainImage(const in vec4 inputColor, const in vec2 uv, const in float depth, out vec4 outputColor) {
+    vec2 lens = uv * 2.0 - 1.0;
+    float r2 = dot(lens, lens);
+
+    vec4 before = previousViewProjection * vec4(worldAt(uv, depth), 1.0);
+    vec2 velocity = before.w > 0.01 ? uv - (before.xy / before.w * 0.5 + 0.5) : vec2(0.0);
+    vec2 smear = velocity * shutter;
+    float extent = length(smear / texelSize);
+    smear *= min(1.0, 14.0 / max(extent, 1e-3));
+
+    vec2 ca = lens * r2 * (0.0011 + 0.004 * min(length(velocity) * 6.0, 1.0));
+    vec3 center = vec3(texture2D(inputBuffer, uv + ca).r, inputColor.g, texture2D(inputBuffer, uv - ca).b);
+    if (extent < 1.0) { outputColor = vec4(center, inputColor.a); return; }
+
+    float z = getViewZ(depth);
+    vec3 sum = vec3(0.0);
+    float n = 0.0;
+    for (int i = -3; i <= 3; i++) {
+      vec2 q = uv + smear * (float(i) / 6.0);
+      float w = 1.0 - smoothstep(0.02, 0.18, abs(getViewZ(readDepth(q)) / z - 1.0));
+      sum += texture2D(inputBuffer, q).rgb * w;
+      n += w;
+    }
+    vec3 moved = n > 0.0 ? sum / n : center;
+    outputColor = vec4(mix(center, moved, 0.8 * smoothstep(1.0, 3.5, extent)), inputColor.a);
+  }
+`;
+
+export class MotionBlurEffect extends Effect {
+  private readonly camera: Camera;
+  private readonly current = new Matrix4();
+  private readonly previous = new Matrix4();
+  private primed = false;
+
+  constructor(camera: Camera, { exposure = 0.008 } = {}) {
+    super("MotionBlurEffect", blur, {
+      attributes: EffectAttribute.CONVOLUTION | EffectAttribute.DEPTH,
+      uniforms: new Map<string, Uniform>([
+        ["inverseViewProjection", new Uniform(new Matrix4())],
+        ["previousViewProjection", new Uniform(new Matrix4())],
+        ["shutter", new Uniform(0)],
+      ]),
+    });
+    this.camera = camera;
+    this.exposure = exposure;
+  }
+
+  /** Seconds the virtual shutter stays open. */
+  exposure: number;
+
+  override update(_renderer: unknown, _input: unknown, delta?: number): void {
+    const dt = Math.max(delta ?? 1 / 60, 1e-3);
+    this.current.multiplyMatrices(this.camera.projectionMatrix, this.camera.matrixWorldInverse);
+    if (!this.primed) this.previous.copy(this.current);
+    this.primed = true;
+    this.uniforms.get("previousViewProjection")!.value.copy(this.previous);
+    (this.uniforms.get("inverseViewProjection")!.value as Matrix4).copy(this.current).invert();
+    // A long frame would smear too far: cap the shutter at most of a frame.
+    this.uniforms.get("shutter")!.value = Math.min(0.75, this.exposure / dt);
+    this.previous.copy(this.current);
+  }
+}
+
+const MAX_HALOS = 16;
+
+const halo = /* glsl */ `
+  #define MAX_HALOS ${MAX_HALOS}
+  uniform mat4 inverseViewProjection;
+  uniform vec3 eye;
+  uniform float density;
+  uniform int haloCount;
+  uniform vec3 haloPosition[MAX_HALOS];
+  uniform vec3 haloColor[MAX_HALOS];
+  uniform vec4 haloCone[MAX_HALOS]; // direction xyz, cos outer (or -2 for a point light)
+  uniform float haloInner[MAX_HALOS];
+
+  void mainImage(const in vec4 inputColor, const in vec2 uv, const in float depth, out vec4 outputColor) {
+    vec4 p = inverseViewProjection * vec4(uv * 2.0 - 1.0, depth * 2.0 - 1.0, 1.0);
+    vec3 surface = p.xyz / p.w - eye;
+    float t = min(length(surface), 60.0);
+    vec3 d = normalize(surface);
+    vec3 glow = vec3(0.0);
+    for (int i = 0; i < MAX_HALOS; i++) {
+      if (i >= haloCount) break;
+      vec3 l = haloPosition[i] - eye;
+      float b = dot(l, d);
+      float h = max(length(l - b * d), 0.06);
+      float s = (atan((t - b) / h) + atan(b / h)) / h;
+      vec4 cone = haloCone[i];
+      if (cone.w > -1.5) {
+        vec3 closest = eye + d * clamp(b, 0.0, t) - haloPosition[i];
+        float c = dot(normalize(closest), cone.xyz);
+        s *= smoothstep(cone.w, haloInner[i], c);
+      }
+      glow += haloColor[i] * s;
+    }
+    // Isotropic phase 1/4pi, a little extra for the forward peak of droplets.
+    outputColor = vec4(inputColor.rgb + glow * density * 0.0796 * exp(-0.02 * t), inputColor.a);
+  }
+`;
+
+export class HaloEffect extends Effect {
+  private readonly camera: PerspectiveCamera;
+  private readonly lights: Light[];
+  private readonly matrix = new Matrix4();
+  private readonly v = new Vector3();
+  private readonly w = new Vector3();
+
+  constructor(camera: PerspectiveCamera, lights: Light[], { density = 0.014 } = {}) {
+    super("HaloEffect", halo, {
+      blendFunction: BlendFunction.NORMAL,
+      attributes: EffectAttribute.DEPTH,
+      uniforms: new Map<string, Uniform>([
+        ["inverseViewProjection", new Uniform(new Matrix4())],
+        ["eye", new Uniform(new Vector3())],
+        ["density", new Uniform(density)],
+        ["haloCount", new Uniform(0)],
+        ["haloPosition", new Uniform(Array.from({ length: MAX_HALOS }, () => new Vector3()))],
+        ["haloColor", new Uniform(Array.from({ length: MAX_HALOS }, () => new Vector3()))],
+        ["haloCone", new Uniform(Array.from({ length: MAX_HALOS }, () => new Vector4(0, -1, 0, -2)))],
+        ["haloInner", new Uniform(Array.from({ length: MAX_HALOS }, () => 0))],
+      ]),
+    });
+    this.camera = camera;
+    this.lights = lights;
+  }
+
+  override update(): void {
+    const cam = this.camera;
+    this.matrix.multiplyMatrices(cam.projectionMatrix, cam.matrixWorldInverse).invert();
+    this.uniforms.get("inverseViewProjection")!.value.copy(this.matrix);
+    this.uniforms.get("eye")!.value.copy(cam.position);
+
+    // The nearest lights matter most; far ones are a dim haze anyway.
+    const near = this.lights
+      .filter((l) => l.visible && l.intensity > 0)
+      .map((l) => ({ l, d: l.getWorldPosition(this.v).distanceToSquared(cam.position) }))
+      .sort((a, b) => a.d - b.d)
+      .slice(0, MAX_HALOS);
+    const pos = this.uniforms.get("haloPosition")!.value as Vector3[];
+    const col = this.uniforms.get("haloColor")!.value as Vector3[];
+    const cone = this.uniforms.get("haloCone")!.value as Vector4[];
+    const inner = this.uniforms.get("haloInner")!.value as number[];
+    near.forEach(({ l }, i) => {
+      l.getWorldPosition(pos[i]);
+      col[i].set(l.color.r, l.color.g, l.color.b).multiplyScalar(l.intensity);
+      const spot = l as SpotLight;
+      if (spot.isSpotLight) {
+        spot.target.getWorldPosition(this.w);
+        this.w.sub(pos[i]).normalize();
+        const outer = Math.cos(spot.angle);
+        cone[i].set(this.w.x, this.w.y, this.w.z, outer);
+        inner[i] = Math.cos(spot.angle * (1 - spot.penumbra));
+      } else {
+        cone[i].set(0, -1, 0, -2);
+        inner[i] = 0;
+      }
+    });
+    this.uniforms.get("haloCount")!.value = near.length;
+  }
+}
