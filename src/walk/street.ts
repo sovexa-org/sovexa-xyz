@@ -63,6 +63,7 @@ import { roomWindow, tickInteriors } from "./interior";
 import { lightBox, tickSigns } from "./signs";
 import { Kit, acBracket, balcony, entrance, facadeMaterials, piers, rooftop, services, slidingWindow } from "./facade";
 import { helix, sponge, trefoil } from "./specimens";
+import { vendingBank } from "./vending";
 import {
   blockDecal,
   fascia,
@@ -73,7 +74,6 @@ import {
   puddles,
   stencil,
   terminalScreen,
-  vendingFront,
   verticalSign,
 } from "./textures";
 
@@ -536,28 +536,33 @@ export function buildStreet(assets: Assets, scene: Scene): Street {
         group.add(sign);
       }
     } else if (lot.kind === "vending") {
+      // Three machines on the old footprints (1 x 0.72 m, 1.05 m apart,
+      // centred 0.42 m off the wall; layout.ts colliders match), and beside
+      // the short bank a recycling box where the bin used to stand.
       const n = 3;
       const bodies = ["#d8dde3", "#1f4fa8", "#c4161c"];
-      for (let i = 0; i < n; i++) {
-        const vm = new Group();
-        const color = bodies[(((i + Math.floor(zc)) % bodies.length) + bodies.length) % bodies.length];
-        const shell = new Mesh(new RoundedBoxGeometry(1.0, 1.83, 0.72, 3, 0.03), new MeshStandardMaterial({ color, roughness: 0.4, metalness: 0.3 }));
-        shell.position.y = 0.915;
-        vm.add(shadowed(shell));
-        const face = new Mesh(new PlaneGeometry(0.94, 1.74), emissive(vendingFront(i + Math.floor(-zc * 7), color), 1.35));
-        face.position.set(0, 0.93, 0.362);
-        vm.add(face);
-        const top = new Mesh(new BoxGeometry(1.0, 0.08, 0.74), darkMetal);
-        top.position.y = 1.87;
-        vm.add(top);
-        vm.position.set(-1.05 + i * 1.05, 0, 0.42);
-        group.add(vm);
+      const seed = Math.abs(Math.floor(zc * 7)) + 11;
+      const bank = vendingBank({
+        seed,
+        bodies: Array.from({ length: n }, (_, i) => bodies[(((i + Math.floor(zc)) % bodies.length) + bodies.length) % bodies.length]),
+        pitch: 1.05,
+        z: 0.42,
+        recycleX: L <= 4.5 ? L / 2 - 0.21 : null,
+      });
+      group.add(bank.group);
+      // Their cool-white spill onto the wet road and the far wall; it dips
+      // with the failing tube.
+      const spill = rectLight("#e6f0ff", 7, 3.1, 1.5, local(0, 1.25, 0.84), local(0, 0.35, 4));
+      animated.push((t) => (spill.intensity = 7 * bank.tick(t)));
+      // Rain gathers on the tops and drips off the front edge.
+      lip(-1.55, 1.55, 1.86, 0.785, 0.45);
+      shelf(-1.55, 1.55, 0.06, 0.785, 1.86);
+      if (L > 4.5) {
+        const bin = model("metal_trash_can", "metal_trash_can");
+        bin.scale.setScalar(0.8);
+        bin.position.set(L / 2 - 0.25, 0, 0.35);
+        group.add(bin);
       }
-      rectLight("#eaf2ff", 7, 3.1, 1.6, local(0, 1.0, 0.82), local(0, 0.7, 4));
-      const bin = model("metal_trash_can", "metal_trash_can");
-      bin.scale.setScalar(0.8);
-      bin.position.set(L / 2 - 0.25, 0, 0.35);
-      group.add(bin);
     } else if (lot.kind === "laundry") {
       const c = document.createElement("canvas");
       c.width = 512;
