@@ -58,6 +58,7 @@ import { steam } from "./steam";
 import { groundClutter } from "./clutter";
 import { rainyProps } from "./umbrellas";
 import { streetSignage } from "./signage";
+import { facadeDetail } from "./facadeDetail";
 import { gustAt, noren } from "./noren";
 import { tickUpperFloorLife, upperFloorLife } from "./balconies";
 import { paintMaterial, stopMarking } from "./roadpaint";
@@ -969,6 +970,8 @@ export function buildStreet(assets: Assets, scene: Scene): Street {
   root.add(rainyProps());
   const signage = streetSignage();
   root.add(signage.group);
+  // Pipes, heaters, conduit, vents, cornices and roof frames on the upper walls.
+  root.add(facadeDetail());
   const curtains = noren();
   root.add(curtains.group);
   root.add(upperFloorLife());
