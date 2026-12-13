@@ -328,6 +328,8 @@ export function floorReflection(width: number, depth: number, resolution: number
     textureWidth: resolution,
     textureHeight: resolution,
     clipBias: 0.002,
+    // The road reads it through a blurred mip footprint; MSAA buys nothing.
+    multisample: 0,
   });
   const target = reflector.getRenderTarget();
   target.texture.generateMipmaps = true;

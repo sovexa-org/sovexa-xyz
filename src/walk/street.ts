@@ -57,6 +57,7 @@ import { drips, type DripEdge } from "./drips";
 import { steam } from "./steam";
 import { groundClutter } from "./clutter";
 import { rainyProps } from "./umbrellas";
+import { streetSignage } from "./signage";
 import { gustAt, noren } from "./noren";
 import { tickUpperFloorLife, upperFloorLife } from "./balconies";
 import { paintMaterial, stopMarking } from "./roadpaint";
@@ -394,11 +395,11 @@ export function buildStreet(assets: Assets, scene: Scene): Street {
           hood,
         });
         if (hood) hoodDrips(x, y, w, h, masonry && !balc);
-        if (lit && rand() < 0.25) {
-          const glow = new PointLight(rand() < 0.5 ? "#ffcf8a" : "#cfe3ff", 0.6, 4, 2);
-          glow.position.copy(local(x, y, 0.6));
-          root.add(glow);
-        }
+        // Window glow used to be a small point light here; it barely reached
+        // the street and cost every lit fragment a light, so the rooms' own
+        // emissive and the baked probes carry it. The two draws stay so the
+        // street's random stream (replayed by balconies.ts) is unchanged.
+        if (lit && rand() < 0.25) rand();
         if (balc && i === count - 1) {
           const ac = model("exterior_aircon_unit", "exterior_aircon_unit");
           ac.scale.setScalar(0.62);
@@ -700,6 +701,9 @@ export function buildStreet(assets: Assets, scene: Scene): Street {
     lamp.shadow.bias = -0.0004;
     lamp.shadow.normalBias = 0.02;
     lamp.shadow.radius = 3;
+    // Everything a street lamp shadows is static: render its map once.
+    lamp.shadow.autoUpdate = false;
+    lamp.shadow.needsUpdate = true;
     root.add(lamp, lamp.target);
     const box = model("utility_box_01");
     box.position.set(x + (x < 0 ? 0.05 : -0.05), 0, z - 0.55);
@@ -963,6 +967,8 @@ export function buildStreet(assets: Assets, scene: Scene): Street {
   // Grates, manholes, patched asphalt, wet litter, leaves and weeds.
   root.add(groundClutter());
   root.add(rainyProps());
+  const signage = streetSignage();
+  root.add(signage.group);
   const curtains = noren();
   root.add(curtains.group);
   root.add(upperFloorLife());
@@ -988,6 +994,7 @@ export function buildStreet(assets: Assets, scene: Scene): Street {
     tickShopfronts(time);
     tickSigns(time);
     curtains.tick(time);
+    signage.tick(time);
     tickUpperFloorLife(time);
     rain.update(dt, px, pz);
     plume.update(time);

@@ -16,7 +16,9 @@ declare module "n8ao" {
       color: import("three").Color;
       screenSpaceRadius: boolean;
       gammaCorrection: boolean;
+      transparencyAware: boolean;
     };
+    autoDetectTransparency: boolean;
     setQualityMode(mode: "Performance" | "Low" | "Medium" | "High" | "Ultra"): void;
   }
 }

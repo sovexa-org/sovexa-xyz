@@ -150,6 +150,10 @@
   ao.configuration.distanceFalloff = 0.35;
   ao.configuration.intensity = 2.2;
   ao.configuration.halfRes = true;
+  // Auto-detect would re-render the scene twice more each frame (rain, glass)
+  // and refresh every shadow map again; AO through glass is an acceptable miss.
+  ao.autoDetectTransparency = false;
+  ao.configuration.transparencyAware = false;
   ao.setQualityMode("Medium");
   composer.addPass(ao);
   // Shutter smear and lens fringing first, in a pass of their own: they
