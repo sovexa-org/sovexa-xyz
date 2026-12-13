@@ -64,6 +64,7 @@ import { bicycle, menuBoard } from "./props";
 import { LAMP_Y, utilityPoles } from "./poles";
 import { weathered } from "./weathering";
 import { roomWindow, tickInteriors } from "./interior";
+import { shopInterior, shopfrontFrame, tickShopfronts } from "./shopfront";
 import { lightBox, tickSigns } from "./signs";
 import { Kit, acBracket, balcony, entrance, facadeMaterials, piers, rooftop, services, slidingWindow } from "./facade";
 import { helix, sponge, trefoil } from "./specimens";
@@ -451,35 +452,14 @@ export function buildStreet(assets: Assets, scene: Scene): Street {
       const warm = lot.kind === "kissa" ? "#ffd59a" : "#ffb874";
       // Kitchen exhaust above the door.
       if (lot.kind === "ramen" || lot.kind === "yakitori") vents.push(local(-L / 2 + 0.5, 2.85, 0.35));
-      // Sliding doors: frosted, lit from inside, behind a timber lattice.
-      const interior = document.createElement("canvas");
-      interior.width = 256;
-      interior.height = 256;
-      const ictx = interior.getContext("2d")!;
-      const g = ictx.createLinearGradient(0, 0, 0, 256);
-      g.addColorStop(0, "#ffe2b0");
-      g.addColorStop(1, "#c77a35");
-      ictx.fillStyle = g;
-      ictx.fillRect(0, 0, 256, 256);
-      ictx.fillStyle = "rgba(60,30,10,0.35)";
-      for (let i = 0; i < 5; i++) ictx.fillRect(20 + i * 50, 120 + Math.random() * 40, 26, 136);
-      const itex = new CanvasTexture(interior);
-      itex.colorSpace = SRGBColorSpace;
-      itex.needsUpdate = true;
+      // Sliding doors with the lit shop behind them (shopfront.ts: the
+      // room is interior-mapped on the glass), and their solid frames and
+      // lattice in front.
       const doorW = Math.min(L - 1.2, 3.4);
-      const door = new Mesh(new PlaneGeometry(doorW, 2.2), emissive(itex, 1.3));
+      const door = new Mesh(new PlaneGeometry(doorW, 2.2), shopInterior(lot.kind, zc, doorW, 2.2, L));
       door.position.set(0, 1.1, 0.03);
       group.add(door);
-      for (let x = -doorW / 2; x <= doorW / 2 + 0.001; x += 0.09) {
-        const slat = new Mesh(new BoxGeometry(0.025, 2.2, 0.03), timber);
-        slat.position.set(x, 1.1, 0.06);
-        group.add(slat);
-      }
-      for (const y of [0.04, 2.22]) {
-        const rail = new Mesh(new BoxGeometry(doorW + 0.1, 0.08, 0.08), timber);
-        rail.position.set(0, y, 0.06);
-        group.add(rail);
-      }
+      for (const frame of shopfrontFrame(lot.kind, doorW, timber, aluminium)) group.add(frame);
       // Hisashi: a short tiled canopy over the entrance.
       const canopy = new Mesh(new BoxGeometry(L - 0.2, 0.05, 0.75), roofTile);
       canopy.position.set(0, 2.75, 0.36);
@@ -1005,6 +985,7 @@ export function buildStreet(assets: Assets, scene: Scene): Street {
     time += dt;
     rainTime.value = time;
     tickInteriors(time);
+    tickShopfronts(time);
     tickSigns(time);
     curtains.tick(time);
     tickUpperFloorLife(time);
