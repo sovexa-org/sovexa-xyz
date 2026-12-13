@@ -55,9 +55,11 @@ import { floorReflection, reflective } from "./reflector";
 import { drizzle } from "./rain";
 import { drips, type DripEdge } from "./drips";
 import { steam } from "./steam";
+import { groundClutter } from "./clutter";
 import { bicycle, menuBoard } from "./props";
 import { weathered } from "./weathering";
 import { roomWindow, tickInteriors } from "./interior";
+import { lightBox, tickSigns } from "./signs";
 import { Kit, acBracket, balcony, entrance, facadeMaterials, piers, rooftop, services, slidingWindow } from "./facade";
 import { helix, sponge, trefoil } from "./specimens";
 import {
@@ -186,6 +188,10 @@ export function buildStreet(assets: Assets, scene: Scene): Street {
   const FM = facadeMaterials({ aluminium, concrete, darkMetal, pvc, blackWire });
   const emissive = (map: Texture, intensity = 1.6, color = "#ffffff") =>
     new MeshStandardMaterial({ color: "#000000", emissive: new Color(color), emissiveMap: map, emissiveIntensity: intensity, roughness: 0.4 });
+  /** A backlit sign face: an emissive material patched as an acrylic light box or neon. */
+  let signSeed = 0;
+  const litSign = (map: Texture, intensity: number, size: [number, number], kind: "acrylic" | "neon" = "acrylic", flicker?: boolean) =>
+    lightBox(emissive(map, intensity), { seed: 101 + 37 * signSeed++, kind, size, flicker });
 
   // ---- road --------------------------------------------------------------
   const roadMat = new MeshStandardMaterial({ ...tiled(sf.asphalt_02, ROAD_W / 3.2, ROAD_L / 3.2), color: "#6e6e72", roughness: 1 });
@@ -415,7 +421,9 @@ export function buildStreet(assets: Assets, scene: Scene): Street {
       const tex = verticalSign(lot.sign, bg, ink);
       const h = Math.min(H - 3.4, Math.max(1.6, [...lot.sign].length * 0.55));
       const box = new Group();
-      const mat = emissive(tex, 1.5);
+      // The snack bars and tobacconists get neon; the rest are light boxes.
+      const neon = !(lot.kind in colors) || lot.kind === "shutters";
+      const mat = litSign(tex, 1.5, [0.5, h], neon ? "neon" : "acrylic", neon && lot.side === 1 && lot.sign === "スナック" ? true : undefined);
       for (const side2 of [-1, 1]) {
         const face = new Mesh(new PlaneGeometry(0.5, h), mat);
         face.position.x = side2 * 0.06;
@@ -492,7 +500,7 @@ export function buildStreet(assets: Assets, scene: Scene): Street {
         animated.push((t) => (pivot.rotation.x = 0.04 * Math.sin(t * 1.3 + phase) + 0.02 * Math.sin(t * 3.1 + phase)));
       }
       // Fascia board.
-      const sign = new Mesh(new PlaneGeometry(Math.min(L - 0.6, 3.2), 0.55), emissive(fascia(lot.sign ?? "", "#f2ede1", "#151515"), 1.2));
+      const sign = new Mesh(new PlaneGeometry(Math.min(L - 0.6, 3.2), 0.55), litSign(fascia(lot.sign ?? "", "#f2ede1", "#151515"), 1.2, [Math.min(L - 0.6, 3.2), 0.55]));
       sign.position.set(0, 3.25, 0.05);
       group.add(sign);
       // Red lanterns either side of the door for the drinking spots.
@@ -534,7 +542,7 @@ export function buildStreet(assets: Assets, scene: Scene): Street {
       bag.rotation.y = rand() * 3;
       group.add(bag);
       if (lot.sign) {
-        const sign = new Mesh(new PlaneGeometry(Math.min(L - 0.6, 1.8), 0.34), emissive(fascia(lot.sign, "#ddd6c8", "#b4121a"), 0.6));
+        const sign = new Mesh(new PlaneGeometry(Math.min(L - 0.6, 1.8), 0.34), litSign(fascia(lot.sign, "#ddd6c8", "#b4121a"), 0.6, [Math.min(L - 0.6, 1.8), 0.34]));
         sign.position.set(0, 2.75, 0.32);
         group.add(sign);
       }
@@ -589,7 +597,7 @@ export function buildStreet(assets: Assets, scene: Scene): Street {
       const pane = new Mesh(new PlaneGeometry(L - 1, 2.4), glass);
       pane.position.set(0, 1.25, 0.06);
       group.add(pane);
-      const sign = new Mesh(new PlaneGeometry(L - 1.2, 0.5), emissive(fascia("コインランドリー", "#1f5fd6", "#ffffff", "24H"), 1.4));
+      const sign = new Mesh(new PlaneGeometry(L - 1.2, 0.5), litSign(fascia("コインランドリー", "#1f5fd6", "#ffffff", "24H"), 1.4, [L - 1.2, 0.5]));
       sign.position.set(0, 2.85, 0.05);
       group.add(sign);
       rectLight("#e3eeff", 9, L - 1, 2.2, local(0, 1.25, 0.1), local(0, 1.0, 4));
@@ -650,7 +658,7 @@ export function buildStreet(assets: Assets, scene: Scene): Street {
     const front = new Mesh(new PlaneGeometry(W2, Hh), glass);
     front.position.set(0, base + Hh / 2, Dd);
     case_.add(front);
-    const header = new Mesh(new PlaneGeometry(W2 * 0.7, 0.42), emissive(fascia("SOVEXA 展示室", "#0b0b0d", "#f4f4f8", "SPECIMENS"), 1.4));
+    const header = new Mesh(new PlaneGeometry(W2 * 0.7, 0.42), litSign(fascia("SOVEXA 展示室", "#0b0b0d", "#f4f4f8", "SPECIMENS"), 1.4, [W2 * 0.7, 0.42]));
     header.position.set(0, base + Hh + 0.42, 0.04);
     group.add(header);
 
@@ -886,7 +894,7 @@ export function buildStreet(assets: Assets, scene: Scene): Street {
       m.position.set(x, 1.3, SHOP_Z + 0.06);
       root.add(m);
     }
-    const sign = new Mesh(new PlaneGeometry(4.2, 0.7), emissive(fascia("SOVEXA 研究所", "#08080a", "#f4f4f8", "REVERSING TOOLS / MODIFIED WEIGHTS"), 1.8));
+    const sign = new Mesh(new PlaneGeometry(4.2, 0.7), litSign(fascia("SOVEXA 研究所", "#08080a", "#f4f4f8", "REVERSING TOOLS / MODIFIED WEIGHTS"), 1.8, [4.2, 0.7]));
     sign.position.set(0, 3.15, SHOP_Z + 0.05);
     root.add(sign);
     // The owl, in aluminium blocks above the fascia.
@@ -964,7 +972,7 @@ export function buildStreet(assets: Assets, scene: Scene): Street {
     screens.set(screen, t);
     painters.push({ terminal: t, paint: painter.paint, clock: 0 });
     // Marquee.
-    const mq = new Mesh(new PlaneGeometry(0.66, 0.17), emissive(marquee(t.tool.name, t.glow), 2));
+    const mq = new Mesh(new PlaneGeometry(0.66, 0.17), litSign(marquee(t.tool.name, t.glow), 2, [0.66, 0.17]));
     mq.position.set(0, 1.7, 0.405);
     cab.add(mq);
     // Control panel with a stick and buttons.
@@ -1005,6 +1013,8 @@ export function buildStreet(assets: Assets, scene: Scene): Street {
   root.add(intro);
 
   const rain = drizzle(halos, STREET.half - 0.15);
+  // Grates, manholes, patched asphalt, wet litter, leaves and weeds.
+  root.add(groundClutter());
   const plume = steam(vents);
   root.add(plume.mesh);
   root.add(rain.lines);
@@ -1024,6 +1034,7 @@ export function buildStreet(assets: Assets, scene: Scene): Street {
     time += dt;
     rainTime.value = time;
     tickInteriors(time);
+    tickSigns(time);
     rain.update(dt, px, pz);
     plume.update(time);
     drip.update(time, dt, px, pz);
