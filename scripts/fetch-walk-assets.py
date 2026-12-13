@@ -6,6 +6,10 @@ credited in public/walk/CREDITS.md.
 
 Model textures are re-encoded as JPEG (PNG kept only where the alpha channel
 is used) and capped at 1024 px, so the whole lab stays a reasonable download.
+
+Not fetched here: the lane's people (public/walk/models/people/sam.glb), a CC0
+model from Innerscene that is downloaded by hand and optimised with
+gltf-transform; see CREDITS.md.
 """
 import io
 import sys
