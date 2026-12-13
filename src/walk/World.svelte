@@ -14,6 +14,7 @@
   import { FilmEffect } from "./film";
   import { HaloEffect, MotionBlurEffect } from "./lens";
   import { MistEffect } from "./mist";
+  import { cloudSky } from "./sky";
   import { SanitizeEffect } from "./sanitize";
   import { buildStreet } from "./street";
   import type { Terminal } from "./layout";
@@ -53,6 +54,11 @@
 
   const lab = buildStreet(assets, scene);
   scene.add(lab.root);
+
+  // A low rain-cloud deck lit from below by the city, over the HDR sky.
+  const sky = cloudSky();
+  if (!new URLSearchParams(location.search).has("bake")) scene.add(sky.mesh);
+  let skyClock = 0;
 
   // Baked bounce light replaces the flat sky fill wherever it is available.
   installProbes(lab.root);
@@ -166,6 +172,7 @@
       autoRender.set(true);
       scene.remove(lab.root);
       composer.dispose();
+      sky.dispose();
       envTarget.dispose();
       for (const c of captures) c.texture.dispose();
       pmrem.dispose();
@@ -194,6 +201,8 @@
       onFocus(next);
     }
     lab.update(dt, player.x, player.z, focused);
+    skyClock += dt;
+    sky.update(skyClock);
     if (captures.length) {
       let best = captures[0];
       for (const c of captures) if (Math.abs(c.z - player.z) < Math.abs(best.z - player.z)) best = c;
