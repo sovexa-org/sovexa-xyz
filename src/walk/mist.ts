@@ -14,8 +14,8 @@
 import { BlendFunction, Effect, EffectAttribute } from "postprocessing";
 import { Color, Matrix4, Uniform, Vector3, Vector4, type Light, type PerspectiveCamera, type SpotLight } from "three";
 
-const MAX_MIST_LIGHTS = 8;
-const STEPS = 10;
+const MAX_MIST_LIGHTS = 4;
+const STEPS = 7;
 const MAX_DISTANCE = 35;
 
 const shader = /* glsl */ `

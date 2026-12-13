@@ -53,6 +53,7 @@ import {
 } from "./layout";
 import { floorReflection, reflective } from "./reflector";
 import { drizzle } from "./rain";
+import { drips, type DripEdge } from "./drips";
 import { steam } from "./steam";
 import { bicycle, menuBoard } from "./props";
 import { weathered } from "./weathering";
@@ -113,6 +114,10 @@ export function buildStreet(assets: Assets, scene: Scene): Street {
   const root = new Group();
   const halos: Light[] = [];
   const vents: Vector3[] = [];
+  // Street-facing lips that water drips from, and the ledges that catch it
+  // on the way down (flat boxes in world space; only x/z extent and max.y matter).
+  const dripEdges: DripEdge[] = [];
+  const catchers: Box3[] = [];
   const rand = stream(20261213);
   const animated: ((t: number, dt: number) => void)[] = [];
 
@@ -291,6 +296,18 @@ export function buildStreet(assets: Assets, scene: Scene): Street {
     group.rotation.y = -s * Math.PI / 2;
     root.add(group);
     const local = (x: number, y: number, z: number) => group.localToWorld(new Vector3(x, y, z));
+    /** A drip lip from x0 to x1 at height y, depth z (lot coordinates). */
+    const lip = (x0: number, x1: number, y: number, z: number, rate: number, spacing = 0.3, regular = false) =>
+      dripEdges.push({ a: local(x0, y, z), b: local(x1, y, z), rate, spacing, regular });
+    /** A surface that catches falling drips, top at y. */
+    const shelf = (x0: number, x1: number, z0: number, z1: number, y: number) =>
+      catchers.push(new Box3().setFromPoints([local(x0, y, z0), local(x1, y, z1)]));
+    /** The front lip of a window hood (facade.ts slidingWindow) and its top. */
+    const hoodDrips = (x: number, y: number, w: number, h: number, surround: boolean) => {
+      const top = y + h / 2 + (surround ? 0.26 : 0.18);
+      lip(x - w / 2 - 0.22, x + w / 2 + 0.22, top - 0.075, 0.42, 0.55);
+      shelf(x - w / 2 - 0.25, x + w / 2 + 0.25, 0, 0.44, top + 0.035);
+    };
 
     // The volume: facade material on the street face, plain on the rest.
     const front = facadeMat(lot, L, H);
@@ -335,7 +352,14 @@ export function buildStreet(assets: Assets, scene: Scene): Street {
     const count = Math.max(1, Math.floor((L - 0.6) / 1.9));
     for (let f = 1; f < lot.floors; f++) {
       const balc = lot.kind === "residential" && rand() < 0.6;
-      if (balc) balcony(kit, FM, L, f * FLOOR, count, rand);
+      if (balc) {
+        balcony(kit, FM, L, f * FLOOR, count, rand);
+        // The drip groove under the slab's front, the slab and the rail below.
+        const bw = (L - 0.3) / 2;
+        lip(-bw + 0.05, bw - 0.05, f * FLOOR - 0.055, 0.985, 1);
+        shelf(-bw, bw, 0, 0.9, f * FLOOR + 0.16);
+        shelf(-bw, bw, 0.9, 1.0, f * FLOOR + 1.145);
+      }
       for (let i = 0; i < count; i++) {
         const x = -L / 2 + (L / count) * (i + 0.5);
         // Behind a balcony the opening is a full-height sliding door.
@@ -346,13 +370,16 @@ export function buildStreet(assets: Assets, scene: Scene): Street {
         const pane = new Mesh(new PlaneGeometry(w - 0.06, h - 0.06), lit ?? darkGlass);
         pane.position.set(x, y, 0.02);
         group.add(pane);
+        const grille = !balc && (f === 1 ? rand() < 0.6 : rand() < 0.2);
+        const hood = !balc && masonry && rand() < 0.45;
         slidingWindow(kit, FM, {
           x, y, w, h,
           surround: masonry && !balc,
           sill: !balc,
-          grille: !balc && (f === 1 ? rand() < 0.6 : rand() < 0.2),
-          hood: !balc && masonry && rand() < 0.45,
+          grille,
+          hood,
         });
+        if (hood) hoodDrips(x, y, w, h, masonry && !balc);
         if (lit && rand() < 0.25) {
           const glow = new PointLight(rand() < 0.5 ? "#ffcf8a" : "#cfe3ff", 0.6, 4, 2);
           glow.position.copy(local(x, y, 0.6));
@@ -443,6 +470,10 @@ export function buildStreet(assets: Assets, scene: Scene): Street {
       canopy.position.set(0, 2.75, 0.36);
       canopy.rotation.x = 0.22;
       group.add(shadowed(canopy));
+      // Its lower front edge: rain runs down the tile channels and drips
+      // from their ends, so the points are regular and quick.
+      lip(-(L - 0.2) / 2 + 0.08, (L - 0.2) / 2 - 0.08, 2.644, 0.72, 1.7, 0.26, true);
+      shelf(-(L - 0.2) / 2, (L - 0.2) / 2, 0, 0.72, 2.76);
       // Noren across the door.
       const cloth = norenCloth(lot.sign ?? "", lot.kind === "ramen" ? "#7a1410" : "#1d2a4a");
       const panels = 4;
@@ -564,11 +595,18 @@ export function buildStreet(assets: Assets, scene: Scene): Street {
       rectLight("#e3eeff", 9, L - 1, 2.2, local(0, 1.25, 0.1), local(0, 1.0, 4));
     } else if (lot.kind === "gallery") {
       buildGallery(group, L, local);
+      // The display case's top frame: a slow drip onto the plinth's ledge.
+      const W2 = L - 1.4;
+      lip(-W2 / 2, W2 / 2, 2.75, 0.97, 0.5);
+      shelf(-W2 / 2 - 0.05, W2 / 2 + 0.05, 0, 0.975, 0.45);
     } else {
       // Residential entrance: portal and canopy, steel door, letterboxes,
       // and barred windows either side on the ground floor.
       const dx = L / 2 - 1.3;
       const { lamp, plate } = entrance(kit, FM, dx, `${Math.floor(1 + rand() * 9)}-${Math.floor(1 + rand() * 30)}`);
+      // The portal's flat concrete canopy (facade.ts entrance).
+      lip(dx - 0.92, dx + 0.92, 2.47, 0.99, 1.1);
+      shelf(dx - 0.975, dx + 0.975, 0, 1.0, 2.71);
       group.add(plate);
       const bulb = new Mesh(new BoxGeometry(0.24, 0.06, 0.24), emissive(lanternSkin(" ", "#fff2d6"), 2.2));
       bulb.position.copy(lamp);
@@ -578,6 +616,7 @@ export function buildStreet(assets: Assets, scene: Scene): Street {
         pane.position.set(x, 1.6, 0.02);
         group.add(pane);
         slidingWindow(kit, FM, { x, y: 1.6, w: 1.06, h: 0.86, surround: lot.facade !== "iron", grille: true, hood: true });
+        hoodDrips(x, 1.6, 1.06, 0.86, lot.facade !== "iron");
       }
       const glow = new PointLight("#ffe2b0", 1.4, 4, 2);
       glow.position.copy(local(dx, 2.3, 0.7));
@@ -969,6 +1008,16 @@ export function buildStreet(assets: Assets, scene: Scene): Street {
   const plume = steam(vents);
   root.add(plume.mesh);
   root.add(rain.lines);
+  // Drops land on the highest catcher under them, else the gutter or the road.
+  const landing = (p: Vector3): number => {
+    let y = Math.abs(p.x) > STREET.half - 0.32 ? 0.04 : 0;
+    for (const c of catchers) {
+      if (c.max.y < p.y - 0.02 && c.max.y > y && p.x >= c.min.x && p.x <= c.max.x && p.z >= c.min.z && p.z <= c.max.z) y = c.max.y;
+    }
+    return y;
+  };
+  const drip = drips(dripEdges, halos, landing);
+  root.add(drip.mesh);
 
   let time = 0;
   function update(dt: number, px: number, pz: number, focused: Terminal | null): void {
@@ -977,6 +1026,7 @@ export function buildStreet(assets: Assets, scene: Scene): Street {
     tickInteriors(time);
     rain.update(dt, px, pz);
     plume.update(time);
+    drip.update(time, dt, px, pz);
     for (const fn of animated) fn(time, dt);
     for (const p of painters) {
       const near = Math.hypot(px - p.terminal.x, pz - p.terminal.z) < 10;
@@ -985,5 +1035,5 @@ export function buildStreet(assets: Assets, scene: Scene): Street {
     }
   }
 
-  return { root, screens, update, transient: [rain.lines, plume.mesh, reflector], fill, halos };
+  return { root, screens, update, transient: [rain.lines, plume.mesh, drip.mesh, reflector], fill, halos };
 }
