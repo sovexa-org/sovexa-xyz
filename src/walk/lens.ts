@@ -15,6 +15,7 @@
  *   ray's closest approach, so the lamps throw soft beams. */
 import { BlendFunction, Effect, EffectAttribute } from "postprocessing";
 import { Matrix4, Uniform, Vector3, Vector4, type Camera, type Light, type PerspectiveCamera, type SpotLight } from "three";
+import { NearestLights } from "./quality";
 
 const blur = /* glsl */ `
   uniform mat4 inverseViewProjection;
@@ -99,6 +100,7 @@ const halo = /* glsl */ `
   uniform float density;
   uniform float starGain;
   uniform int haloCount;
+  uniform int starTaps;    // depth taps per star test, 1..4
   uniform vec3 haloPosition[MAX_HALOS];
   uniform vec3 haloColor[MAX_HALOS];
   uniform vec4 haloCone[MAX_HALOS]; // direction xyz, cos outer (or -2 for a point light)
@@ -134,9 +136,11 @@ const halo = /* glsl */ `
         if (all(greaterThan(luv, vec2(-0.05))) && all(lessThan(luv, vec2(1.05)))) {
           float seen = 0.0;
           for (int k = 0; k < 4; k++) {
+            if (k >= starTaps) break;
             vec2 o = vec2(k == 0 ? 1.0 : k == 1 ? -1.0 : 0.0, k == 2 ? 1.0 : k == 3 ? -1.0 : 0.0) * texelSize * 2.0;
             seen += step(clip.w - 0.45, -getViewZ(readDepth(clamp(luv + o, 0.0, 1.0))));
           }
+          seen *= 4.0 / float(starTaps);
           float facing = cone.w > -1.5 ? smoothstep(cone.w - 0.35, haloInner[i], dot(normalize(eye - haloPosition[i]), cone.xyz)) : 1.0;
           vec2 r = (uv - luv) * vec2(texelSize.y / texelSize.x, 1.0);
           float lr = length(r);
@@ -157,8 +161,18 @@ export class HaloEffect extends Effect {
   private readonly camera: PerspectiveCamera;
   private readonly lights: Light[];
   private readonly matrix = new Matrix4();
-  private readonly v = new Vector3();
   private readonly w = new Vector3();
+  private readonly nearest = new NearestLights();
+  /** How many of the nearest lights get a halo, up to 16 (quality knob). */
+  maxHalos = MAX_HALOS;
+
+  /** Depth taps testing whether each lamp's star is covered, 1..4 (quality knob). */
+  get starTaps(): number {
+    return this.uniforms.get("starTaps")!.value as number;
+  }
+  set starTaps(v: number) {
+    this.uniforms.get("starTaps")!.value = Math.max(1, Math.min(4, Math.round(v)));
+  }
 
   constructor(camera: PerspectiveCamera, lights: Light[], { density = 0.014 } = {}) {
     super("HaloEffect", halo, {
@@ -171,6 +185,7 @@ export class HaloEffect extends Effect {
         ["density", new Uniform(density)],
         ["starGain", new Uniform(4)],
         ["haloCount", new Uniform(0)],
+        ["starTaps", new Uniform(4)],
         ["haloPosition", new Uniform(Array.from({ length: MAX_HALOS }, () => new Vector3()))],
         ["haloColor", new Uniform(Array.from({ length: MAX_HALOS }, () => new Vector3()))],
         ["haloCone", new Uniform(Array.from({ length: MAX_HALOS }, () => new Vector4(0, -1, 0, -2)))],
@@ -190,16 +205,13 @@ export class HaloEffect extends Effect {
     this.uniforms.get("eye")!.value.copy(cam.position);
 
     // The nearest lights matter most; far ones are a dim haze anyway.
-    const near = this.lights
-      .filter((l) => l.visible && l.intensity > 0)
-      .map((l) => ({ l, d: l.getWorldPosition(this.v).distanceToSquared(cam.position) }))
-      .sort((a, b) => a.d - b.d)
-      .slice(0, MAX_HALOS);
+    const n = this.nearest.pick(this.lights, cam.position, Math.min(MAX_HALOS, this.maxHalos));
     const pos = this.uniforms.get("haloPosition")!.value as Vector3[];
     const col = this.uniforms.get("haloColor")!.value as Vector3[];
     const cone = this.uniforms.get("haloCone")!.value as Vector4[];
     const inner = this.uniforms.get("haloInner")!.value as number[];
-    near.forEach(({ l }, i) => {
+    for (let i = 0; i < n; i++) {
+      const l = this.nearest.lights[i];
       l.getWorldPosition(pos[i]);
       col[i].set(l.color.r, l.color.g, l.color.b).multiplyScalar(l.intensity);
       const spot = l as SpotLight;
@@ -213,7 +225,7 @@ export class HaloEffect extends Effect {
         cone[i].set(0, -1, 0, -2);
         inner[i] = 0;
       }
-    });
-    this.uniforms.get("haloCount")!.value = near.length;
+    }
+    this.uniforms.get("haloCount")!.value = n;
   }
 }

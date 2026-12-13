@@ -21,7 +21,9 @@ import {
   ShaderMaterial,
   Vector3,
   type Light,
+  type Object3D,
 } from "three";
+import { NearestLights } from "./quality";
 
 const LIGHTS = 8;
 
@@ -173,6 +175,12 @@ const fragment = /* glsl */ `
   }
 `;
 
+const lightLimits = new WeakMap<Object3D, (n: number) => void>();
+/** Caps how many lamps light the drips of a drips() mesh (quality knob). */
+export function setDripLights(object: Object3D, n: number): void {
+  lightLimits.get(object)?.(n);
+}
+
 /** `landing` gives the height a drop falling from a point lands at (a lower
  * hood, a balcony rail, the gutter); the ground (y = 0) if omitted. */
 export function drips(edges: DripEdge[], halos: Light[], landing: (p: Vector3) => number = () => 0) {
@@ -240,24 +248,24 @@ export function drips(edges: DripEdge[], halos: Light[], landing: (p: Vector3) =
   mesh.frustumCulled = false;
   mesh.renderOrder = 10;
 
-  const v = new Vector3();
+  let maxLights = LIGHTS;
+  lightLimits.set(mesh, (n) => (maxLights = Math.max(0, Math.min(LIGHTS, Math.round(n)))));
+
   const eye = new Vector3();
+  const nearest = new NearestLights();
   /** `px`, `pz`: the walker, for choosing the nearest lights. */
   function update(time: number, _dt: number, px = 0, pz = 0, pixelAngle?: number): void {
     const u = material.uniforms;
     u.time.value = time;
     if (pixelAngle) u.pixelAngle.value = pixelAngle;
     eye.set(px, 1.6, pz);
-    const near = halos
-      .filter((l) => l.visible && l.intensity > 0)
-      .map((l) => ({ l, d: l.getWorldPosition(v).distanceToSquared(eye) }))
-      .sort((a, b) => a.d - b.d)
-      .slice(0, LIGHTS);
-    near.forEach(({ l }, i) => {
+    const n = nearest.pick(halos, eye, maxLights);
+    for (let i = 0; i < n; i++) {
+      const l = nearest.lights[i];
       l.getWorldPosition(lightPosition[i]);
       lightColor[i].set(l.color.r, l.color.g, l.color.b).multiplyScalar(l.intensity);
-    });
-    u.lightCount.value = near.length;
+    }
+    u.lightCount.value = n;
   }
 
   return { mesh, update, count };

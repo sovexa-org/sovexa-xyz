@@ -69,8 +69,13 @@ import { stopMarking } from "./roadpaint";
 export interface Junctions {
   /** World-space group; add it at the origin. */
   group: Group;
-  /** Advance signals, traffic and pedestrians. `t` elapsed seconds, `dt` frame step. */
-  tick(t: number, dt: number): void;
+  /** Advance signals, traffic and pedestrians. `t` elapsed seconds, `dt` frame step,
+   * `eye` the camera (for culling fake lights out of reach). */
+  tick(t: number, dt: number, eye?: Vector3): void;
+  /** Quality knob: at most `count` fake lights per fragment (nearest the eye
+   * first), and none farther than `range` metres from it. A uniform loop
+   * count, so no recompile. */
+  setLightBudget(count: number, range: number): void;
   /** The moving parts (traffic, people, their light FX): hide these for reflection captures. */
   transient: Object3D[];
 }
@@ -270,17 +275,20 @@ const NOISE_GLSL = /* glsl */ `
 
 /** Fake lights: a uniform array shared by every lit material of one junctions() call. */
 const JL_MAX = 24;
+/** The shaders loop over the first `jlCount` slots only; the CPU packs the
+ * lights that are on (and within reach of the eye) into those slots. */
 interface FakeLights {
   jlPos: { value: Vector4[] };
   jlCol: { value: Vector4[] };
   jlDir: { value: Vector4[] };
+  jlCount: { value: number };
   jTime: { value: number };
 }
 function fakeLights(): FakeLights {
   const fill = () => Array.from({ length: JL_MAX }, () => new Vector4());
   const dir = fill();
   for (const d of dir) d.w = -2;
-  return { jlPos: { value: fill() }, jlCol: { value: fill() }, jlDir: { value: dir }, jTime: { value: 0 } };
+  return { jlPos: { value: fill() }, jlCol: { value: fill() }, jlDir: { value: dir }, jlCount: { value: 0 }, jTime: { value: 0 } };
 }
 
 type LitExtra = "ground" | "facade" | "none";
@@ -330,6 +338,7 @@ function fakeLit(
       uniform vec4 jlPos[JL_MAX];
       uniform vec4 jlCol[JL_MAX];
       uniform vec4 jlDir[JL_MAX];
+      uniform int jlCount;
       uniform float jTime;
       varying vec3 vJWorld;
       varying vec3 vJNormal;
@@ -416,6 +425,7 @@ function fakeLit(
         vec3 jF0 = mix(vec3(0.04), diffuseColor.rgb, metalnessFactor);
         vec3 jAcc = vec3(0.0);
         for (int i = 0; i < JL_MAX; i++) {
+          if (i >= jlCount) break;
           vec4 lp = jlPos[i];
           if (lp.w <= 0.0) continue;
           vec3 lv = lp.xyz - vJWorld;
@@ -1141,6 +1151,8 @@ export function junctions(seed = 13): Junctions {
   const group = new Group();
   group.name = "junctions";
   const lights = fakeLights();
+  // Every slot as set; pack() copies the live ones into the uniforms.
+  const slots = fakeLights();
   const staticLights: Lit[] = [];
   const glows: Glow[] = [];
   const fx: Fx[] = [];
@@ -1581,15 +1593,51 @@ export function junctions(seed = 13): Junctions {
 
   // ---- fake lights: static slots first ------------------------------------------------
   const setLight = (i: number, l: Lit | null) => {
-    const pos = lights.jlPos.value[i];
+    const pos = slots.jlPos.value[i];
     if (!l) {
       pos.w = 0;
       return;
     }
     pos.set(l.p.x, l.p.y, l.p.z, l.power);
-    lights.jlCol.value[i].set(l.color.r, l.color.g, l.color.b, 0);
-    if (l.dir) lights.jlDir.value[i].set(l.dir.x, l.dir.y, l.dir.z, l.cone ?? 0.5);
-    else lights.jlDir.value[i].set(0, 0, 0, -2);
+    slots.jlCol.value[i].set(l.color.r, l.color.g, l.color.b, 0);
+    if (l.dir) slots.jlDir.value[i].set(l.dir.x, l.dir.y, l.dir.z, l.cone ?? 0.5);
+    else slots.jlDir.value[i].set(0, 0, 0, -2);
+  };
+  // Pack the lit slots, in slot order, into the uniforms. Past `range` from
+  // the eye a light is dropped; over `count`, the farthest go. The shader
+  // already ignores dark slots and lights more than 40 m from a fragment.
+  let budgetCount = JL_MAX;
+  let budgetRange = Number.POSITIVE_INFINITY;
+  const candidates: number[] = [];
+  const candidateD: number[] = Array.from({ length: JL_MAX }, () => 0);
+  const keep: boolean[] = Array.from({ length: JL_MAX }, () => false);
+  const byDistance = (a: number, b: number) => candidateD[a] - candidateD[b] || a - b;
+  const pack = (eye?: Vector3) => {
+    candidates.length = 0;
+    const r2 = budgetRange * budgetRange;
+    for (let i = 0; i < JL_MAX; i++) {
+      keep[i] = false;
+      const p = slots.jlPos.value[i];
+      if (p.w <= 0) continue;
+      const d = eye ? (p.x - eye.x) ** 2 + (p.y - eye.y) ** 2 + (p.z - eye.z) ** 2 : 0;
+      if (d > r2) continue;
+      candidateD[i] = d;
+      candidates.push(i);
+    }
+    if (candidates.length > budgetCount) {
+      candidates.sort(byDistance);
+      candidates.length = budgetCount;
+    }
+    for (const i of candidates) keep[i] = true;
+    let n = 0;
+    for (let i = 0; i < JL_MAX; i++) {
+      if (!keep[i]) continue;
+      lights.jlPos.value[n].copy(slots.jlPos.value[i]);
+      lights.jlCol.value[n].copy(slots.jlCol.value[i]);
+      lights.jlDir.value[n].copy(slots.jlDir.value[i]);
+      n++;
+    }
+    lights.jlCount.value = n;
   };
   const DYN_SLOTS = 6;
   const staticSlots = Math.min(staticLights.length, JL_MAX - DYN_SLOTS - 1);
@@ -1729,7 +1777,7 @@ export function junctions(seed = 13): Junctions {
     lampMesh.setColorAt(carLampCount++, red.setRGB(c[0], c[1], c[2]));
   };
 
-  function tick(t: number, dtIn: number): void {
+  function tick(t: number, dtIn: number, eye?: Vector3): void {
     const dt = Math.min(Math.max(dtIn, 0), 0.1);
     lights.jTime.value = t;
     const sig = signals(t);
@@ -1987,11 +2035,17 @@ export function junctions(seed = 13): Junctions {
     (fxGeo.attributes.position as BufferAttribute).needsUpdate = true;
     (fxGeo.attributes.uv as BufferAttribute).needsUpdate = true;
     (fxGeo.attributes.color as BufferAttribute).needsUpdate = true;
+    pack(eye);
+  }
+
+  function setLightBudget(count: number, range: number): void {
+    budgetCount = Math.max(0, Math.min(JL_MAX, Math.round(count)));
+    budgetRange = Math.max(0, range);
   }
 
   // 止まれ and a stop line where the lane meets the near street (traffic heading +z keeps left: +x).
   if (typeof document !== "undefined") group.add(stopMarking({ z: NEAR.mouth - 0.4, facing: 1, span: [-2.4, 2.4], textX: 1.95 }));
 
   tick(0, 0);
-  return { group, tick, transient: [carMesh, scootMesh, lampMesh, people, brollies, glowPoints, fxMesh] };
+  return { group, tick, setLightBudget, transient: [carMesh, scootMesh, lampMesh, people, brollies, glowPoints, fxMesh] };
 }

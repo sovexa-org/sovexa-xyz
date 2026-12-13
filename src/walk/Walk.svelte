@@ -31,6 +31,8 @@
     (e: unknown) => (loadError = e instanceof Error ? e.message : String(e)),
   );
 
+  // The scene compiles its shaders after the assets load; ENTER waits for it.
+  let ready = $state(false);
   let locked = $state(false);
   let touchActive = $state(false);
   let focus = $state<Terminal | null>(null);
@@ -43,7 +45,7 @@
   });
 
   function enter(): void {
-    if (!assets) return;
+    if (!assets || !ready) return;
     sound.start();
     if (touch) {
       touchActive = true;
@@ -149,7 +151,7 @@
 >
   {#if assets}
     <Canvas renderMode="always" dpr={[1, 1.5]} toneMapping={NoToneMapping} shadows={PCFSoftShadowMap}>
-      <World {assets} {player} {active} onFocus={(t) => (focus = t)} />
+      <World {assets} {player} {active} onFocus={(t) => (focus = t)} onReady={() => (ready = true)} />
     </Canvas>
   {/if}
 </div>
@@ -197,6 +199,9 @@
       {:else if !assets}
         <div class="bar"><div style:width="{Math.round(progress * 100)}%"></div></div>
         <p class="dim">LOADING {Math.round(progress * 100)}%</p>
+      {:else if !ready}
+        <div class="bar"><div style:width="100%"></div></div>
+        <p class="dim">PREPARING THE STREET</p>
       {:else}
         <button type="button" class="go" onclick={(e) => { e.stopPropagation(); enter(); }}>ENTER</button>
       {/if}

@@ -25,6 +25,7 @@ import {
   LinearMipmapLinearFilter,
   NoColorSpace,
   PlaneGeometry,
+  type Object3D,
   Vector4,
   type Matrix4,
   type MeshStandardMaterial,
@@ -323,6 +324,28 @@ const ROAD_GLSL = /* glsl */ `
           return 0.5 * (sqrt(d2) - sqrt(d1));
         }`;
 
+/** Quality and render-time knobs of a floorReflection(). */
+export interface ReflectionControl {
+  /** Resize the reflection target (square). The texture object is kept, so
+   * materials sampling it need no update and nothing recompiles. */
+  setResolution(size: number): void;
+  /** Render the reflection on one frame in `n` and reuse it in between
+   * (its texture matrix is kept with it, so it stays aligned, just late). */
+  setInterval(n: number): void;
+  /** Objects hidden while the reflection renders: rain, drips and steam are
+   * not visibly mirrored by the blurred wet road but cost a full draw each. */
+  hideInReflection(objects: Object3D[]): void;
+  /** Call once per frame before rendering; drives the interval. */
+  tick(): void;
+}
+
+const reflectionControls = new WeakMap<Reflector, ReflectionControl>();
+
+/** The knobs of a reflector made by floorReflection(), if it is one. */
+export function reflectionControl(object: Object3D): ReflectionControl | undefined {
+  return (object as Reflector).isReflector ? reflectionControls.get(object as Reflector) : undefined;
+}
+
 export function floorReflection(width: number, depth: number, resolution: number): Reflector {
   const reflector = new Reflector(new PlaneGeometry(width, depth), {
     textureWidth: resolution,
@@ -340,6 +363,43 @@ export function floorReflection(width: number, depth: number, resolution: number
   const material = reflector.material as unknown as { colorWrite: boolean; depthWrite: boolean };
   material.colorWrite = false;
   material.depthWrite = false;
+
+  // Wrap three's render-time hook: skip frames when throttled, and hide the
+  // particle effects while the mirrored view is drawn.
+  const render = reflector.onBeforeRender;
+  let hidden: Object3D[] = [];
+  const shown: boolean[] = [];
+  let every = 1;
+  let frame = 0;
+  let rendered = -1;
+  reflector.onBeforeRender = function (this: Reflector, ...args: Parameters<Reflector["onBeforeRender"]>) {
+    if (every > 1 && rendered >= 0 && frame - rendered < every && !this.forceUpdate) return;
+    rendered = frame;
+    for (let i = 0; i < hidden.length; i++) {
+      shown[i] = hidden[i].visible;
+      hidden[i].visible = false;
+    }
+    try {
+      render.apply(this, args);
+    } finally {
+      for (let i = 0; i < hidden.length; i++) hidden[i].visible = shown[i];
+    }
+  };
+  reflectionControls.set(reflector, {
+    setResolution(size) {
+      const n = Math.max(16, Math.round(size));
+      if (target.width !== n || target.height !== n) target.setSize(n, n);
+    },
+    setInterval(n) {
+      every = Math.max(1, Math.round(n));
+    },
+    hideInReflection(objects) {
+      hidden = objects.filter((o) => o !== reflector);
+    },
+    tick() {
+      frame++;
+    },
+  });
   return reflector;
 }
 

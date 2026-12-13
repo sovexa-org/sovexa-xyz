@@ -13,6 +13,7 @@
  * blur into smooth banks under the later grain and motion blur. */
 import { BlendFunction, Effect, EffectAttribute } from "postprocessing";
 import { Color, Matrix4, Uniform, Vector3, Vector4, type Light, type PerspectiveCamera, type SpotLight } from "three";
+import { NearestLights } from "./quality";
 
 const MAX_MIST_LIGHTS = 4;
 const STEPS = 7;
@@ -31,6 +32,8 @@ const shader = /* glsl */ `
   uniform float mistLightGain;
   uniform float mistHalfWidth;
   uniform int mistLightCount;
+  uniform int mistSteps;     // <= MIST_STEPS
+  uniform int mistOctaves;   // 2 or 3
   uniform vec3 mistLightPosition[MIST_LIGHTS];
   uniform vec3 mistLightColor[MIST_LIGHTS];
   uniform vec4 mistLightCone[MIST_LIGHTS]; // direction xyz, cos outer (or -2 for a point light)
@@ -63,8 +66,12 @@ const shader = /* glsl */ `
     float n = 0.57 * mistNoise(q);
     q = q * 2.03 + vec3(0.0, -0.03 * t, 0.05 * t) + 0.4 * sin(vec3(t * 0.07, t * 0.05, t * 0.06));
     n += 0.29 * mistNoise(q);
-    q = q * 2.11 + vec3(0.03 * t, 0.0, -0.02 * t);
-    n += 0.14 * mistNoise(q);
+    if (mistOctaves > 2) {
+      q = q * 2.11 + vec3(0.03 * t, 0.0, -0.02 * t);
+      n += 0.14 * mistNoise(q);
+    } else {
+      n += 0.07; // the finest octave's mean
+    }
     // Clear gaps between thicker banks.
     float banks = smoothstep(0.38, 0.78, n);
     float height = exp(-max(p.y, 0.0) * 0.55) * (1.0 - smoothstep(2.5, 6.5, p.y));
@@ -79,7 +86,7 @@ const shader = /* glsl */ `
     if (!(len > 1e-4) || mistDensity <= 0.0) { outputColor = inputColor; return; }
     vec3 dir = surface / len;
     float t = min(len, MIST_MAX_DISTANCE);
-    float dt = t / float(MIST_STEPS);
+    float dt = t / float(mistSteps);
 
     // Interleaved gradient noise, shifted each frame.
     vec2 fc = gl_FragCoord.xy + 5.588238 * mod(mistFrame, 64.0);
@@ -88,6 +95,7 @@ const shader = /* glsl */ `
     float T = 1.0;
     vec3 scatter = vec3(0.0);
     for (int s = 0; s < MIST_STEPS; s++) {
+      if (s >= mistSteps) break;
       vec3 p = mistEye + dir * ((float(s) + jitter) * dt);
       float sigma = mistAt(p);
       if (sigma <= 1e-5) continue;
@@ -128,8 +136,8 @@ export class MistEffect extends Effect {
   private readonly camera: PerspectiveCamera;
   private readonly lights: Light[];
   private readonly matrix = new Matrix4();
-  private readonly v = new Vector3();
   private readonly w = new Vector3();
+  private readonly nearest = new NearestLights();
   private time = 0;
   private frame = 0;
 
@@ -154,6 +162,8 @@ export class MistEffect extends Effect {
         ["mistLightGain", new Uniform(lightGain)],
         ["mistHalfWidth", new Uniform(halfWidth)],
         ["mistLightCount", new Uniform(0)],
+        ["mistSteps", new Uniform(STEPS)],
+        ["mistOctaves", new Uniform(3)],
         ["mistLightPosition", new Uniform(Array.from({ length: MAX_MIST_LIGHTS }, () => new Vector3()))],
         ["mistLightColor", new Uniform(Array.from({ length: MAX_MIST_LIGHTS }, () => new Vector3()))],
         ["mistLightCone", new Uniform(Array.from({ length: MAX_MIST_LIGHTS }, () => new Vector4(0, -1, 0, -2)))],
@@ -187,6 +197,22 @@ export class MistEffect extends Effect {
     this.uniforms.get("mistLightGain")!.value = Math.max(0, v);
   }
 
+  /** Ray-march steps per pixel, 1..7 (quality knob; a uniform, no recompile). */
+  get steps(): number {
+    return this.uniforms.get("mistSteps")!.value as number;
+  }
+  set steps(v: number) {
+    this.uniforms.get("mistSteps")!.value = Math.max(1, Math.min(STEPS, Math.round(v)));
+  }
+
+  /** Noise octaves in the density, 2 or 3 (quality knob). */
+  get octaves(): number {
+    return this.uniforms.get("mistOctaves")!.value as number;
+  }
+  set octaves(v: number) {
+    this.uniforms.get("mistOctaves")!.value = v >= 3 ? 3 : 2;
+  }
+
   get halfWidth(): number {
     return this.uniforms.get("mistHalfWidth")!.value as number;
   }
@@ -208,16 +234,13 @@ export class MistEffect extends Effect {
     this.uniforms.get("mistEye")!.value.copy(cam.position);
 
     // As HaloEffect: the nearest lights matter most.
-    const near = this.lights
-      .filter((l) => l.visible && l.intensity > 0)
-      .map((l) => ({ l, d: l.getWorldPosition(this.v).distanceToSquared(cam.position) }))
-      .sort((a, b) => a.d - b.d)
-      .slice(0, MAX_MIST_LIGHTS);
+    const n = this.nearest.pick(this.lights, cam.position, MAX_MIST_LIGHTS);
     const pos = this.uniforms.get("mistLightPosition")!.value as Vector3[];
     const col = this.uniforms.get("mistLightColor")!.value as Vector3[];
     const cone = this.uniforms.get("mistLightCone")!.value as Vector4[];
     const inner = this.uniforms.get("mistLightInner")!.value as number[];
-    near.forEach(({ l }, i) => {
+    for (let i = 0; i < n; i++) {
+      const l = this.nearest.lights[i];
       l.getWorldPosition(pos[i]);
       col[i].set(l.color.r, l.color.g, l.color.b).multiplyScalar(l.intensity);
       const spot = l as SpotLight;
@@ -230,7 +253,7 @@ export class MistEffect extends Effect {
         cone[i].set(0, -1, 0, -2);
         inner[i] = 0;
       }
-    });
-    this.uniforms.get("mistLightCount")!.value = near.length;
+    }
+    this.uniforms.get("mistLightCount")!.value = n;
   }
 }

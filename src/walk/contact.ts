@@ -40,6 +40,7 @@ const contact = /* glsl */ `
   uniform float fadeStart;
   uniform float fadeEnd;
   uniform float frame;
+  uniform int taps;         // <= CONTACT_TAPS
 
   vec3 contactView(vec2 uv, float z) {
     // clip.x = P00 x + P20 z, clip.w = -z  =>  x = -z (ndc.x + P20) / P00
@@ -85,7 +86,8 @@ const contact = /* glsl */ `
     float r2 = radius * radius;
     float occ = 0.0;
     for (int i = 0; i < CONTACT_TAPS; i++) {
-      float t = (float(i) + ign) / float(CONTACT_TAPS);
+      if (i >= taps) break;
+      float t = (float(i) + ign) / float(taps);
       vec2 q = uv + floor(dir * (1.0 + rpx * t * t) + 0.5) * texelSize;
       q = clamp(q, vec2(0.0), vec2(1.0));
       vec3 v = contactAt(q) - p;
@@ -94,7 +96,7 @@ const contact = /* glsl */ `
       occ += horizon * max(0.0, 1.0 - vv / r2);
       dir = golden * dir;
     }
-    occ /= float(CONTACT_TAPS);
+    occ /= float(taps);
 
     float fade = 1.0 - smoothstep(fadeStart, fadeEnd, dist);
     float luma = dot(inputColor.rgb, vec3(0.2126, 0.7152, 0.0722));
@@ -137,6 +139,7 @@ export class ContactShadowEffect extends Effect {
         ["fadeStart", new Uniform(fadeStart)],
         ["fadeEnd", new Uniform(fadeEnd)],
         ["frame", new Uniform(0)],
+        ["taps", new Uniform(TAPS)],
       ]),
     });
     this.camera = camera;
@@ -169,6 +172,13 @@ export class ContactShadowEffect extends Effect {
   }
   set minimum(v: number) {
     this.setU("minimum", Math.min(1, Math.max(0, v)));
+  }
+  /** Taps per pixel, 1..16 (quality knob; a uniform, no recompile). */
+  get taps(): number {
+    return this.getU("taps");
+  }
+  set taps(v: number) {
+    this.setU("taps", Math.max(1, Math.min(TAPS, Math.round(v))));
   }
   /** Distance (m) where fading begins. */
   get fadeStart(): number {

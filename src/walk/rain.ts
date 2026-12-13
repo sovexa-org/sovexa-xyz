@@ -20,7 +20,9 @@ import {
   ShaderMaterial,
   Vector3,
   type Light,
+  type Object3D,
 } from "three";
+import { NearestLights } from "./quality";
 
 const COUNT = 9000;
 const RADIUS = 10;
@@ -165,6 +167,18 @@ const splashFragment = /* glsl */ `
   }
 `;
 
+/** Quality knobs for a drizzle(): how many streaks and splashes are drawn
+ * (instance counts, no reallocation) and how many lamps light them. */
+export interface RainControl {
+  setCounts(drops: number, splashes: number): void;
+  setMaxLights(n: number): void;
+}
+const controls = new WeakMap<Object3D, RainControl>();
+/** The quality knobs of a drizzle()'s `lines`, if it is one. */
+export function rainControl(object: Object3D): RainControl | undefined {
+  return controls.get(object);
+}
+
 export function drizzle(halos: Light[], halfStreet: number) {
   const geometry = new InstancedBufferGeometry();
   const quad = new PlaneGeometry(1, 1);
@@ -235,9 +249,20 @@ export function drizzle(halos: Light[], halfStreet: number) {
   splashes.renderOrder = 10;
   lines.add(splashes);
 
+  let maxLights = LIGHTS;
+  controls.set(lines, {
+    setCounts(drops, splashCount) {
+      geometry.instanceCount = Math.max(0, Math.min(COUNT, Math.round(drops)));
+      splashGeometry.instanceCount = Math.max(0, Math.min(SPLASHES, Math.round(splashCount)));
+    },
+    setMaxLights(n) {
+      maxLights = Math.max(0, Math.min(LIGHTS, Math.round(n)));
+    },
+  });
+
   let time = 0;
-  const v = new Vector3();
   const eye = new Vector3();
+  const nearest = new NearestLights();
   function update(dt: number, cx: number, cz: number, pixelAngle?: number): void {
     time += dt;
     const u = material.uniforms;
@@ -245,16 +270,13 @@ export function drizzle(halos: Light[], halfStreet: number) {
     (u.center.value as Vector3).set(cx, 0, cz);
     if (pixelAngle) u.pixelAngle.value = pixelAngle;
     eye.set(cx, 1.6, cz);
-    const near = halos
-      .filter((l) => l.visible && l.intensity > 0)
-      .map((l) => ({ l, d: l.getWorldPosition(v).distanceToSquared(eye) }))
-      .sort((a, b) => a.d - b.d)
-      .slice(0, LIGHTS);
-    near.forEach(({ l }, i) => {
+    const n = nearest.pick(halos, eye, maxLights);
+    for (let i = 0; i < n; i++) {
+      const l = nearest.lights[i];
       l.getWorldPosition(lightPosition[i]);
       lightColor[i].set(l.color.r, l.color.g, l.color.b).multiplyScalar(l.intensity);
-    });
-    u.lightCount.value = near.length;
+    }
+    u.lightCount.value = n;
   }
 
   return { lines, update };

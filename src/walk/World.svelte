@@ -20,6 +20,10 @@
   import { junctions } from "./junction";
   import { SanitizeEffect } from "./sanitize";
   import { buildStreet } from "./street";
+  import { rainControl } from "./rain";
+  import { setDripLights } from "./drips";
+  import { reflectionControl } from "./reflector";
+  import { detectTier, gpuName, GpuTimer, pinnedTier, QualityMonitor, tierSettings, type Tier } from "./quality";
   import type { Terminal } from "./layout";
   import type { Player } from "./player.svelte";
 
@@ -29,8 +33,10 @@
     /** Whether the player has entered (pointer lock or touch). Input is ignored otherwise. */
     active: boolean;
     onFocus: (terminal: Terminal | null) => void;
+    /** Called once the scene's shaders are compiled and it can be shown. */
+    onReady?: () => void;
   }
-  let { assets: assetProp, player, active, onFocus }: Props = $props();
+  let { assets: assetProp, player, active, onFocus, onReady }: Props = $props();
   // Assets are loaded once before this component mounts and never change.
   const assets = untrack(() => assetProp);
 
@@ -109,40 +115,67 @@
   // the lit lane into cube maps at three points along it and prefilter them.
   // Glass, metal and wet paint then mirror the signs and lamps around them
   // rather than an empty sky. The nearest capture follows the player.
+  // One capture (six faces) per frame, so the start does not stall; they are
+  // published together once all three are done.
   const captures: { z: number; texture: Texture }[] = [];
+  let disposed = false;
   function captureStreet(): void {
     const cube = new WebGLCubeRenderTarget(256, { type: HalfFloatType });
     const eye = new CubeCamera(0.05, 120, cube);
-    scene.add(eye);
     const hidden = [...lab.transient, ...junction.transient];
-    const shown = hidden.map((o) => o.visible);
-    hidden.forEach((o) => (o.visible = false));
-    const autoClear = renderer.autoClear;
-    renderer.autoClear = true;
-    for (const z of [2, -16, -34]) {
+    const done: { z: number; texture: Texture }[] = [];
+    const spots = [2, -16, -34];
+    const next = () => {
+      if (disposed) {
+        cube.dispose();
+        for (const c of done) c.texture.dispose();
+        return;
+      }
+      const z = spots[done.length];
+      scene.add(eye);
+      const shown = hidden.map((o) => o.visible);
+      hidden.forEach((o) => (o.visible = false));
+      const autoClear = renderer.autoClear;
+      renderer.autoClear = true;
       eye.position.set(0, 1.7, z);
       eye.update(renderer, scene);
-      captures.push({ z, texture: pmrem.fromCubemap(cube.texture).texture });
-    }
-    renderer.autoClear = autoClear;
-    hidden.forEach((o, i) => (o.visible = shown[i]));
-    scene.remove(eye);
-    cube.dispose();
-    scene.environmentRotation.set(0, 0, 0);
-    scene.environmentIntensity = 0.85;
+      done.push({ z, texture: pmrem.fromCubemap(cube.texture).texture });
+      renderer.autoClear = autoClear;
+      hidden.forEach((o, i) => (o.visible = shown[i]));
+      scene.remove(eye);
+      if (done.length < spots.length) return void requestAnimationFrame(next);
+      cube.dispose();
+      captures.push(...done);
+      scene.environmentRotation.set(0, 0, 0);
+      scene.environmentIntensity = 0.85;
+    };
+    next();
   }
-  if (!baking) {
+  function startCaptures(): void {
     let frames = 0;
     const start = () => {
-      if (++frames < 8) return requestAnimationFrame(start);
+      if (disposed) return;
+      if (++frames < 8) return void requestAnimationFrame(start);
       captureStreet();
     };
     requestAnimationFrame(start);
   }
 
+  // ---- quality ---------------------------------------------------------------
+  // High is the scene as designed. The bake renders it as designed too.
+  const pinned = baking ? "high" : pinnedTier();
+  let tier: Tier = pinned ?? detectTier(renderer);
+  let settings = tierSettings(tier);
+  const reflection = lab.transient.map(reflectionControl).find((c) => c !== undefined);
+  const rain = lab.transient.map(rainControl).find((c) => c !== undefined);
+  // Rain, splashes, drips and steam are not visibly mirrored by the blurred
+  // road but each costs a full-screen-ish draw in the reflection.
+  reflection?.hideInReflection(lab.transient);
+  if (!baking) console.info(`walk: quality ${tier}${pinned ? " (pinned)" : ""}`, gpuName(renderer));
+
   // Post: ambient occlusion, a restrained bloom, AgX tone mapping, SMAA,
   // a little vignette and film grain.
-  const composer = new EffectComposer(renderer, { frameBufferType: HalfFloatType, multisampling: 4 });
+  const composer = new EffectComposer(renderer, { frameBufferType: HalfFloatType, multisampling: settings.msaa });
   composer.addPass(new RenderPass(scene, camera));
   composer.addPass(new EffectPass(camera, new SanitizeEffect()));
   const ao = new N8AOPostPass(scene, camera, 256, 256);
@@ -160,7 +193,10 @@
   // resample the input image, which would drop any effect merged before them.
   composer.addPass(new EffectPass(camera, new MotionBlurEffect(camera)));
   // Then the wet air: drifting mist banks and the glow around each lamp.
-  composer.addPass(new EffectPass(camera, new ContactShadowEffect(camera), new MistEffect(camera, lab.halos), new HaloEffect(camera, lab.halos)));
+  const contact = new ContactShadowEffect(camera);
+  const mist = new MistEffect(camera, lab.halos);
+  const halo = new HaloEffect(camera, lab.halos);
+  composer.addPass(new EffectPass(camera, contact, mist, halo));
   composer.addPass(
     new EffectPass(
       camera,
@@ -169,6 +205,54 @@
       new FilmEffect({ exposure: 1.15, saturation: 1.05 }),
     ),
   );
+
+  /** Set every knob for a tier. Uniforms and instance counts only, apart
+   * from MSAA and the reflection size, which reallocate their targets. */
+  function applyTier(next: Tier): void {
+    tier = next;
+    settings = tierSettings(next);
+    composer.multisampling = settings.msaa;
+    reflection?.setResolution(settings.reflection);
+    reflection?.setInterval(settings.reflectionEvery);
+    rain?.setCounts(settings.rain, settings.splashes);
+    rain?.setMaxLights(settings.rainLights);
+    for (const o of lab.transient) setDripLights(o, settings.rainLights);
+    mist.steps = settings.mistSteps;
+    mist.octaves = settings.mistOctaves;
+    contact.taps = settings.contactTaps;
+    halo.starTaps = settings.starTaps;
+    halo.maxHalos = settings.halos;
+    ao.enabled = settings.ao;
+    junction.setLightBudget(settings.junctionLights, settings.junctionRange);
+  }
+  applyTier(tier);
+  const monitor = new QualityMonitor(tier, pinned !== null, (next, from) => {
+    console.info(`walk: quality ${from} -> ${next}`);
+    applyTier(next);
+    const clamped = Math.min(settings.ratioMax, Math.max(settings.ratioMin, ratio));
+    if (clamped !== ratio) {
+      ratio = clamped;
+      renderer.setPixelRatio(ratio);
+      composer.setSize($size.width, $size.height);
+    }
+  });
+  const gpuTimer = new GpuTimer(renderer);
+
+  // Compile every program the scene needs before the first frame, in
+  // parallel where the browser can (KHR_parallel_shader_compile), instead of
+  // one by one inside the first render. The bake keeps its own flow.
+  let warming = !baking;
+  if (!baking) {
+    renderer
+      .compileAsync(scene, camera)
+      .catch((error: unknown) => console.warn(error))
+      .finally(() => {
+        if (disposed) return;
+        warming = false;
+        startCaptures();
+        onReady?.();
+      });
+  } else untrack(() => onReady?.());
 
   $effect(() => {
     const { width, height } = $size;
@@ -181,6 +265,8 @@
   onMount(() => {
     autoRender.set(false);
     return () => {
+      disposed = true;
+      gpuTimer.dispose();
       autoRender.set(true);
       scene.remove(lab.root);
       composer.dispose();
@@ -218,29 +304,46 @@
     skyClock += dt;
     sky.update(skyClock);
     skyline.update(skyClock);
-    junction.tick(skyClock, dt);
+    junction.tick(skyClock, dt, camera.position);
     if (captures.length) {
       let best = captures[0];
       for (const c of captures) if (Math.abs(c.z - player.z) < Math.abs(best.z - player.z)) best = c;
-      scene.environment = best.texture;
+      if (scene.environment !== best.texture) scene.environment = best.texture;
     }
   });
 
   // Adaptive resolution: if frames run long for a couple of seconds, render
-  // fewer pixels; if there is headroom, claw some back.
-  let ratio = Math.min(window.devicePixelRatio, 1.5);
+  // fewer pixels; if there is headroom, claw some back, within the tier's
+  // bounds. With vsync a frame never reports under ~16 ms, so where the GPU
+  // can be timed, a GPU frame well under budget also counts as headroom.
+  // When the resolution has nothing left to give, the monitor drops a tier.
+  let ratio = settings.ratioStart;
   let spent = 0;
   let frames = 0;
+  let gpuSpent = 0;
+  let gpuFrames = 0;
   useTask(
     (delta) => {
-      if (paused) return;
+      if (paused || warming) return;
+      reflection?.tick();
+      gpuTimer.begin();
       composer.render(delta);
+      gpuTimer.end();
+      const gpuMs = gpuTimer.ms;
+      if (Number.isFinite(gpuMs)) {
+        gpuSpent += gpuMs;
+        gpuFrames++;
+      }
+      monitor.sample(delta, gpuMs, ratio <= settings.ratioMin + 1e-6, ratio >= settings.ratioMax - 1e-6);
       spent += delta;
       frames++;
       if (spent < 2) return;
       const ms = (spent / frames) * 1000;
-      spent = frames = 0;
-      const next = ms > 24 ? Math.max(0.6, ratio - 0.15) : ms < 13 ? Math.min(window.devicePixelRatio, 1.5, ratio + 0.1) : ratio;
+      const gpu = gpuFrames ? gpuSpent / gpuFrames : Number.NaN;
+      spent = frames = gpuSpent = gpuFrames = 0;
+      // The display's pixel ratio can change (a window moved between screens).
+      settings = tierSettings(tier);
+      const next = ms > 24 ? Math.max(settings.ratioMin, ratio - 0.15) : ms < 13 || gpu < 9 ? Math.min(settings.ratioMax, ratio + 0.1) : ratio;
       if (next !== ratio) {
         ratio = next;
         renderer.setPixelRatio(ratio);
