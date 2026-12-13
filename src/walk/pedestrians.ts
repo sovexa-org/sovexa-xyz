@@ -16,15 +16,26 @@
  *    who closes it under the eave and slides into the izakaya or the ramen
  *    shop (or comes out of the izakaya).
  *
- * Paths: rails along the lane at |x| = 1.45 (1.3 for the rider, whose bike is
- * on his right, toward the middle), clear of every collider in layout.ts and
+ * The far end is closed by the Sovexa shop, so every errand starts or ends at
+ * the near street (out of sight round the corner, |x| = 4.6) or in a doorway.
+ * Paths: rails along the lane at |x| = 1.45, in along the left one and out
+ * along the right one (keeping left; 1.3 for the rider, whose bike is on his
+ * right, toward the middle), clear of every collider in layout.ts and
  * umbrellas.ts, with rounded corners into the doors and round the corners of
- * the near street. A person follows the rail with a lateral offset that the
- * avoidance sets: anything ahead within 4.5 m (the player, another person, a
- * bike) is passed with a smooth sidestep when the lane has room at that point,
- * otherwise they slow and stop about a metre short; a hard check never lets a
- * step bring them within 0.72 m of the player. Blocked for 6 s, they give up:
- * turn round and leave, or go back indoors. At most two are out at once.
+ * the near street. One errand per doorway at a time, and nobody sets off while
+ * someone is at the lane mouth or about to leave through it.
+ *
+ * A person follows the rail with a lateral offset that the avoidance sets:
+ * anything ahead within 4.5 m (the player, another person, a bike) is passed
+ * with a smooth sidestep when the lane has room there (the room is worked out
+ * from the colliders over the next 2.5 m), otherwise they slow and stop about a
+ * metre short; the player coming up from behind is given room too. A hard check
+ * never lets a step bring them within 0.72 m of the player. Blocked by the
+ * player for 6 s, they give up: turn round and leave by the other side of the
+ * lane if the player stands on theirs, or go back indoors; two people stuck
+ * face to face squeeze past. At most two are out at once.
+ *
+ * `group.userData.lanePeople()` returns a snapshot of their state for tests.
  *
  * Bodies: original low-poly figures built from elliptical ring stacks (coat
  * with a skirt that follows the thighs, tapered limbs, shoes, head with jaw,
@@ -904,7 +915,7 @@ function buildPerson(look: Look): Built {
     add(ellipsoid(0.075, 0.035, 0.13, 0, 0.93, -0.29, 10, 6), "#111113", 0.35);
     // Mudguards, chain guard, rear rack, front basket.
     for (const z of [RA.z, FA.z]) {
-      const g = new TorusGeometry(0.355, 0.022, 3, 18, 2.3);
+      const g = new TorusGeometry(0.345, 0.022, 3, 18, 2.3);
       g.applyMatrix4(new Matrix4().makeScale(1, 1, 1.6));
       g.rotateZ(Math.PI / 2 - 1.15);
       g.rotateY(Math.PI / 2);
@@ -922,17 +933,17 @@ function buildPerson(look: Look): Built {
     // Wheels (own bones, axle at the origin).
     for (const bone of [F_WHEEL, R_WHEEL]) {
       const w = (g: BufferGeometry, c: string, r: number) => body.add(g, { bone, color: c, rough: r });
-      const tyre = new TorusGeometry(0.33, 0.022, 6, 32);
+      const tyre = new TorusGeometry(0.308, 0.022, 6, 32);
       tyre.rotateY(Math.PI / 2);
       w(tyre, "#0e0e0f", 0.45);
-      const rim = new TorusGeometry(0.305, 0.008, 4, 32);
+      const rim = new TorusGeometry(0.287, 0.008, 4, 32);
       rim.rotateY(Math.PI / 2);
       w(rim, "#b9bec3", 0.2);
       const hub = new CylinderGeometry(0.02, 0.02, 0.1, 8);
       hub.rotateZ(Math.PI / 2);
       w(hub, "#9aa0a6", 0.3);
       for (let i = 0; i < 16; i++) {
-        const sp = box(0.003, 0.3, 0.003, (i % 2 ? 1 : -1) * 0.018, 0.155, 0);
+        const sp = box(0.003, 0.27, 0.003, (i % 2 ? 1 : -1) * 0.018, 0.14, 0);
         sp.applyMatrix4(new Matrix4().makeRotationX((i / 16) * TAU));
         w(sp, "#b9bec3", 0.25);
       }
@@ -1260,10 +1271,14 @@ const fromNear = (side: -1 | 1, laneX: number, rider: boolean): [number, number]
 const toNear = (side: -1 | 1, laneX: number, rider: boolean): [number, number][] =>
   rider ? [[side * laneX, 12.6], [-1.2, NEAR_Z + 0.15], [-SPAWN_X, NEAR_Z + 0.15]] : [[side * laneX, 12.8], [side * 2.15, NEAR_Z], [side * SPAWN_X, NEAR_Z]];
 
-function doorIn(d: Door, from: [number, number][]): Leg {
+/** In from the near street on the left (keeping left), crossing over a few
+ * metres short of a door on the right. */
+function doorIn(d: Door): Leg {
   const sd = d.side;
+  const from = fromNear(-1, RAIL_X, false);
+  if (sd > 0) from.push([-RAIL_X, d.z + 4.5], [RAIL_X, d.z + 1.0]);
   const pts: [number, number][] = [...from, [sd * RAIL_X, d.z + 0.75], [sd * 2.2, d.z], [sd * 2.62, d.z], [sd * 3.45, d.z]];
-  const L = leg(pts, { door: d, arrive: true });
+  const L = leg(pts, { door: d, arrive: true, fadeIn: 0.8 });
   const r = L.rail;
   const sDoor = railS(r, sd * 2.62, d.z);
   L.pauses = [{ s: sDoor, time: d.pause }];
@@ -1272,9 +1287,12 @@ function doorIn(d: Door, from: [number, number][]): Leg {
   return L;
 }
 
+/** Out of a door and away up the right-hand rail (keeping left, heading +z). */
 function doorOut(d: Door, rider: boolean): Leg {
   const sd = d.side;
-  const pts: [number, number][] = [[sd * 3.45, d.z], [sd * 2.62, d.z], [sd * d.eave, d.z], [sd * RAIL_X, d.z + 0.75], ...toNear(sd, RAIL_X, rider)];
+  const pts: [number, number][] = [[sd * 3.45, d.z], [sd * 2.62, d.z], [sd * d.eave, d.z], [sd * RAIL_X, d.z + 0.9]];
+  if (sd < 0) pts.push([RAIL_X, d.z + 4.0]);
+  pts.push(...toNear(1, RAIL_X, rider));
   const L = leg(pts, { door: d });
   const r = L.rail;
   const sOpen = railS(r, sd * d.eave, d.z);
@@ -1286,12 +1304,17 @@ function doorOut(d: Door, rider: boolean): Leg {
   return L;
 }
 
-/** Turn round from (x, z) and leave by the near street, keeping left. */
-function uturn(x: number, z: number, rider: boolean): Leg {
-  const lx = rider ? BIKE_X : RAIL_X;
+/** Turn round from (x, z) and leave by the near street: keeping left, unless
+ * the player stands on that line ahead, then down the other side. */
+function uturn(x: number, z: number, rider: boolean, px: number, pz: number): Leg {
+  // The rider keeps his bike toward the middle on the right side, toward the wall on the left.
+  const lines = rider ? [BIKE_X, -0.9] : [RAIL_X, -RAIL_X];
+  const inWay = (lx: number) => (pz > z - 1.2 ? Math.abs(px - lx) : 9);
+  const lx = inWay(lines[0]) < 1.4 && inWay(lines[1]) > inWay(lines[0]) ? lines[1] : lines[0];
+  const side = lx > 0 ? 1 : -1;
   const pts: [number, number][] = [[x, z]];
   if (z < 11.6) pts.push([lx, Math.min(z + 0.8, 11.6)]);
-  pts.push(...toNear(1, lx, rider));
+  pts.push(...toNear(side, Math.abs(lx), rider));
   if (pts.length > 1 && Math.hypot(pts[1][0] - x, pts[1][1] - z) < 0.05) pts.splice(1, 1);
   return leg(pts, { fadeOut: 0.8 });
 }
@@ -1300,7 +1323,7 @@ function tripLeg(trip: Trip, rng: Rng): Leg {
   const [kind, where] = trip.split(":") as [string, DoorName | undefined];
   if (kind === "in") {
     const d = DOORS[where!];
-    return doorIn(d, fromNear(d.side, RAIL_X, false));
+    return doorIn(d);
   }
   if (kind === "out") return doorOut(DOORS[where!], false);
   if (kind === "deliver") {
@@ -1765,11 +1788,15 @@ export function lanePeople(seed = 19): LanePeople {
     const rxs = -hz; // right.x: +1 heading -z, -1 heading +z
     const extPlus = rxs > 0 ? p.eR : p.eL;
     const extMinus = rxs > 0 ? p.eL : p.eR;
-    const span = Math.max(p.front, p.back) + 0.08;
-    let lo = -KERB_X + extMinus;
-    let hi = KERB_X - extPlus;
+    // Over the body's length and the next 2.5 m, so a sidestep never walks into a prop.
+    const ahead = -rxs * 2.5;
+    const z0 = Math.min(z - p.back - 0.08, z + ahead - 0.08);
+    const z1 = Math.max(z + p.front + 0.08, z + ahead + 0.08);
+    // Sidesteps stay off the gutter strip.
+    let lo = -2.6 + extMinus;
+    let hi = 2.6 - extPlus;
     for (const b of boxes) {
-      if (b.maxZ < z - span || b.minZ > z + span) continue;
+      if (b.maxZ < z0 || b.minZ > z1) continue;
       if ((b.minX + b.maxX) / 2 < x) lo = Math.max(lo, b.maxX + extMinus + 0.05);
       else hi = Math.min(hi, b.minX - extPlus - 0.05);
     }
@@ -1812,6 +1839,10 @@ export function lanePeople(seed = 19): LanePeople {
         if (Math.hypot(RP.x - px, RP.z - pz) < 2.2) continue;
         if (busy.some((o) => Math.hypot(o.x - RP.x, o.z - RP.z) < 3)) continue;
         if (busy.some((o) => o.leg && o.leg.rail.x[0] === L.rail.x[0] && o.s < 6)) continue;
+        // One errand per doorway at a time.
+        if (busy.some((o) => o.lastTrip.split(":")[1] === trip.split(":")[1] && trip.includes(":"))) continue;
+        // Keep the lane mouth to one person at a time: nobody near it, nobody about to leave through it.
+        if (busy.some((o) => o.z > 6 || (o.leg && o.leg.rail.z[o.leg.rail.z.length - 1] > 14 && o.z > -6))) continue;
         startLeg(p, L);
         p.active = true;
         p.lastTrip = trip;
@@ -1851,7 +1882,7 @@ export function lanePeople(seed = 19): LanePeople {
     if (p.waitT > 0) {
       p.waitT -= dt;
       p.v = Math.max(0, p.v - 3 * dt);
-      if (p.waitT <= 0) startLeg(p, uturn(p.x, p.z, look.bike));
+      if (p.waitT <= 0) startLeg(p, uturn(p.x, p.z, look.bike, px, pz));
       faceToward(p, Math.atan2(RP.hx, RP.hz), dt);
       return;
     }
@@ -1896,15 +1927,15 @@ export function lanePeople(seed = 19): LanePeople {
     railAt(r, Math.min(r.len, p.s + 1.6), RA);
     const parallel = Math.abs(RP.hz) > 0.97 && Math.abs(RA.hz) > 0.97;
     const railX = RP.x;
-    let lo: number;
-    let hi: number;
-    if (parallel) [lo, hi] = freeRange(p, railX + -RP.hz * p.off, RP.z, RP.hz, railX);
+    let flo: number;
+    let fhi: number;
+    if (parallel) [flo, fhi] = freeRange(p, railX + -RP.hz * p.off, RP.z, RP.hz, railX);
     else {
-      lo = Math.min(0, p.off);
-      hi = Math.max(0, p.off);
+      flo = Math.min(0, p.off);
+      fhi = Math.max(0, p.off);
     }
-    lo = Math.min(lo, p.off);
-    hi = Math.max(hi, p.off);
+    let lo = flo;
+    let hi = fhi;
 
     // Avoidance.
     obstacles.length = 0;
@@ -1926,22 +1957,26 @@ export function lanePeople(seed = 19): LanePeople {
     const cz = RP.z + rzv * p.off;
     let vCap = Infinity;
     let blocked = false;
+    let blocker: "player" | "ped" | null = null;
     let away = 0;
     for (const o of obstacles) {
+      if (!o.player && p.ghostT > 0) continue;
       const dx = o.x - cx;
       const dz = o.z - cz;
       const along = dx * hx + dz * hz;
       const lat = dx * rxv + dz * rzv;
       const dist = Math.hypot(dx, dz);
       if (dist < 1.6 && along > -0.6) away = Math.max(-1, Math.min(1, away - Math.sign(lat) * (1 - dist / 1.6)));
-      if (along < -(p.back + o.r) || along > LOOK) continue;
+      // The player coming up from behind gets room to pass too.
+      if (along < -(p.back + o.r + (o.player ? 1.0 : 0)) || along > LOOK) continue;
       const clearR = p.eR + o.r + MARGIN;
       const clearL = p.eL + o.r + MARGIN;
       const oc = p.off + lat;
       const conflict = lat < clearR - 0.12 && lat > -(clearL - 0.12);
       if (!conflict) {
-        if (lat >= 0) hi = Math.min(hi, Math.max(oc - clearR + 0.12, Math.min(p.off, hi)));
-        else lo = Math.max(lo, Math.min(oc + clearL - 0.12, Math.max(p.off, lo)));
+        // Keep the side it is on, inside a small hysteresis band.
+        if (lat >= 0) hi = Math.min(hi, Math.max(oc - clearR + 0.06, Math.min(p.off, hi)));
+        else lo = Math.max(lo, Math.min(oc + clearL - 0.06, Math.max(p.off, lo)));
         continue;
       }
       // Pass with the obstacle on our right (step left) or on our left (step right).
@@ -1954,14 +1989,23 @@ export function lanePeople(seed = 19): LanePeople {
       const preferA = o.player ? costA <= costB : okA;
       if (okA && (preferA || !okB)) hi = Math.min(hi, hiA);
       else if (okB) lo = Math.max(lo, loB);
-      else blocked = true;
+      else if (along > 0) blocked = true;
+      // Only something ahead holds us up; alongside or behind, walking on opens the gap.
+      if (along <= 0) continue;
       const stopAt = p.front + o.r + 0.38;
-      vCap = Math.min(vCap, Math.max(0, (along - stopAt) * 1.6));
+      const cap = Math.max(0, (along - stopAt) * 1.6);
+      if (cap < vCap) {
+        vCap = cap;
+        blocker = o.player ? "player" : "ped";
+      }
+      if (!okA && !okB) blocker = o.player ? "player" : (blocker ?? "ped");
     }
     p.away += (away - p.away) * Math.min(1, dt * 3);
-    let target = p.off;
+    // Props outrank people: out of the clear corridor, get back in before walking on.
+    let target = clamp(p.off, flo, fhi);
     if (lo <= hi) target = clamp(0, lo, hi);
     else blocked = true;
+    if (p.off < flo - 0.02 || p.off > fhi + 0.02) vCap = Math.min(vCap, 0.05);
 
     // Turn toward the way we're going before striding off.
     const yawErr = Math.abs(wrapPi(Math.atan2(hx, hz) - p.yaw));
@@ -1985,12 +2029,18 @@ export function lanePeople(seed = 19): LanePeople {
     let reverted = false;
     const tooClose = (x: number, z: number) => {
       const d = footDist(p, x, z, prevYaw, px, pz);
-      if (d < HARD && d < dOld - 1e-6) return true;
+      if (d < HARD && d < dOld - 1e-6) {
+        blocker = "player";
+        return true;
+      }
       if (p.ghostT > 0) return false;
       for (const o of people) {
         if (o === p || !o.active || o.fade < 0.3) continue;
         const d = Math.hypot(o.x - x, o.z - z);
-        if (d < 0.62 && d < Math.hypot(o.x - prevX, o.z - prevZ) - 1e-6) return true;
+        if (d < 0.62 && d < Math.hypot(o.x - prevX, o.z - prevZ) - 1e-6) {
+          blocker ??= "ped";
+          return true;
+        }
       }
       return false;
     };
@@ -2024,8 +2074,10 @@ export function lanePeople(seed = 19): LanePeople {
     p.ghostT = Math.max(0, p.ghostT - dt);
     if (p.blockedT > 6) {
       p.blockedT = 0;
-      const nearPlayer = Math.hypot(px - p.x, pz - p.z) < 3;
-      if (L.emerging > 0 && p.s < L.emerging + 0.5 && L.door) {
+      if (blocker === "ped") {
+        // Two people facing off in a narrow spot: one squeezes past.
+        p.ghostT = 2.5;
+      } else if (L.emerging > 0 && p.s < L.emerging + 0.5 && L.door) {
         const d = L.door;
         const back = leg(
           [
@@ -2038,9 +2090,7 @@ export function lanePeople(seed = 19): LanePeople {
         back.closeFrom = 0;
         back.fadeOut = back.rail.len - railS(back.rail, d.side * 2.72, d.z);
         startLeg(p, back);
-      } else if (L.end === "wait" || L.door) {
-        if (nearPlayer || L.end === "wait") startLeg(p, uturn(p.x, p.z, look.bike));
-      } else if (!nearPlayer) p.ghostT = 2;
+      } else startLeg(p, uturn(p.x, p.z, look.bike, px, pz));
     }
 
     // Arrival.
@@ -2069,7 +2119,7 @@ export function lanePeople(seed = 19): LanePeople {
 
     if (clock >= nextSpawn) {
       const out = people.filter((p) => p.active).length;
-      if (out < MAX_OUT && spawn(playerX, playerZ)) nextSpawn = clock + range(rng, 14, 42);
+      if (out < MAX_OUT && spawn(playerX, playerZ)) nextSpawn = clock + range(rng, 22, 55);
       else nextSpawn = clock + 3;
     }
 
@@ -2219,6 +2269,15 @@ export function lanePeople(seed = 19): LanePeople {
       waiting: p.waitT > 0,
       bike: p.look.bike ? bikeSeg(p, p.x, p.z, p.yaw, [0, 0, 0, 0]) : null,
       door: !!p.leg?.door,
+      blockedT: p.blockedT,
+      pauseT: p.pauseT,
+      pauseIdx: p.pauseIdx,
+      len: p.leg?.rail.len,
+      umb: [p.umbOpen, p.umbLow],
+      slot: [bodyBatch.slots[p.index].start, bodyBatch.slots[p.index].data.count, vinylBatch.slots[p.index].start, vinylBatch.slots[p.index].data.count, canopyBatch.slots[p.index].start, canopyBatch.slots[p.index].data.count],
+      vinyl: vinylBatch.pos,
+      canopy: canopyBatch.pos,
+      tris: [bodyBatch.slots[p.index].data.idx.length / 3, vinylBatch.slots[p.index].data.idx.length / 3, canopyBatch.slots[p.index].data.idx.length / 3],
       positions: bodyBatch.pos,
     }));
 
