@@ -76,7 +76,16 @@
     window.addEventListener("keydown", onKey);
     window.addEventListener("keyup", onKey);
     window.addEventListener("blur", onBlur);
+    // The soundscape follows the walker: panning, shelter under awnings, nearby hum.
+    let raf = 0;
+    const listen = () => {
+      sound.update(player.x, player.z, player.yaw);
+      raf = requestAnimationFrame(listen);
+    };
+    listen();
     return () => {
+      cancelAnimationFrame(raf);
+      sound.dispose();
       document.removeEventListener("pointerlockchange", onLock);
       document.removeEventListener("mousemove", onMove);
       window.removeEventListener("keydown", onKey);
