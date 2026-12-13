@@ -184,8 +184,8 @@ export function buildStreet(assets: Assets, scene: Scene): Street {
     new MeshStandardMaterial({ color: "#000000", emissive: new Color(color), emissiveMap: map, emissiveIntensity: intensity, roughness: 0.4 });
   /** A backlit sign face: an emissive material patched as an acrylic light box or neon. */
   let signSeed = 0;
-  const litSign = (map: Texture, intensity: number, size: [number, number], kind: "acrylic" | "neon" = "acrylic", flicker?: boolean) =>
-    lightBox(emissive(map, intensity), { seed: 101 + 37 * signSeed++, kind, size, flicker });
+  const litSign = (map: Texture, intensity: number, size: [number, number], kind: "acrylic" | "neon" = "acrylic", flicker?: boolean, open?: boolean) =>
+    lightBox(emissive(map, intensity), { seed: 101 + 37 * signSeed++, kind, size, flicker, open });
 
   // ---- road --------------------------------------------------------------
   const roadMat = new MeshStandardMaterial({ ...tiled(sf.asphalt_02, ROAD_W / 3.2, ROAD_L / 3.2), color: "#6e6e72", roughness: 1 });
@@ -471,7 +471,7 @@ export function buildStreet(assets: Assets, scene: Scene): Street {
       lip(-(L - 0.2) / 2 + 0.08, (L - 0.2) / 2 - 0.08, 2.644, 0.72, 1.7, 0.26, true);
       shelf(-(L - 0.2) / 2, (L - 0.2) / 2, 0, 0.72, 2.76);
       // Fascia board.
-      const sign = new Mesh(new PlaneGeometry(Math.min(L - 0.6, 3.2), 0.55), litSign(fascia(lot.sign ?? "", "#f2ede1", "#151515"), 1.2, [Math.min(L - 0.6, 3.2), 0.55]));
+      const sign = new Mesh(new PlaneGeometry(Math.min(L - 0.6, 3.2), 0.55), litSign(fascia(lot.sign ?? "", "#f2ede1", "#151515"), 1.2, [Math.min(L - 0.6, 3.2), 0.55], "acrylic", undefined, true));
       sign.position.set(0, 3.25, 0.05);
       group.add(sign);
       // Red lanterns either side of the door for the drinking spots.

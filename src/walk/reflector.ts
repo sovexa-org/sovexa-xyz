@@ -204,8 +204,8 @@ const REFL_ANISO = 8;
  * reaching STREAK_REACH times the filter's own height either side; across, the
  * filter is narrowed by stretch^STREAK_NARROW (0.5 would keep its area). */
 const STREAK_TAPS = 4;
-const STREAK_REACH = 1.5;
-const STREAK_NARROW = 0.7;
+const STREAK_REACH = 2;
+const STREAK_NARROW = 0.85;
 /** Each tap is clamped to this brightness (largest channel, hue kept) before
  * it is averaged, so lamp cores print as streaks instead of flooding the mip
  * footprint with a white sheet. */

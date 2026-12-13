@@ -36,6 +36,8 @@ export interface LightBoxOptions {
   size: [number, number];
   /** Failing tube: true / false, or leave out to let the seed decide. */
   flicker?: boolean;
+  /** The shop under it is trading: its sign may be dim or old, never dark. */
+  open?: boolean;
   /** 0..1, how beaded with rain the face is (default 1). */
   wet?: number;
 }
@@ -93,7 +95,7 @@ export interface SignLook {
 
 /** A sign's look from its seed. Seeds are spread with the golden ratio so the
  * tiers stay mixed along the lane instead of clumping. */
-export function signLook(seed: number, kind: "acrylic" | "neon", intensity: number, flicker: boolean | undefined): SignLook {
+export function signLook(seed: number, kind: "acrylic" | "neon", intensity: number, flicker: boolean | undefined, open = false): SignLook {
   const h = (k: number) => hash(seed, 20 + k);
   if (intensity >= HERO_INTENSITY) {
     return { level: 1, age: 0.08 * h(0), grime: 0.15 + 0.1 * h(1), fade: 0.05, hot: 0.2 * h(2), dead: -1, rust: 0 };
@@ -104,7 +106,7 @@ export function signLook(seed: number, kind: "acrylic" | "neon", intensity: numb
     // A shuttered shop: its fascia is off, or (rarely) left on, dim and old.
     level = h(1) > 0.65 ? 0.35 + 0.15 * h(2) : 0;
     age = 0.7 + 0.3 * h(3);
-  } else if (u < SHARE_DARK && flicker !== true) {
+  } else if (u < SHARE_DARK && flicker !== true && !open) {
     level = 0;
     age = 0.5 + 0.5 * h(3);
   } else if (u < SHARE_DIM) {
@@ -238,7 +240,7 @@ void signWeather() {
   float hc = signHash(vec2(col, 41.0));
   float runLen = (0.1 + 0.9 * signHash(vec2(col, 43.0))) * signSize.y;
   float across = 1.0 - abs(fract(wx / 0.016) - 0.5) * 2.0;
-  float run = step(hc, 0.3 + 0.35 * grime) * smoothstep(0.2, 0.9, across)
+  float run = step(hc, 0.16 + 0.3 * grime) * (0.35 + 0.65 * signHash(vec2(col, 47.0))) * smoothstep(0.2, 0.9, across)
             * (1.0 - smoothstep(0.0, runLen, fromTop)) * (0.6 + 0.4 * signNoise(vec2(col, m.y * 40.0)));
   float dirt = grime * (0.8 * low + 0.3 * lip + 0.55 * run + 0.3 * smoothstep(0.4, 0.85, stain));
   // Dead insects lying in the bottom of the box: soft shadows through the acrylic.
@@ -369,7 +371,7 @@ totalEmissiveRadiance *= 1.0 + signWetness * (0.25 * dot(signBump, signBump) - 0
  * light box or a neon sign. Returns the same material. */
 export function lightBox<M extends MeshStandardMaterial>(material: M, opts: LightBoxOptions): M {
   const { seed, kind, size } = opts;
-  const look = signLook(seed, kind, material.emissiveIntensity, opts.flicker);
+  const look = signLook(seed, kind, material.emissiveIntensity, opts.flicker, opts.open);
   const tubes = Math.max(1, Math.round(Math.min(size[0], size[1]) / TUBE_PITCH));
   if (look.dead > 50) look.dead = tubes > 1 ? Math.floor(hash(seed, 15) * tubes) : -1;
   // A dark sign has nothing left to flicker.
