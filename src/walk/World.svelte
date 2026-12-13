@@ -12,7 +12,8 @@
   import { onMount, untrack } from "svelte";
   import { CubeCamera, FogExp2, HalfFloatType, PerspectiveCamera, PMREMGenerator, Raycaster, Vector3, WebGLCubeRenderTarget, WebGLRenderTarget, type Mesh, type Object3D, type Texture, type WebGLRenderer } from "three";
   import type { Assets } from "./assets";
-  import { installProbes, probeUniforms, useProbeData } from "./probes";
+  import { installProbes, probeUniforms, useProbeTexture } from "./probes";
+  import { ProbeTracer } from "./gi";
   import { galleryDetail } from "./gallery";
   import { FilmEffect } from "./film";
   import { HaloEffect, MotionBlurEffect } from "./lens";
@@ -24,6 +25,7 @@
   import { lanePeople } from "./pedestrians";
   import { SanitizeEffect } from "./sanitize";
   import { buildStreet } from "./street";
+  import { generateSurfaces } from "./surfaces";
   import { rainControl } from "./rain";
   import { setDripLights } from "./drips";
   import { reflectionControl } from "./reflector";
@@ -80,6 +82,10 @@
   // Rain haze: distant lamps and signs soften into the blue-hour air.
   scene.fog = new FogExp2("#141a25", 0.011);
 
+  // The street's PBR surface sets are rendered on the GPU (surfaces.ts),
+  // before the street clones them.
+  const surfaceGen = generateSurfaces(renderer, assets.surfaces);
+  console.info(`walk: surfaces generated in ${surfaceGen.ms.toFixed(0)} ms, ${(surfaceGen.bytes / 2 ** 20).toFixed(1)} MB`);
   const lab = buildStreet(assets, scene);
   scene.add(lab.root);
 
@@ -89,47 +95,23 @@
   const junction = junctions();
   // A few people under umbrellas running errands along the lane.
   const people = lanePeople();
-  if (!new URLSearchParams(location.search).has("bake")) scene.add(sky.mesh, skyline.group, junction.group, people.group);
+  scene.add(sky.mesh, skyline.group, junction.group, people.group);
   let skyClock = 0;
 
-  // Baked bounce light replaces the flat sky fill wherever it is available.
+  // Bounce light, path-traced into the probes on the GPU over the first
+  // seconds (gi.ts), replaces the flat sky fill wherever it can run. The
+  // tracer reads the scene and its lights now, as designed, before the light
+  // and detail budgets below change them.
   installProbes(lab.root);
-  if (assets.light) {
-    try {
-      useProbeData(assets.light);
-      lab.fill.intensity = 0;
-      // A little under unity: the bake is the only ambient, and the lane
-      // should fall to near black away from its lamps and signs.
-      probeUniforms.probeGain.value = 0.75;
-    } catch (error) {
-      console.warn(error);
-    }
-  }
-
-  // ?bake path-traces the probes and leaves the result on window for the bake
-  // script. The tracer is loaded only here, so it never ships to visitors.
-  const baking = new URLSearchParams(location.search).has("bake");
-  let paused = false;
-  if (baking) {
+  const gi = ProbeTracer.supported(renderer)
+    ? new ProbeTracer(renderer, lab.root, { skip: lab.transient, sky: { texture: sky.renderEquirect(renderer), turn: 0, scale: SKY_BAKE } })
+    : null;
+  if (gi) {
     lab.fill.intensity = 0;
-    let frames = 0;
-    const start = async () => {
-      if (++frames < 10) return void requestAnimationFrame(start);
-      paused = true;
-      const { pathBake } = await import("./pathbake");
-      const data = await pathBake(lab.root, {
-        rays: 256,
-        bounces: 3,
-        sky: { texture: sky.renderEquirect(renderer), turn: 0, scale: SKY_BAKE },
-        skip: lab.transient,
-        onProgress: (done, total) => {
-          (window as unknown as { __bakeProgress: string }).__bakeProgress = `${done}/${total}`;
-        },
-      });
-      paused = false;
-      (window as unknown as { __probeData: number[] }).__probeData = Array.from(data);
-    };
-    requestAnimationFrame(start);
+    // A little under unity: the traced light is the only ambient, and the
+    // lane should fall to near black away from its lamps and signs.
+    probeUniforms.probeGain.value = 0.75;
+    void gi.firstLight.then(() => useProbeTexture(gi.atlas.texture));
   }
 
   // Reflections of the street itself: once everything is on the GPU, render
@@ -166,7 +148,14 @@
       scene.remove(eye);
       if (done.length < spots.length) return void requestAnimationFrame(next);
       cube.dispose();
-      captures.push(...done);
+      // A retake (once the light has converged) swaps the set in place.
+      const old = captures.splice(0, captures.length, ...done);
+      if (old.length) {
+        let best = done[0];
+        for (const c of done) if (Math.abs(c.z - player.z) < Math.abs(best.z - player.z)) best = c;
+        scene.environment = best.texture;
+        for (const c of old) c.texture.dispose();
+      }
       scene.environmentRotation.set(0, 0, 0);
       scene.environmentIntensity = 0.7;
     };
@@ -183,13 +172,13 @@
   }
 
   // ---- quality ---------------------------------------------------------------
-  // High is the scene as designed. The bake renders it as designed too.
-  const pinned = baking ? "high" : pinnedTier();
+  // High is the scene as designed.
+  const pinned = pinnedTier();
   let tier: Tier = pinned ?? detectTier(renderer);
   let settings = tierSettings(tier);
   const reflection = lab.transient.map(reflectionControl).find((c) => c !== undefined);
   const rain = lab.transient.map(rainControl).find((c) => c !== undefined);
-  if (!baking) console.info(`walk: quality ${tier}${pinned ? " (pinned)" : ""}`, gpuName(renderer));
+  console.info(`walk: quality ${tier}${pinned ? " (pinned)" : ""}`, gpuName(renderer));
 
   // Post: ambient occlusion, a restrained bloom, AgX tone mapping, a little
   // vignette and film grain, and SMAA on the tiers without MSAA.
@@ -295,7 +284,7 @@
 
   // Compile every program the scene needs before the first frame, in
   // parallel where the browser can (KHR_parallel_shader_compile), instead of
-  // one by one inside the first render. The bake keeps its own flow.
+  // one by one inside the first render.
   // A program depends on what it draws into: the scene is only ever drawn
   // into render targets (the composer's buffers, the reflection, the
   // captures), which take linear colour, so compile with one bound. With
@@ -312,10 +301,15 @@
       target.dispose();
     }
   };
-  let warming = !baking;
-  if (!baking) {
+  let warming = true;
+  {
+    // The street shows once its programs are compiled and the light tracer
+    // has given every probe a first ray (which it does meanwhile), or after a
+    // few seconds at most.
+    const firstLight = gi ? Promise.race([gi.firstLight, new Promise((r) => setTimeout(r, 5000))]) : null;
     warm(scene)
       .catch((error: unknown) => console.warn(error))
+      .then(() => firstLight)
       .finally(() => {
         if (disposed) return;
         warming = false;
@@ -329,7 +323,7 @@
     void (people.group.userData.ready as Promise<void> | undefined)?.then(() => {
       if (!disposed) warm(people.group).catch((error: unknown) => console.warn(error));
     });
-  } else untrack(() => onReady?.());
+  }
 
   $effect(() => {
     const { width, height } = $size;
@@ -352,6 +346,7 @@
       scene.remove(skyline.group, junction.group, people.group);
       skyline.dispose();
       envTarget.dispose();
+      gi?.dispose();
       for (const c of captures) c.texture.dispose();
       pmrem.dispose();
     };
@@ -405,7 +400,14 @@
   let gpuFrames = 0;
   useTask(
     (delta) => {
-      if (paused || warming) return;
+      // Light transport first, outside the frame's GPU timing: it has its
+      // own budget and stops once converged. Its result goes into the street
+      // captures, so they are taken again then.
+      if (gi && !gi.converged) {
+        gi.step(settings.gi, warming);
+        if (gi.converged && captures.length) captureStreet();
+      }
+      if (warming) return;
       gpuTimer.begin();
       // Draws the floor reflection now, ahead of the main render (timed with it).
       reflection?.tick();

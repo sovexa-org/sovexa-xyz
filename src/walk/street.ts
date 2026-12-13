@@ -70,6 +70,7 @@ import { Kit, acBracket, balcony, entrance, facadeMaterials, piers, rooftop, ser
 import { gallery } from "./gallery";
 import { labGlass, laundryGlass, laundrySign, tickBackShops } from "./backshops";
 import { vendingBank } from "./vending";
+import { PlantBatch, type Broadleaf } from "./plantgen";
 import {
   blockDecal,
   fascia,
@@ -736,29 +737,27 @@ export function buildStreet(assets: Assets, scene: Scene): Street {
     m.rotation.y = ry;
     return m;
   };
-  const ferns = ["fern_02_a", "fern_02_b", "fern_02_c", "fern_02_d"];
+  // The plants are grown in code (plantgen.ts), two draws per spot.
+  const broadleaf: Broadleaf[] = ["pothos", "rubber", "aspidistra", "pothos", "rubber"];
   PLANT_SPOTS.forEach(([x, z], i) => {
     const g = new Group();
     const r = stream(i * 7919 + 13);
-    const pick = <T,>(list: T[]) => list[Math.floor(r() * list.length)];
+    const plants = new PlantBatch(i * 7919 + 13);
     if (i % 2 === 0) {
       // A long planter with ferns in it, a big potted plant beside.
       g.add(placed("planter_box_02", -0.25, 0, 0.26, 1));
-      for (const fx of [-0.7, -0.25, 0.2]) g.add(placed("fern_02", fx, 0.36, 0.26, 0.42 + r() * 0.12, r() * 6, pick(ferns)));
-      g.add(placed("potted_plant_02", 0.75, 0, 0.3, 1.05 + r() * 0.2, r() * 6));
+      for (const fx of [-0.7, -0.25, 0.2]) plants.fern(fx, 0.36, 0.26, 0.42 + r() * 0.12, r() * 6);
+      plants.potted(broadleaf[i], 0.75, 0, 0.3, 1.05 + r() * 0.2, r() * 6);
     } else {
-      g.add(placed("potted_plant_02", -0.55, 0, 0.3, 0.95 + r() * 0.2, r() * 6));
+      plants.potted(broadleaf[i], -0.55, 0, 0.3, 0.95 + r() * 0.2, r() * 6);
       g.add(placed("planter_pot_clay", 0.2, 0, 0.22, 1.4));
-      g.add(placed("fern_02", 0.2, 0.27, 0.22, 0.28, r() * 6, pick(ferns)));
+      plants.fern(0.2, 0.27, 0.22, 0.28, r() * 6);
       g.add(placed("planter_box_01", 0.45, 0, 0.62, 0.8, 0.1));
-      for (const fx of [0.25, 0.65]) g.add(placed("fern_02", fx, 0.3, 0.62, 0.3, r() * 6, pick(ferns)));
+      for (const fx of [0.25, 0.65]) plants.fern(fx, 0.3, 0.62, 0.3, r() * 6);
     }
     // Small succulents along the front edge.
-    for (let k = 0; k < 3; k++) {
-      const s = placed("potted_plant_04", -0.8 + k * 0.45 + r() * 0.1, 0, 0.58 + r() * 0.08, 1.3 + r() * 0.5, r() * 6);
-      s.traverse((o) => { if (o.name.includes("ground")) o.visible = false; });
-      g.add(s);
-    }
+    for (let k = 0; k < 3; k++) plants.succulent(-0.8 + k * 0.45 + r() * 0.1, 0, 0.58 + r() * 0.08, 1.3 + r() * 0.5, r() * 6);
+    for (const m of plants.build()) g.add(m);
     g.position.set(x, 0, z);
     g.rotation.y = x < 0 ? Math.PI / 2 : -Math.PI / 2;
     root.add(g);

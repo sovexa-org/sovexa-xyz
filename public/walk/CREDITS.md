@@ -1,9 +1,9 @@
 # /walk/ asset credits
 
 Every asset here is CC0. All but the people are from [Poly Haven](https://polyhaven.com/license),
-fetched and re-encoded by `scripts/fetch-walk-assets.py`.
+fetched and re-encoded by `scripts/fetch-walk-assets.py`. The sky and its environment light are
+procedural (`src/walk/sky.ts`), with no image asset.
 
-- Sky: [Qwantani Dusk 2 (Pure Sky)](https://polyhaven.com/a/qwantani_dusk_2_puresky)
 - Surfaces: [Asphalt 02](https://polyhaven.com/a/asphalt_02), [Japanese Cedar Planks](https://polyhaven.com/a/japanese_cedar_planks),
   [Rectangular Facade Tiles](https://polyhaven.com/a/rectangular_facade_tiles), [Corrugated Iron](https://polyhaven.com/a/corrugated_iron),
   [Grey Plaster 02](https://polyhaven.com/a/grey_plaster_02)

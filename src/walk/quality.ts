@@ -71,6 +71,10 @@ export interface TierSettings {
   /** Rain streaks keep the brightness they would have at a pixel ratio of 1
    * when the tier renders below it (rain.ts). */
   rainPixelFloor: boolean;
+  /** Runtime probe light (gi.ts): paths traced per frame to start with, the
+   * GPU milliseconds per frame it may grow or shrink to where the GPU can be
+   * timed, and the rays per probe at which it stops. */
+  gi: { paths: number; ms: number; samples: number };
 }
 
 /** The highest pixel ratio the scene ever renders at. */
@@ -109,6 +113,7 @@ export function tierSettings(tier: Tier): TierSettings {
         detailFar: Number.POSITIVE_INFINITY,
         smaa: false,
         rainPixelFloor: false,
+        gi: { paths: 61000, ms: 3, samples: 512 },
       };
     case "medium":
       return {
@@ -139,6 +144,7 @@ export function tierSettings(tier: Tier): TierSettings {
         detailFar: 18,
         smaa: false,
         rainPixelFloor: true,
+        gi: { paths: 31000, ms: 2, samples: 384 },
       };
     case "low":
       return {
@@ -171,6 +177,7 @@ export function tierSettings(tier: Tier): TierSettings {
         detailFar: 14,
         smaa: true,
         rainPixelFloor: true,
+        gi: { paths: 5600, ms: 1.2, samples: 256 },
       };
   }
 }

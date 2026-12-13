@@ -1,15 +1,14 @@
-/** Loads everything the lab needs before the first frame: Poly Haven models
- * and PBR surface sets. All CC0, fetched by scripts/fetch-walk-assets.py into
- * public/walk/. The sky is procedural (sky.ts). */
+/** Loads everything the lab needs before the first frame: Poly Haven models,
+ * CC0, fetched by scripts/fetch-walk-assets.py into public/walk/. The sky is
+ * procedural (sky.ts), and so are the PBR surface sets (surfaces.ts), which
+ * World renders on the GPU before it builds the street. */
 import {
   LoadingManager,
-  RepeatWrapping,
-  SRGBColorSpace,
   Texture,
-  TextureLoader,
   type Group,
 } from "three";
 import { GLTFLoader } from "three/examples/jsm/loaders/GLTFLoader.js";
+import { surfaceSet } from "./surfaces";
 
 const BASE = "/walk/";
 
@@ -46,7 +45,7 @@ export interface Assets {
   light: Uint16Array | null;
 }
 
-/** A surface set with its own repeat. Clones share the decoded image. */
+/** A surface set with its own repeat. Clones share the GPU texture. */
 export function tiled(surface: Surface, x: number, y: number): Surface {
   const copy = (t: Texture) => {
     const c = t.clone();
@@ -60,29 +59,14 @@ export function tiled(surface: Surface, x: number, y: number): Surface {
 export async function loadAssets(onProgress: (fraction: number) => void): Promise<Assets> {
   const manager = new LoadingManager();
   manager.onProgress = (_url, loaded, total) => onProgress(loaded / total);
-  const textures = new TextureLoader(manager);
   const gltf = new GLTFLoader(manager);
-
-  const texture = async (path: string, color: boolean) => {
-    const t = await textures.loadAsync(BASE + path);
-    t.wrapS = t.wrapT = RepeatWrapping;
-    t.anisotropy = 8;
-    if (color) t.colorSpace = SRGBColorSpace;
-    return t;
-  };
 
   const modelEntries = MODEL_IDS.map(async (id) => {
     const result = await gltf.loadAsync(`${BASE}models/${id}/model.gltf`);
     return [id, result.scene] as const;
   });
-  const surfaceEntries = SURFACE_IDS.map(async (id) => {
-    const [map, normalMap, roughnessMap] = await Promise.all([
-      texture(`textures/${id}_diff.jpg`, true),
-      texture(`textures/${id}_nor.jpg`, false),
-      texture(`textures/${id}_rough.jpg`, false),
-    ]);
-    return [id, { map, normalMap, roughnessMap }] as const;
-  });
+  // Empty until World calls generateSurfaces() with its renderer.
+  const surfaces = Object.fromEntries(SURFACE_IDS.map((id) => [id, surfaceSet(id)])) as Record<SurfaceId, Surface>;
 
   // Skipped when baking, so the bake never reads its own stale output.
   const bake = new URLSearchParams(location.search).has("bake");
@@ -93,10 +77,10 @@ export async function loadAssets(onProgress: (fraction: number) => void): Promis
         .then((b) => (b ? new Uint16Array(b) : null))
         .catch(() => null);
 
-  const [models, surfaces, light] = await Promise.all([Promise.all(modelEntries), Promise.all(surfaceEntries), lightPromise]);
+  const [models, light] = await Promise.all([Promise.all(modelEntries), lightPromise]);
   return {
     models: Object.fromEntries(models) as Record<ModelId, Group>,
-    surfaces: Object.fromEntries(surfaces) as Record<SurfaceId, Surface>,
+    surfaces,
     light,
   };
 }
