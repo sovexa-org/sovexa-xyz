@@ -16,6 +16,7 @@
   import { MistEffect } from "./mist";
   import { ContactShadowEffect } from "./contact";
   import { cloudSky } from "./sky";
+  import { citySkyline } from "./skyline";
   import { SanitizeEffect } from "./sanitize";
   import { buildStreet } from "./street";
   import type { Terminal } from "./layout";
@@ -58,7 +59,9 @@
 
   // A low rain-cloud deck lit from below by the city, over the HDR sky.
   const sky = cloudSky();
-  if (!new URLSearchParams(location.search).has("bake")) scene.add(sky.mesh);
+  // Distant blocks, rooftop signs and aviation lights beyond the street ends.
+  const skyline = citySkyline();
+  if (!new URLSearchParams(location.search).has("bake")) scene.add(sky.mesh, skyline.group);
   let skyClock = 0;
 
   // Baked bounce light replaces the flat sky fill wherever it is available.
@@ -174,6 +177,8 @@
       scene.remove(lab.root);
       composer.dispose();
       sky.dispose();
+      scene.remove(skyline.group);
+      skyline.dispose();
       envTarget.dispose();
       for (const c of captures) c.texture.dispose();
       pmrem.dispose();
@@ -204,6 +209,7 @@
     lab.update(dt, player.x, player.z, focused);
     skyClock += dt;
     sky.update(skyClock);
+    skyline.update(skyClock);
     if (captures.length) {
       let best = captures[0];
       for (const c of captures) if (Math.abs(c.z - player.z) < Math.abs(best.z - player.z)) best = c;
