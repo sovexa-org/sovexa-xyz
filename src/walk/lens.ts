@@ -167,7 +167,7 @@ export class HaloEffect extends Effect {
         ["viewProjection", new Uniform(new Matrix4())],
         ["eye", new Uniform(new Vector3())],
         ["density", new Uniform(density)],
-        ["starGain", new Uniform(1)],
+        ["starGain", new Uniform(4)],
         ["haloCount", new Uniform(0)],
         ["haloPosition", new Uniform(Array.from({ length: MAX_HALOS }, () => new Vector3()))],
         ["haloColor", new Uniform(Array.from({ length: MAX_HALOS }, () => new Vector3()))],
