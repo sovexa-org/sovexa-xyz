@@ -115,7 +115,7 @@ Fixed since: #4–#6 (budget.ts):
 - Rain gets a pixel floor below a pixel ratio of 1, and Low gets SMAA.
 - High is unchanged, with identical counts.
 - Low still lacks the warm strip from the yakitori door light, and small far objects pop in and out at 14–28 m.
-#9 and #10 (the FOV is fitted to the aspect: horizontal FOV is
+#7 and #8 (backshops.ts: the laundromat and the lane-end lab are parallax room shaders behind wet glass, and the apartment doors are worn walnut-print steel; views `laundry` and `end` were added. The rebake is pending. Still open: lavender cast on the aluminium, dryer clothes look like blobs at 1 m, the tiles above the lab are plain); #9 and #10 (the FOV is fitted to the aspect: horizontal FOV is
 clamped to 58–104°, and 16:9 is unchanged; checked at 390×844) and #15 (copy,
 phone margin, 16px text).
 
