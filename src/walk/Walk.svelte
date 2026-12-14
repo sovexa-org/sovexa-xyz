@@ -1,16 +1,9 @@
 <script lang="ts">
-  import { Canvas } from "@threlte/core";
-  import { NoToneMapping, PCFShadowMap } from "three";
   import { onMount } from "svelte";
   import { prefersReducedMotion } from "svelte/motion";
-  import { loadAssets, type Assets } from "./assets";
   import type { Terminal } from "./layout";
   import { Player } from "./player.svelte";
   import { StreetSound } from "./sound";
-  import World from "./World.svelte";
-  import StreetSurfaces from "./StreetSurfaces.svelte";
-  import { PathTracer } from "./gpt";
-  import { giEnabled } from "./safe";
 
   const player = new Player();
   const sound = new StreetSound();
@@ -22,12 +15,14 @@
   ];
   let intensity = $state(1);
   let muted = $state(false);
-  try {
-    const saved = localStorage.getItem("walk-rain");
-    if (saved !== null && weather.some((w) => String(w.intensity) === saved)) intensity = Number(saved);
-    muted = localStorage.getItem("walk-muted") === "true";
-  } catch {
-    // Storage can be disabled. Controls still work for this visit.
+  if (!import.meta.env.SSR) {
+    try {
+      const saved = localStorage.getItem("walk-rain");
+      if (saved !== null && weather.some((w) => String(w.intensity) === saved)) intensity = Number(saved);
+      muted = localStorage.getItem("walk-muted") === "true";
+    } catch {
+      // Storage can be disabled. Controls still work for this visit.
+    }
   }
   $effect(() => {
     sound.setWeather(intensity);
@@ -41,7 +36,7 @@
   });
   player.onStep = () => sound.step();
   // ?view=x,z,yaw,pitch (degrees) opens the lab at a given spot, for sharing a viewpoint.
-  const view = new URLSearchParams(location.search).get("view")?.split(",").map(Number);
+  const view = new URLSearchParams(import.meta.env.SSR ? "" : location.search).get("view")?.split(",").map(Number);
   if (view && view.length >= 2 && view.every(Number.isFinite)) {
     [player.x, player.z] = view;
     // The camera reads the eye, which only follows x/z once the player moves.
@@ -51,16 +46,27 @@
   }
   const touch = typeof matchMedia === "function" && matchMedia("(pointer: coarse)").matches;
 
-  let assets = $state.raw<Assets | null>(null);
+  let StreetCanvas = $state.raw<typeof import("./StreetCanvas.svelte").default>();
   let progress = $state(0);
   let loadError = $state("");
-  // The light tracer's WebGPU device and pipelines get ready while the
-  // assets download (gpt.ts); World makes the tracer once they are in.
-  if (giEnabled) PathTracer.prepare();
-  loadAssets((f) => (progress = f)).then(
-    (a) => (assets = a),
-    (e: unknown) => (loadError = e instanceof Error ? e.message : String(e)),
-  );
+  function fail(error: unknown): void {
+    loadError = error instanceof Error ? error.message : String(error);
+  }
+
+  onMount(() => {
+    // Let the menu paint before evaluating the renderer. Only the one-shot
+    // canvas placards need to wait for the terminal font.
+    const font = document.fonts.load('500 32px "Terminal"').catch(() => undefined);
+    let frame = requestAnimationFrame(() => {
+      frame = requestAnimationFrame(() => {
+        void Promise.all([import("./StreetCanvas.svelte"), font]).then(
+          ([module]) => (StreetCanvas = module.default),
+          fail,
+        );
+      });
+    });
+    return () => cancelAnimationFrame(frame);
+  });
 
   // The scene compiles its shaders after the assets load; ENTER waits for it.
   let ready = $state(false);
@@ -76,7 +82,7 @@
   });
 
   function enter(): void {
-    if (!assets || !ready) return;
+    if (!ready) return;
     sound.start();
     if (touch) {
       touchActive = true;
@@ -196,12 +202,9 @@
   onpointerup={up}
   onpointercancel={up}
 >
-  {#if assets}
-    <Canvas renderMode="always" autoRender={false} dpr={[1, 1.5]} toneMapping={NoToneMapping} shadows={PCFShadowMap}>
-      <StreetSurfaces surfaces={assets.surfaces} onError={(message) => (loadError = message)}>
-        <World {assets} {player} {active} {intensity} onFocus={(t) => (focus = t)} onReady={() => (ready = true)} />
-      </StreetSurfaces>
-    </Canvas>
+  {#if StreetCanvas}
+    <StreetCanvas {player} {active} {intensity} onFocus={(t) => (focus = t)}
+      onProgress={(f) => (progress = f)} onReady={() => (ready = true)} onError={fail} />
   {/if}
 </div>
 
@@ -235,28 +238,27 @@
       <p class="dim">SOVEXA // 裏路地 BACKSTREET</p>
       <h1>WALK THE STREET</h1>
       <p>Follow the painted lines down a Tokyo backstreet to the idamcp and modified-weights cabinets outside the Sovexa shop.</p>
-      <dl>
-        {#if touch}
-          <dt>LEFT THUMB</dt><dd>MOVE</dd>
-          <dt>RIGHT THUMB</dt><dd>LOOK</dd>
-          <dt>TAP BUTTON</dt><dd>OPEN A TERMINAL</dd>
-        {:else}
-          <dt>WASD</dt><dd>MOVE</dd>
-          <dt>MOUSE</dt><dd>LOOK</dd>
-          <dt>SHIFT</dt><dd>RUN</dd>
-          <dt>E / CLICK</dt><dd>OPEN A TERMINAL</dd>
-          <dt>ESC</dt><dd>PAUSE</dd>
-        {/if}
+      <dl class="touch">
+        <dt>LEFT THUMB</dt><dd>MOVE</dd>
+        <dt>RIGHT THUMB</dt><dd>LOOK</dd>
+        <dt>TAP BUTTON</dt><dd>OPEN A TERMINAL</dd>
+      </dl>
+      <dl class="keyboard">
+        <dt>WASD</dt><dd>MOVE</dd>
+        <dt>MOUSE</dt><dd>LOOK</dd>
+        <dt>SHIFT</dt><dd>RUN</dd>
+        <dt>E / CLICK</dt><dd>OPEN A TERMINAL</dd>
+        <dt>ESC</dt><dd>PAUSE</dd>
       </dl>
       <div class="settings">
-        <label>WEATHER{touch ? "" : " [R]"}
+        <label>WEATHER<span class="keyboard"> [R]</span>
           <select bind:value={intensity}>
             {#each weather as option}
               <option value={option.intensity}>{option.name}</option>
             {/each}
           </select>
         </label>
-        <div>SOUND{touch ? "" : " [M]"}
+        <div>SOUND<span class="keyboard"> [M]</span>
           <button type="button" aria-label="Mute all sounds" aria-pressed={muted} onclick={() => (muted = !muted)}>
             {muted ? "MUTED" : "ON"}
           </button>
@@ -264,7 +266,7 @@
       </div>
       {#if loadError}
         <p class="error">COULD NOT LOAD THE LAB: {loadError}</p>
-      {:else if !assets}
+      {:else if progress < 1}
         <div class="bar"><div style:width="{Math.round(progress * 100)}%"></div></div>
         <p class="dim">LOADING {Math.round(progress * 100)}%</p>
       {:else if !ready}
@@ -358,6 +360,14 @@
 
   dt {
     color: var(--ink);
+  }
+
+  @media (pointer: coarse) {
+    .keyboard { display: none; }
+  }
+
+  @media not all and (pointer: coarse) {
+    .touch { display: none; }
   }
 
   dd {

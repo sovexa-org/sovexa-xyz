@@ -7,6 +7,7 @@
     "dev": "tsx scripts/check-copy.ts && tsx scripts/build-embeds.ts && vite --host 0.0.0.0",
     "build": "tsx scripts/check-copy.ts && tsx scripts/build-embeds.ts && vite build",
     "preview": "vite preview --host 0.0.0.0",
+    "bench:walk": "vite build && node scripts/walk-startup.cjs",
     "check": "svelte-check --tsconfig ./tsconfig.json",
     "lint": "oxlint && stylelint \"src/**/*.css\"",
     "lint:fix": "oxlint --fix && stylelint --fix \"src/**/*.css\""
@@ -23,6 +24,7 @@
     "@types/three": "^0.187.0",
     "oxlint": "^1.97.0",
     "pixelmatch": "^8.0.0",
+    "playwright": "^1.66.0",
     "pngjs": "^7.0.0",
     "stylelint": "^18.2.0",
     "svelte-check": "^4.7.9",

@@ -35,6 +35,23 @@ than they did before it. A change that only builds is not done.
    and Low stays usable on integrated graphics. No per-frame allocations in
    tick paths.
 
+## Startup benchmark
+
+Run `npx playwright install chromium` once, then `npm run bench:walk`. Set
+`CHROMIUM_PATH` to use a specific local Chromium executable. The benchmark
+builds the production site, starts a local preview and opens a fresh browser
+profile at 1280×720 on High. It checks the prerendered title and enters the
+street with touch controls. It pushes the stick forward for six seconds and reports the 95th
+percentile and maximum gap between animation callbacks. These measure main
+thread responsiveness, not GPU frame presentation. Browser errors fail the run.
+
+Compare runs on the same GPU, browser and power settings. Record the renderer
+printed by the benchmark, and repeat runs before drawing conclusions. LCP
+measures the menu. Enter availability measures when the street can be opened.
+Blocking time here sums the portion of each main-thread task over 50 ms
+from navigation through the task that makes Enter available. It includes
+startup work before first paint and is distinct from Lighthouse TBT.
+
 ## Evaluation views
 
 The views are `?quality=high&view=x,z,yawDeg,pitchDeg`, rendered with

@@ -48,10 +48,8 @@ import {
   Vector3,
 } from "three";
 import { mergeGeometries } from "three/examples/jsm/utils/BufferGeometryUtils.js";
-import { STREET } from "./layout";
-
-/** Footprint on the ground: [minX, minZ, maxX, maxZ]. */
-export type Footprint = [number, number, number, number];
+import { type Box, STREET } from "./layout";
+import { wet } from "./wetFilm";
 
 type Kind = "vinyl" | "plastic" | "metal" | "matte" | "glass" | "water";
 const KINDS: Kind[] = ["vinyl", "plastic", "metal", "matte", "glass", "water"];
@@ -196,7 +194,7 @@ const puddle = (rx: number, rz: number, seg = 20) => new CircleGeometry(1, seg).
 class Batch {
   parts = new Map<Kind, BufferGeometry[]>(KINDS.map((k) => [k, []]));
   frame = new Matrix4();
-  boxes: Footprint[] = [];
+  boxes: Box[] = [];
   private box: Box3 | null = null;
 
   /** Add a geometry (cloned) in the current frame. Without a colour the
@@ -231,7 +229,7 @@ class Batch {
 
   end(): void {
     const b = this.box!;
-    this.boxes.push([b.min.x, b.min.z, b.max.x, b.max.z]);
+    this.boxes.push({ minX: b.min.x, minZ: b.min.z, maxX: b.max.x, maxZ: b.max.z });
     this.box = null;
   }
 }
@@ -412,7 +410,7 @@ function forgottenUmbrella(b: Batch, lx: number, lz: number, rng: Rng): void {
   const probe = new Batch();
   const pointAt = umbrella(probe, m0, spec, mulberry(Math.floor(rng() * 1e9)));
   let minY = Infinity;
-  for (const g of probe.parts.values()) for (const geo of g) { geo.computeBoundingBox(); minY = Math.min(minY, geo.boundingBox!.min.y); }
+  for (const parts of probe.parts.values()) for (const geo of parts) minY = Math.min(minY, geo.boundingBox!.min.y);
   const m = new Matrix4().setPosition(lx, ground(lx) - minY, lz).multiply(m0);
   umbrella(b, m, spec, mulberry(Math.floor(rng() * 1e9)));
   // The water: every canopy sample below the level, as a flat convex patch.
@@ -738,34 +736,6 @@ function dropletNormals(seed: number): CanvasTexture {
 
 // ---- materials --------------------------------------------------------------
 
-/** Surfaces facing up go glossy and a little darker: they hold a film of water. */
-function wet(mat: MeshStandardMaterial, top: number, darken: number): void {
-  mat.onBeforeCompile = (shader) => {
-    shader.uniforms.wetTop = { value: top };
-    shader.vertexShader = shader.vertexShader.replace("#include <common>", "#include <common>\nvarying vec3 vWetN;").replace(
-      "#include <beginnormal_vertex>",
-      `#include <beginnormal_vertex>
-      {
-        vec3 wn = objectNormal;
-        #ifdef USE_INSTANCING
-          wn = mat3(instanceMatrix) * wn;
-        #endif
-        vWetN = mat3(modelMatrix) * wn;
-      }`,
-    );
-    shader.fragmentShader = shader.fragmentShader.replace("#include <common>", "#include <common>\nvarying vec3 vWetN;\nuniform float wetTop;").replace(
-      "#include <roughnessmap_fragment>",
-      `#include <roughnessmap_fragment>
-      {
-        float wetUp = smoothstep(0.35, 0.85, (gl_FrontFacing ? 1.0 : -1.0) * normalize(vWetN).y);
-        roughnessFactor = mix(roughnessFactor, wetTop, wetUp);
-        diffuseColor.rgb *= mix(1.0, ${darken.toFixed(3)}, wetUp);
-      }`,
-    );
-  };
-  mat.customProgramCacheKey = () => `rainy-wet-${top}-${darken}`;
-}
-
 function materials(seed: number): Record<Kind, Material> {
   const plastic = new MeshStandardMaterial({ vertexColors: true, roughness: 0.42, metalness: 0, side: DoubleSide });
   wet(plastic, 0.1, 0.85);
@@ -856,8 +826,9 @@ function build(seed: number): Batch {
   return b;
 }
 
-/** Rainy-night street props, world space: add the group at the origin. */
-export function rainyProps(seed = 7): Group {
+/** Build world-space meshes and their collision boxes from the same transformed
+ * vertices. The walker and pedestrians share the boxes after batching. */
+export function rainyProps(seed = 7): { group: Group; colliders: Box[] } {
   const b = build(seed);
   const mats = materials(seed);
   const group = new Group();
@@ -877,7 +848,7 @@ export function rainyProps(seed = 7): Group {
     group.add(mesh);
     if (kind === "vinyl") frontAfterBack(mesh);
   }
-  return group;
+  return { group, colliders: b.boxes };
 }
 
 /** Draw a transparent double-sided mesh as three does, back faces and then
@@ -909,13 +880,4 @@ export function frontAfterBack(mesh: Mesh): Mesh {
   child.receiveShadow = mesh.receiveShadow;
   mesh.add(child);
   return child;
-}
-
-/** Ground footprints of the props, [minX, minZ, maxX, maxZ], one per prop
- * (three umbrella stands, the forgotten umbrella, the scooter, the bicycle
- * rack, the crates, the cardboard, the pot step, the doormat). */
-export function rainyPropColliders(seed = 7): Footprint[] {
-  const b = build(seed);
-  for (const parts of b.parts.values()) for (const p of parts) p.dispose();
-  return b.boxes;
 }

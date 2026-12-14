@@ -45,6 +45,8 @@ import {
   SHOP_Z,
   STREET,
   TERMINALS,
+  colliders,
+  type Box,
   type Lot,
   type Terminal,
   PLANT_SPOTS,
@@ -99,6 +101,7 @@ export interface Street {
   /** The flat sky fill used when no baked light is available. */
   fill: HemisphereLight;
   screens: Map<Mesh, Terminal>;
+  obstacles: readonly Box[];
   setWeather(intensity: number): void;
   update(dt: number, px: number, pz: number, focused: Terminal | null): void;
 }
@@ -119,7 +122,17 @@ function stream(seed: number) {
   return () => ((s = (s * 9301 + 49297) % 233280) / 233280);
 }
 
-export function buildStreet(assets: Assets, scene: Scene): Street {
+export async function buildStreet(assets: Assets, scene: Scene, signal: AbortSignal): Promise<Street> {
+  // Keep the seeded build order, but give input and paint a turn between
+  // expensive batches. The caller publishes the group only once complete.
+  let sliceStart = performance.now();
+  async function checkpoint(): Promise<void> {
+    if (performance.now() - sliceStart < 12) return;
+    await new Promise<void>((resolve) => setTimeout(resolve, 0));
+    signal.throwIfAborted();
+    sliceStart = performance.now();
+  }
+
   RectAreaLightUniformsLib.init();
   scene.fog = new FogExp2("#2a3144", 0.016);
   const root = new Group();
@@ -277,11 +290,14 @@ export function buildStreet(assets: Assets, scene: Scene): Street {
   };
 
   // ---- buildings ---------------------------------------------------------
+  const lanternCord = new CylinderGeometry(0.009, 0.009, 1, 6);
   const lanternGeo = (() => {
     const pts: Vector2[] = [];
     for (let i = 0; i <= 16; i++) {
       const t = i / 16;
-      pts.push(new Vector2(Math.sin(t * Math.PI) * 0.5 + 0.06, t - 0.5));
+      // Meet the end rings and keep the paper broad through the lettering.
+      const radius = 0.17 + 0.29 * Math.pow(Math.sin(t * Math.PI), 0.55);
+      pts.push(new Vector2(radius, t - 0.5));
     }
     return new LatheGeometry(pts, 28);
   })();
@@ -311,6 +327,7 @@ export function buildStreet(assets: Assets, scene: Scene): Street {
   };
 
   for (const lot of LOTS) {
+    await checkpoint();
     const L = lot.from - lot.to;
     const zc = (lot.from + lot.to) / 2;
     const H = lot.floors * FLOOR + 0.5;
@@ -488,7 +505,12 @@ export function buildStreet(assets: Assets, scene: Scene): Street {
         for (const x of [-doorW / 2 - 0.35, doorW / 2 + 0.35]) {
           const l = lantern(lot.kind === "izakaya" ? "酒" : "焼鳥", 0.42);
           l.position.set(x, 2.15 + 0.5 * 0.42 * 1.35, 0.45);
-          group.add(l);
+          // The cord stays fixed while the lantern swings about its top ring.
+          const cord = new Mesh(lanternCord, blackWire);
+          const anchorY = canopy.position.y - (l.position.z - canopy.position.z) * Math.tan(canopy.rotation.x);
+          cord.scale.y = anchorY - l.position.y;
+          cord.position.set(x, (anchorY + l.position.y) / 2, l.position.z);
+          group.add(cord, l);
           const phase = rand() * 6;
           animated.push(swing(l, phase, 0.05, 3.2));
         }
@@ -541,10 +563,11 @@ export function buildStreet(assets: Assets, scene: Scene): Street {
         recycleX: L <= 4.5 ? L / 2 - 0.21 : null,
       });
       group.add(bank.group);
-      // Their cool-white spill onto the wet road and the far wall; it dips
-      // with the failing tube.
-      const spill = rectLight("#e6f0ff", 4.5, 3.1, 1.5, local(0, 1.25, 0.84), local(0, 0.35, 4));
-      animated.push((t) => (spill.intensity = 4.5 * bank.tick(t)));
+      // Keep the emitter parallel to the doors. Tilting it down cuts through
+      // the cabinet and projects a bright wedge across the side panel.
+      const { width, height, y, z, intensity } = bank.display;
+      const spill = rectLight("#e6f0ff", intensity, width, height, local(0, y, z), local(0, y, z + 1));
+      animated.push((t) => (spill.intensity = intensity * bank.tick(t)));
       // Rain gathers on the tops and drips off the front edge.
       lip(-1.55, 1.55, 1.86, 0.785, 0.45);
       shelf(-1.55, 1.55, 0.06, 0.785, 1.86);
@@ -641,6 +664,7 @@ export function buildStreet(assets: Assets, scene: Scene): Street {
   }
 
   // ---- poles, wires, garlands --------------------------------------------
+  await checkpoint();
   // Concrete 電柱 with their arms, insulators, transformers and the overhead
   // wiring and service drops, merged per material (poles.ts).
   root.add(utilityPoles({ normalMap: sf.grey_plaster_02.normalMap }));
@@ -708,6 +732,7 @@ export function buildStreet(assets: Assets, scene: Scene): Street {
   }
 
   // ---- clutter along the walls ------------------------------------------
+  await checkpoint();
   const bikes: [number, number, string][] = [
     [-2.55, 8.5, "#b8b2a6"], [-2.55, 7.6, "#2b4a7a"], [2.55, -12.2, "#8a1f22"],
     [2.55, -13.1, "#d8d4c8"], [-2.55, -24.2, "#3a3a3a"], [2.55, -34.4, "#2e5a3c"],
@@ -730,7 +755,8 @@ export function buildStreet(assets: Assets, scene: Scene): Street {
   };
   // The plants are grown in code (plantgen.ts), two draws per spot.
   const broadleaf: Broadleaf[] = ["pothos", "rubber", "aspidistra", "pothos", "rubber"];
-  PLANT_SPOTS.forEach(([x, z], i) => {
+  for (const [i, [x, z]] of PLANT_SPOTS.entries()) {
+    await checkpoint();
     const g = new Group();
     const r = stream(i * 7919 + 13);
     const plants = new PlantBatch(i * 7919 + 13);
@@ -752,7 +778,7 @@ export function buildStreet(assets: Assets, scene: Scene): Street {
     g.position.set(x, 0, z);
     g.rotation.y = x < 0 ? Math.PI / 2 : -Math.PI / 2;
     root.add(g);
-  });
+  }
   const boards: [number, number, string[]][] = [
     [-2.2, -3.6, ["本日のおすすめ", "生ビール 500", "焼き鳥 180", "枝豆 300"]],
     [2.25, -7.2, ["喫茶", "珈琲 450", "ナポリタン", "モーニング"]],
@@ -924,11 +950,17 @@ export function buildStreet(assets: Assets, scene: Scene): Street {
   root.add(intro);
 
   const rain = drizzle(halos, STREET.half - 0.15);
+  await checkpoint();
   // Grates, manholes, patched asphalt, wet litter, leaves and weeds.
   root.add(groundClutter());
-  root.add(rainyProps());
+  await checkpoint();
+  const props = rainyProps();
+  const obstacles = [...colliders(), ...props.colliders];
+  root.add(props.group);
+  await checkpoint();
   const signage = streetSignage();
   root.add(signage.group);
+  await checkpoint();
   // Pipes, heaters, conduit, vents, cornices and roof frames on the upper walls.
   root.add(facadeDetail());
   const curtains = noren();
@@ -978,5 +1010,6 @@ export function buildStreet(assets: Assets, scene: Scene): Street {
     }
   }
 
-  return { root, screens, update, setWeather, transient: [rain.lines, plume.mesh, drip.mesh, reflector], fill, halos };
+  await checkpoint();
+  return { root, screens, obstacles, update, setWeather, transient: [rain.lines, plume.mesh, drip.mesh, reflector], fill, halos };
 }

@@ -54,6 +54,7 @@ import {
 } from "three";
 import { mergeGeometries, mergeVertices } from "three/examples/jsm/utils/BufferGeometryUtils.js";
 import { LOTS, STREET, type Lot } from "./layout";
+import { wet } from "./wetFilm";
 
 /** Storey height, as in street.ts. */
 const FLOOR = 3;
@@ -1031,28 +1032,6 @@ function build(seed: number): Batch {
 // ---- materials --------------------------------------------------------------
 
 const time = { value: 0 };
-
-/** Surfaces facing up go glossy and a little darker: they hold a film of water. */
-function wet(mat: MeshStandardMaterial, top: number, darken: number): void {
-  mat.onBeforeCompile = (shader) => {
-    shader.uniforms.wetTop = { value: top };
-    shader.vertexShader = shader.vertexShader.replace("#include <common>", "#include <common>\nvarying vec3 vWetN;").replace(
-      "#include <beginnormal_vertex>",
-      `#include <beginnormal_vertex>
-      vWetN = mat3(modelMatrix) * objectNormal;`,
-    );
-    shader.fragmentShader = shader.fragmentShader.replace("#include <common>", "#include <common>\nvarying vec3 vWetN;\nuniform float wetTop;").replace(
-      "#include <roughnessmap_fragment>",
-      `#include <roughnessmap_fragment>
-      {
-        float wetUp = smoothstep(0.35, 0.85, (gl_FrontFacing ? 1.0 : -1.0) * normalize(vWetN).y);
-        roughnessFactor = mix(roughnessFactor, wetTop, wetUp);
-        diffuseColor.rgb *= mix(1.0, ${darken.toFixed(3)}, wetUp);
-      }`,
-    );
-  };
-  mat.customProgramCacheKey = () => `upper-wet-${top}-${darken}`;
-}
 
 /** Damp cloth: a slow sway weighted towards the hem, and the room light
  * behind it showing through. */

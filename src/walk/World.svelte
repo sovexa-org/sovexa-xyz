@@ -10,8 +10,7 @@
     SMAAPreset,
   } from "postprocessing";
   import { onMount, untrack } from "svelte";
-  import { CubeCamera, FogExp2, HalfFloatType, PerspectiveCamera, PMREMGenerator, Raycaster, Vector3, WebGLCubeRenderTarget, WebGLRenderTarget, type Mesh, type Object3D, type Texture, type WebGLRenderer } from "three";
-  import type { Assets } from "./assets";
+  import { CubeCamera, HalfFloatType, PerspectiveCamera, PMREMGenerator, Raycaster, Vector3, WebGLCubeRenderTarget, WebGLRenderTarget, type Mesh, type Object3D, type Texture, type WebGLRenderer } from "three";
   import { installProbes, probeUniforms, useProbeTexture } from "./probes";
   import { PathTracer } from "./gpt";
   import { galleryDetail } from "./gallery";
@@ -24,7 +23,7 @@
   import { junctions } from "./junction";
   import { lanePeople } from "./pedestrians";
   import { SanitizeEffect } from "./sanitize";
-  import { buildStreet } from "./street";
+  import type { Street } from "./street";
   import { rainControl } from "./rain";
   import { setDripLights } from "./drips";
   import { reflectionControl } from "./reflector";
@@ -35,7 +34,7 @@
   import type { Player } from "./player.svelte";
 
   interface Props {
-    assets: Assets;
+    street: Street;
     player: Player;
     /** Whether the player has entered (pointer lock or touch). Input is ignored otherwise. */
     active: boolean;
@@ -44,9 +43,8 @@
     /** Called once the scene's shaders are compiled and it can be shown. */
     onReady?: () => void;
   }
-  let { assets: assetProp, player, active, intensity, onFocus, onReady }: Props = $props();
-  // Assets are loaded once before this component mounts and never change.
-  const assets = untrack(() => assetProp);
+  let { street, player, active, intensity, onFocus, onReady }: Props = $props();
+  const lab = untrack(() => street);
 
   const { renderer: raw, scene, size, renderStage } = useThrelte();
   const renderer = raw as WebGLRenderer;
@@ -86,10 +84,6 @@
   scene.environment = envTarget.texture;
   scene.environmentIntensity = SKY_ENV;
 
-  // Rain haze: distant lamps and signs soften into the blue-hour air.
-  scene.fog = new FogExp2("#141a25", 0.011);
-
-  const lab = buildStreet(assets, scene);
   scene.add(lab.root);
 
   // Distant blocks, rooftop signs and aviation lights beyond the street ends.
@@ -97,7 +91,7 @@
   // Cross streets past both ends of the lane, with signals and traffic.
   const junction = junctions();
   // A few people under umbrellas running errands along the lane.
-  const people = lanePeople();
+  const people = lanePeople(lab.obstacles);
   scene.add(sky.mesh, skyline.group, junction.group, people.group);
   let skyClock = 0;
 
@@ -438,7 +432,7 @@
     previewElapsed = 0;
     refresh = false;
     const dt = Math.min(frameDelta, active ? 0.05 : 0.1);
-    if (active) player.update(dt);
+    if (active) player.update(dt, lab.obstacles);
     camera.position.set(player.eyeX, player.eyeY, player.eyeZ);
     camera.rotation.set(player.viewPitch, player.viewYaw, player.roll);
     camera.updateMatrixWorld();

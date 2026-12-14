@@ -16,8 +16,7 @@
  * are the smoothed look angles. So the old
  * `camera.position.set(player.x, player.y, player.z); camera.rotation.set(player.pitch, player.yaw, 0)`
  * still works, just without the sideways sway, nod and roll. */
-import { BOUNDS, EYE, START, colliders, type Box } from "./layout";
-import { rainyPropColliders } from "./umbrellas";
+import { BOUNDS, EYE, START, type Box } from "./layout";
 
 const RADIUS = 0.35;
 /** A relaxed stroll, and an unhurried jog with Shift (m/s). */
@@ -66,10 +65,6 @@ export class Player {
   private strafe = 0;
   private time = 0;
   private readonly keys = new Set<string>();
-  private readonly boxes: Box[] = [
-    ...colliders(),
-    ...rainyPropColliders().map(([minX, minZ, maxX, maxZ]) => ({ minX, minZ, maxX, maxZ })),
-  ];
   /** Analog input from the touch stick, -1..1 on each axis. */
   stick = { x: 0, y: 0 };
   bob = $state(true);
@@ -107,7 +102,7 @@ export class Player {
     this.aimPitch = clamp(this.aimPitch - dy * LOOK * scale, -PITCH, PITCH);
   }
 
-  update(dt: number): void {
+  update(dt: number, boxes: readonly Box[]): void {
     this.time += dt;
     const t = this.time;
 
@@ -137,9 +132,9 @@ export class Player {
 
     const px = this.x, pz = this.z;
     this.x += this.vx * dt;
-    this.resolve("x");
+    this.resolve("x", boxes);
     this.z += this.vz * dt;
-    this.resolve("z");
+    this.resolve("z", boxes);
 
     // Gait from distance actually covered, so pressing into a wall doesn't bob.
     const travelled = Math.hypot(this.x - px, this.z - pz);
@@ -183,10 +178,10 @@ export class Player {
     this.roll = damp(this.roll, clamp(target, -MAX_ROLL, MAX_ROLL), 12, dt);
   }
 
-  private resolve(axis: "x" | "z"): void {
+  private resolve(axis: "x" | "z", boxes: readonly Box[]): void {
     this.x = Math.max(BOUNDS.minX + RADIUS, Math.min(BOUNDS.maxX - RADIUS, this.x));
     this.z = Math.max(BOUNDS.minZ + RADIUS, Math.min(BOUNDS.maxZ - RADIUS, this.z));
-    for (const b of this.boxes) {
+    for (const b of boxes) {
       const nx = Math.max(b.minX, Math.min(this.x, b.maxX));
       const nz = Math.max(b.minZ, Math.min(this.z, b.maxZ));
       const dx = this.x - nx, dz = this.z - nz;

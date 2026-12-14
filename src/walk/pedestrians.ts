@@ -125,9 +125,9 @@ import {
 } from "three";
 import { GLTFLoader } from "three/examples/jsm/loaders/GLTFLoader.js";
 import { clone as cloneSkinned } from "three/examples/jsm/utils/SkeletonUtils.js";
-import { type Box, colliders } from "./layout";
+import type { Box } from "./layout";
 import { installProbes } from "./probes";
-import { frontAfterBack, rainyPropColliders } from "./umbrellas";
+import { frontAfterBack } from "./umbrellas";
 
 export interface LanePeople {
   /** World-space group; add it at the origin. */
@@ -2244,13 +2244,10 @@ function makeBody(rig: Rig, look: Look, phase: number): Body {
 
 /* ------------------------------------------------------------------- main */
 
-export function lanePeople(seed = 19): LanePeople {
+export function lanePeople(boxes: readonly Box[], seed = 19): LanePeople {
   const rng = mulberry(seed);
   const group = new Group();
   group.name = "lane-people";
-
-  // Obstacles: layout colliders and the rainy props, as boxes.
-  const boxes: Box[] = [...colliders(), ...rainyPropColliders().map(([minX, minZ, maxX, maxZ]) => ({ minX, minZ, maxX, maxZ }))];
 
   // ---- people and their geometry
   const people: Person[] = LOOKS.map((look, index) => ({

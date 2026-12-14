@@ -34,6 +34,8 @@ function wrap(text: string, cols: number): string[] {
 /** A placard: a dim frame, a small index line and a title. */
 export function placard(index: string, title: string, note: string): CanvasTexture {
   const [canvas, ctx, texture] = surface(512, 256);
+  const inset = 36;
+  const textWidth = canvas.width - 2 * inset;
   ctx.fillStyle = "#0b0c10";
   ctx.fillRect(0, 0, canvas.width, canvas.height);
   ctx.strokeStyle = "#3a3b44";
@@ -41,13 +43,13 @@ export function placard(index: string, title: string, note: string): CanvasTextu
   ctx.strokeRect(10, 10, canvas.width - 20, canvas.height - 20);
   ctx.fillStyle = "#8a8a94";
   ctx.font = `500 30px ${FONT}`;
-  ctx.fillText(index, 36, 66);
+  ctx.fillText(index, inset, 66, textWidth);
   ctx.fillStyle = "#e7e7eb";
   ctx.font = `500 52px ${FONT}`;
-  ctx.fillText(title, 36, 140);
+  ctx.fillText(title, inset, 140, textWidth);
   ctx.fillStyle = "#8a8a94";
   ctx.font = `500 26px ${FONT}`;
-  ctx.fillText(note, 36, 204);
+  ctx.fillText(note, inset, 204, textWidth);
   texture.needsUpdate = true;
   return texture;
 }
@@ -220,9 +222,19 @@ export function lanternSkin(text: string, paper = "#d8321f"): CanvasTexture {
   g.addColorStop(1, "#5a0f08");
   ctx.fillStyle = g;
   ctx.fillRect(0, 0, canvas.width, canvas.height);
-  // The ribs of the frame show through the paper as faint bands.
-  ctx.fillStyle = "rgba(60,0,0,0.22)";
-  for (let y = 10; y < 256; y += 16) ctx.fillRect(0, y, 512, 2);
+  // The lamp warms the middle of the paper, falling off toward both caps.
+  const glow = ctx.createLinearGradient(0, 0, 0, 256);
+  glow.addColorStop(0, "rgba(255,165,68,0)");
+  glow.addColorStop(0.5, "rgba(255,165,68,0.34)");
+  glow.addColorStop(1, "rgba(255,165,68,0)");
+  ctx.fillStyle = glow;
+  ctx.fillRect(0, 0, 512, 256);
+  for (let y = 8; y < 256; y += 12) {
+    ctx.fillStyle = "rgba(60,0,0,0.26)";
+    ctx.fillRect(0, y, 512, 2);
+    ctx.fillStyle = "rgba(255,211,145,0.14)";
+    ctx.fillRect(0, y + 2, 512, 1);
+  }
   ctx.fillStyle = "#140504";
   ctx.font = `700 ${text.length > 2 ? 64 : 92}px ${MINCHO}`;
   ctx.textAlign = "center";

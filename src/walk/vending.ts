@@ -282,6 +282,8 @@ export interface VendingOptions {
 
 export interface VendingBank {
   group: Group;
+  /** Combined display and header emitter, in the bank's local coordinates. */
+  display: { width: number; height: number; y: number; z: number; intensity: number };
   /** Advance the failing tube; returns the bank's light output, 0..1. */
   tick(t: number): number;
 }
@@ -478,6 +480,13 @@ export function vendingBank(o: VendingOptions): VendingBank {
   const seed = 17 + (Math.abs(o.seed) % 89) * 1.37;
   return {
     group,
+    display: {
+      width: (n - 1) * o.pitch + 2 * WIN_X,
+      height: H - WIN_Y,
+      y: (H + WIN_Y) / 2,
+      z: o.z + FRONT,
+      intensity: GLOW,
+    },
     tick(t: number) {
       const f = hum(seed, t);
       tube.emissiveIntensity = GLOW * f;
