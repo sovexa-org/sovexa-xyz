@@ -104,7 +104,7 @@ Ranks: **V1** = biggest visual impact.
   2. Light pools clip instead of rolling off.
   3. The gallery is lit flat, not by spots.
 - **Fixes:**
-  - Rebake `public/walk/light.bin` (`pathbake.ts`, `scripts/bake-walk-light.mjs`) after the current
+  - (Now runtime: gi.ts traces the probes on load; no rebake.) After the current
     geometry lands. Make sure emissive signs and windows count as sources, as tokyo-platform's bake
     does.
   - Drop or near-zero the `HemisphereLight` fill whenever probes are loaded (`street.ts` `fill`,
@@ -243,7 +243,7 @@ Ranks: **V1** = biggest visual impact.
     daylight-only.
   - Add a canvas-baked top/bottom grime gradient (as in `stationSigns.ts`) and yellowed acrylic for
     older boxes.
-  - Make sure the light-box emission is in the bake (`pathbake.ts`) so walls pick up their colour.
+  - Make sure the light-box emission is in the runtime GI (`gi.ts`) so walls pick up their colour.
 
 ### 3.7 People: V7
 - **Benchmark:** tokyo-platform has no people. The benchmark is QUALITY target 5 and real pedestrians:

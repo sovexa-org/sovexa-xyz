@@ -533,10 +533,11 @@ const bytesPerTexel = (t: Texture) => (t.format === RGFormat ? 2 : 4);
  * the GPU memory the sets occupy (with mipmaps). Each map's mean colour
  * (linear RGB, 0..1) is left in map.userData.average for anything that needs
  * a flat albedo; tiled() clones copy it. */
-export function generateSurfaces(renderer: WebGLRenderer, surfaces: Record<SurfaceId, Surface>): { ms: number; bytes: number } {
+export function generateSurfaces(renderer: WebGLRenderer, surfaces: Record<SurfaceId, Surface>): { ms: number; bytes: number; perSet: Partial<Record<SurfaceId, number>> } {
   const start = performance.now();
   const ids = (Object.keys(surfaces) as SurfaceId[]).filter((id) => !surfaces[id].map.userData.generated);
-  if (!ids.length) return { ms: 0, bytes: 0 };
+  const perSet: Partial<Record<SurfaceId, number>> = {};
+  if (!ids.length) return { ms: 0, bytes: 0, perSet };
   const quad = new Mesh(new PlaneGeometry(2, 2));
   quad.frustumCulled = false;
   const camera = new OrthographicCamera();
@@ -601,6 +602,7 @@ export function generateSurfaces(renderer: WebGLRenderer, surfaces: Record<Surfa
     renderer.readRenderTargetPixels(mean, 0, 0, 1, 1, pixel);
     set.map.userData.average = [pixel[0] / 255, pixel[1] / 255, pixel[2] / 255];
     set.map.userData.generated = true;
+    perSet[id] = performance.now() - start - Object.values(perSet).reduce((a, b) => a + b, 0); // the read above waited for the GPU
     for (const t of [set.map, set.normalMap, set.roughnessMap]) bytes += Math.round((size * size * bytesPerTexel(t) * 4) / 3);
   }
   renderer.setRenderTarget(previous);
@@ -609,5 +611,5 @@ export function generateSurfaces(renderer: WebGLRenderer, surfaces: Record<Surfa
   unpackPass.dispose();
   meanPass.dispose();
   quad.geometry.dispose();
-  return { ms: performance.now() - start, bytes };
+  return { ms: performance.now() - start, bytes, perSet };
 }

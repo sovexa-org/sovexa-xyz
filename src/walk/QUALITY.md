@@ -76,10 +76,10 @@ Asset audit (after v38):
 |---|---|---|
 | Audio | Web Audio synthesis (sound.ts) | done |
 | Rain, clouds, signs, weathering, post | shaders | done |
-| Sky and environment | 1.3 MB HDR + JPG | procedural sky rendered to a cube map, then PMREM |
-| Street surfaces | 6.1 MB photo PBR | GPU-generated PBR maps at load |
-| Props | 15 MB scanned glTF | procedural geometry plus procedural maps |
-| Indirect light | offline path tracer, shipped as light.bin | GPU path-traced probes at runtime, progressive |
+| Sky and environment | 1.3 MB HDR + JPG | done: sky.ts, verified within 3% of the photo |
+| Street surfaces | 6.1 MB photo PBR | surfaces.ts: walls verified; asphalt being reworked (too uniform, breaks up the wet reflection) |
+| Props | 15 MB scanned glTF | plants done (plantgen.ts, verified); hard-surface props in progress (propgen.ts) |
+| Indirect light | offline path tracer, shipped as light.bin | done: gi.ts and bvh.ts trace on the GPU at runtime, progressively; within 0.2% of the old bake on its own scene |
 | People | 3 MB scanned human | kept: photoreal humans were asked for, and procedural ones don't reach it yet |
 
 ## Open deficiencies (update after every review)
@@ -147,6 +147,11 @@ Fixed since: #1–#3, #12, #13 (perf pass):
 #7 and #8 (backshops.ts: the laundromat and the lane-end lab are parallax room shaders behind wet glass, and the apartment doors are worn walnut-print steel; views `laundry` and `end` were added. The rebake is pending. Still open: lavender cast on the aluminium, dryer clothes look like blobs at 1 m, the tiles above the lab are plain); #9 and #10 (the FOV is fitted to the aspect: horizontal FOV is
 clamped to 58–104°, and 16:9 is unchanged; checked at 390×844) and #15 (copy,
 phone margin, 16px text).
+
+Integration regression (after the asset replacements): the current start view
+shows a milky veil over the whole frame, with lifted blacks and lower contrast,
+even in the sky and far buildings. No single pass's side by side shows it.
+Being bisected.
 
 Passed: no NaN or black areas in any tier, no shader or page errors, collision
 slides cleanly, head bob is subtle, and people keep clear of the player.
