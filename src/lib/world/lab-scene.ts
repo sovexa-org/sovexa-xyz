@@ -262,12 +262,20 @@ export class LabSurface {
   private readonly ctx = this.canvas.getContext("2d", { alpha: false })!;
   private readonly sheets = new Map<boolean, HTMLCanvasElement>();
   private volume?: GlyphVolume;
+  private lastFrame?: LabFrame;
 
   render(width: number, height: number, frame: LabFrame): HTMLCanvasElement {
     if (!this.volume || this.canvas.width !== width || this.canvas.height !== height) {
       this.canvas.width = width;
       this.canvas.height = height;
       this.volume = new GlyphVolume(Math.floor(width / W), Math.floor(height / H));
+    } else {
+      // The terminal caret and log keep repainting while the model is paused.
+      const last = this.lastFrame;
+      if (last && last.time === frame.time && last.mode === frame.mode &&
+          last.yaw === frame.yaw && last.pitch === frame.pitch && last.zoom === frame.zoom &&
+          last.silver === frame.silver && last.scan === frame.scan &&
+          last.reveal === frame.reveal && last.mosaic === frame.mosaic) return this.canvas;
     }
     const volume = this.volume;
     volume.project(frame);
@@ -287,6 +295,7 @@ export class LabSurface {
       const x = left + (i % volume.cols) * W, y = top + Math.floor(i / volume.cols) * H;
       this.ctx.drawImage(sheet, glyph * W, volume.inks[i] * H, W, H, x, y, W, H);
     }
+    this.lastFrame = { ...frame };
     return this.canvas;
   }
 }
