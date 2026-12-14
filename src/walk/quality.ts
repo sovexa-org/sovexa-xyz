@@ -113,7 +113,7 @@ export function tierSettings(tier: Tier): TierSettings {
         detailFar: Number.POSITIVE_INFINITY,
         smaa: false,
         rainPixelFloor: false,
-        gi: { paths: 61000, ms: 3, samples: 512 },
+        gi: { paths: 30500, ms: 3, samples: 512 },
       };
     case "medium":
       return {
@@ -144,7 +144,7 @@ export function tierSettings(tier: Tier): TierSettings {
         detailFar: 18,
         smaa: false,
         rainPixelFloor: true,
-        gi: { paths: 31000, ms: 2, samples: 384 },
+        gi: { paths: 11100, ms: 2, samples: 384 },
       };
     case "low":
       return {
@@ -177,7 +177,7 @@ export function tierSettings(tier: Tier): TierSettings {
         detailFar: 14,
         smaa: true,
         rainPixelFloor: true,
-        gi: { paths: 5600, ms: 1.2, samples: 256 },
+        gi: { paths: 2800, ms: 1.2, samples: 256 },
       };
   }
 }

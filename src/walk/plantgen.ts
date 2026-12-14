@@ -1043,7 +1043,7 @@ export class PlantBatch {
     for (let f = 0; f < fronds; f++) {
       const young = f < 2;
       const az = az0 + f * GOLDEN + (rng() - 0.5) * 0.3;
-      const elev = young ? 1.3 + rng() * 0.2 : 0.75 + rng() * 0.6;
+      const elev = young ? 1.35 + rng() * 0.15 : 0.9 + rng() * 0.5;
       const dir = new Vector3(Math.cos(az) * Math.cos(elev), Math.sin(elev), Math.sin(az) * Math.cos(elev));
       const len = young ? 0.16 + rng() * 0.06 : 0.4 + rng() * 0.22;
       const nT = young ? 8 : 14;
@@ -1051,7 +1051,7 @@ export class PlantBatch {
       const phase = rng();
       const frame = centreline(
         new Vector3(Math.cos(az) * 0.02, 0, Math.sin(az) * 0.02), dir, UP, len, nT,
-        young ? 1 : 2.4 + rng() * 2, young ? 5.5 : 0.8 + rng() * 0.8, (rng() - 0.5) * 0.6,
+        young ? 1 : 1.5 + rng() * 1.3, young ? 5.5 : 0.8 + rng() * 0.8, (rng() - 0.5) * 0.6,
       );
       tube(b, frame.P, 0.0035, 0.0012, Tile.Stem, tint, 0, len * len * 1.4, phase, 3);
       // Alternating pinnae, short at the base, longest a third along, tapering.

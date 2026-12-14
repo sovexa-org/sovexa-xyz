@@ -995,8 +995,8 @@ function stickerTexture(): CanvasTexture {
  * stickers. Front +z; the scan's bounds (x ±0.26, y 0..1.12, z -0.21..0.22). */
 function utilityBox(decal: Texture | undefined): Mesh {
   const part = new Part();
-  const blue = "#5d7388";
-  const paint: Surf = [0.5, 0, 0.35, 0];
+  const blue = "#6c7a87";
+  const paint: Surf = [0.5, 0, 0.5, 0];
   part.add(bevelBox(0.5, 1.0, 0.4, 0.008), T(0, 0.56, -0.005), blue, paint, { shade: (p) => 0.8 + 0.2 * smooth(-0.5, 0.2, p.y) });
   part.add(bevelBox(0.52, 0.045, 0.43, 0.01), T(0, 1.0975, 0.005, 0.02), blue, paint);
   part.add(bevelBox(0.47, 0.06, 0.37, 0.004), T(0, 0.03, -0.005), "#3b3d3e", [0.7, 0, 0.6, 0]);
@@ -1090,7 +1090,7 @@ function crateWall(L: number, H: number, t: number): ExtrudeGeometry {
  * (x ±0.149, y 0..0.264, z ±0.204). */
 function crate(): Mesh {
   const part = new Part();
-  const red = "#4c0d10";
+  const red = "#5a1013";
   const surf: Surf = [0.52, 0, 0.65, 0];
   const X = 0.143, Z = 0.198, H = 0.264, t = 0.007;
   // Long walls (along z) and short walls (along x); opposite walls share a shape.
@@ -1243,7 +1243,7 @@ function clayPot(): Mesh {
     [0.122, 0.191], [0.129, 0.194], [0.1325, 0.201], [0.133, 0.211], [0.131, 0.218], [0.125, 0.2215], [0.116, 0.2215], [0.111, 0.217],
     [0.109, 0.2], [0.104, 0.17], [0.1, 0.16],
   ];
-  part.add(new LatheGeometry(outer.map(([r, y]) => new Vector2(r, y)), 44), null, "#87503a", [0.88, 0, 1, 0], {
+  part.add(new LatheGeometry(outer.map(([r, y]) => new Vector2(r, y)), 44), null, "#9a5a40", [0.88, 0, 1, 0], {
     shade: (p) => (Math.hypot(p.x, p.z) < 0.112 && p.y < 0.215 ? 0.55 : 1),
   });
   const soil = grid(16, 6, (u, v) => {
