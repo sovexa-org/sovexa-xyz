@@ -157,7 +157,7 @@ const fragment = (W: number) => /* glsl */ `
     float tn = max(max(tmin.x, tmin.y), tmin.z);
     float tf = min(min(tmax.x, tmax.y), tmax.z);
     if (tf < max(tn, 0.0) || tn < 1e-4) return -1.0;
-    n = tn == tmin.x ? vec3(-sign(d.x), 0, 0) : tn == tmin.y ? vec3(0, -sign(d.y), 0) : vec3(0, 0, -sign(d.z));
+    n = tn == tmin.x ? vec3(-sign(d.x), 0.0, 0.0) : tn == tmin.y ? vec3(0.0, -sign(d.y), 0.0) : vec3(0.0, 0.0, -sign(d.z));
     return tn;
   }
 
@@ -216,7 +216,7 @@ const fragment = (W: number) => /* glsl */ `
       }
     } else {
       // The room behind: a downlight over the counter, washes on the far wall.
-      e += cone(p, n, vec3(1.1, TOP - 0.05, -1.72), vec3(0, -1, 0), 0.55, 0.9, 2.2, SOFT, l, dist);
+      e += cone(p, n, vec3(1.1, TOP - 0.05, -1.72), vec3(0.0, -1.0, 0.0), 0.55, 0.9, 2.2, SOFT, l, dist);
       e += cone(p, n, vec3(1.1, TOP - 0.05, -2.75), normalize(vec3(0.0, -1.2, -0.65)), 0.7, 0.92, 1.4, SOFT, l, dist);
       e += cone(p, n, vec3(-1.7, TOP - 0.05, -2.75), normalize(vec3(0.0, -1.2, -0.65)), 0.8, 0.95, 2.6, WARM, l, dist);
       // Spill in through the opening.
@@ -260,15 +260,15 @@ const fragment = (W: number) => /* glsl */ `
     vec3 hi = vec3(HW, TOP, DD), lo = vec3(-HW, BASE, -DEEP);
     vec3 te = max((hi - o) * inv, (lo - o) * inv);
     float t = te.x;
-    n = vec3(-sign(d.x), 0, 0);
+    n = vec3(-sign(d.x), 0.0, 0.0);
     mat = M_WALL;
-    if (te.y < t) { t = te.y; n = vec3(0, -sign(d.y), 0); mat = d.y > 0.0 ? M_CEIL : M_FLOOR; }
-    if (te.z < t) { t = te.z; n = vec3(0, 0, -sign(d.z)); mat = d.z > 0.0 ? M_OUT : M_BACK; }
+    if (te.y < t) { t = te.y; n = vec3(0.0, -sign(d.y), 0.0); mat = d.y > 0.0 ? M_CEIL : M_FLOOR; }
+    if (te.z < t) { t = te.z; n = vec3(0.0, 0.0, -sign(d.z)); mat = d.z > 0.0 ? M_OUT : M_BACK; }
     // The partition, unless the ray goes through its opening.
     float tp = (0.02 - o.z) * inv.z;
     if (tp > 1e-4 && tp < t) {
       vec3 h = o + d * tp;
-      if (!inOpening(h.xy)) { t = tp; n = vec3(0, 0, -sign(d.z)); mat = M_WALL; }
+      if (!inOpening(h.xy)) { t = tp; n = vec3(0.0, 0.0, -sign(d.z)); mat = M_WALL; }
     }
     vec3 bn;
     for (int i = 0; i < 3; i++) {
@@ -357,8 +357,8 @@ const fragment = (W: number) => /* glsl */ `
       if (inOpening(p.xy)) {
         vec3 hn;
         float hm;
-        float t = trace(p - vec3(0, 0, 0.002), v, false, hn, hm);
-        vec3 h = p - vec3(0, 0, 0.002) + v * t;
+        float t = trace(p - vec3(0.0, 0.0, 0.002), v, false, hn, hm);
+        vec3 h = p - vec3(0.0, 0.0, 0.002) + v * t;
         col = surface(h, hn, hm, v);
       } else {
         col = surface(p, n, M_WALL, v);
