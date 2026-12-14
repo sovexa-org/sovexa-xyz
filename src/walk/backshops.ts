@@ -1182,7 +1182,8 @@ export function laundryGlass(w: number, h: number, sill: number, doorW: number):
 /** The lab's storefront glass, `w` x `h`, its foot `sill` above the pavement. */
 export function labGlass(w: number, h: number, sill: number): ShaderMaterial {
   const m = base(labFragment, w, h, sill, labDecal(w, h), null, 12.3);
-  m.userData.emit = [0.07, 0.07, 0.09];
+  // Its mean radiance for the light bake: the warm room with its monitors.
+  m.userData.emit = [0.08, 0.068, 0.058];
   return m;
 }
 
