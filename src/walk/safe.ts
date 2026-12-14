@@ -38,13 +38,10 @@ function stored(): number {
 /** The safety level this page load runs at. */
 export const safeLevel: number = pinned() ?? stored();
 
-/** Whether the runtime light transport (gi.ts) may run: only with `?gi=1`
- * for now. On Chrome over Direct3D 11 (an RTX laptop) its trace draws hung
- * the GPU long enough for a device reset, and Chrome then blocks WebGL for
- * the whole site until the browser restarts, so a reload cannot recover
- * from it. Off by default until each draw is bounded in time.
+/** Whether the runtime light transport (gi.ts) may run: on unless the page
+ * runs at safe level 1 or above (after a lost context, or `?gi=0`).
  */
-export const giEnabled: boolean = safeLevel < 1 && new URLSearchParams(location.search).get("gi") === "1";
+export const giEnabled: boolean = safeLevel < 1;
 
 /** On a lost context, log the stage and reload one level safer (once per
  * level; at the last level the page stays as it is). */
