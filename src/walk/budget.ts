@@ -7,7 +7,7 @@
  * The others get a stand-in: a plain spot light just behind the panel, aimed
  * out of it with a cone so wide it falls off much as a panel does, so far
  * shopfronts still throw light on the road and the pavement at their feet,
- * and nothing behind a panel lights up. The
+ * and the facade behind a panel stays all but dark. The
  * panel at the lane's end, facing down it, is always kept. Each light fades
  * as it nears the edge of its set, and one leaving the area set hands over to
  * its stand-in, so nothing pops. The minor fills tagged `userData.minor`
@@ -47,17 +47,20 @@ const BEHIND = 2;
  *
  * The cone is the whole front hemisphere with a full penumbra: three's spot
  * profile is then smoothstep(0, 1, cos θ), which carries exactly the flux of
- * a lambertian panel's cos θ (both integrate to π over the hemisphere). And
- * the point sits 0.3 m behind the panel, inside the wall, so the pavement at
- * a door's foot sees it at about the angles it sees the panel's lower half.
- * Integrated for a 3.4 x 2.1 m shop door, ground irradiance then matches the
- * panel's within -6…+30% from 0.2 to 2.5 m out and within 10% beyond. The
- * former stand-in (1.4 rad cone, 0.15 m in front) gave 0–15% of it in the
- * first half metre: on the lower tiers the warm strip along the pavement in
- * front of a far shop door (the yakitori's, seen down the lane) vanished.
- * The facade beside the panel stays dark (it faces the point edge-on). */
-const STAND_IN_GAIN = 0.8;
-const STAND_IN_OFFSET = -0.3;
+ * a lambertian panel's cos θ (both integrate to π over the hemisphere). The
+ * point sits half a metre behind the panel, inside the wall, so the pavement
+ * at a door's foot sees it at about the angles it sees the panel's lower
+ * half. Integrated for a 3.4 x 2.1 m shop door: ground irradiance 133% of
+ * the panel's at 0.2 m out, 122% at 1 m, 91% at 2.5 m, about 80% beyond.
+ * Further back would scorch less of what stands right in front of the panel
+ * (frames, a lattice: 5x the panel's light there, 10x with the point 0.3 m
+ * back) but light the facade round the door more (about 15% of the pool at
+ * the door's edge here). The former stand-in (1.4 rad cone, 0.15 m in front,
+ * gain 0.8) gave 0–15% in the first half metre: on the lower tiers the warm
+ * strip along the pavement in front of a far shop door (the yakitori's, seen
+ * down the lane) vanished. */
+const STAND_IN_GAIN = 0.9;
+const STAND_IN_OFFSET = -0.5;
 const STAND_IN_RANGE = 12;
 const STAND_IN_CONE = Math.PI / 2;
 /** Panels whose normal is closer than this (cosine) to the lane's axis are kept. */

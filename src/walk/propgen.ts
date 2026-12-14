@@ -18,7 +18,9 @@
  * object-space noise offset per placement, so no two clones wear alike and no
  * texture is fetched: painted steel that chips to bare metal and rusts and
  * streaks, scuffed plastic, weathered wood with mould, terracotta with salt
- * bloom and a damp foot, creased bag film, and soil. Albedo, roughness,
+ * bloom and a damp foot, creased bag film (a physical material: a near-mirror
+ * skin on the creases and a highlight smeared round the stretched film), and
+ * soil. Albedo, roughness,
  * metalness and how much each part ages ride on vertex attributes. The only
  * images are two small canvases drawn at load: the graffiti and the cabinet's
  * stickers. */

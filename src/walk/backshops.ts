@@ -257,7 +257,8 @@ const laundryFragment = /* glsl */ `
   // Folds run across each piece, and the edges where pieces overlap fall into
   // dark creases. rp: the drum's turning frame (m).
   vec3 garment(vec2 rp, float id) {
-    vec2 gq = rp * 10.0 + id * 5.3;
+    // Warped, so the pieces' edges curve like draped cloth, not shards.
+    vec2 gq = rp * 10.0 + id * 5.3 + 0.7 * (vec2(vnoise(rp * 13.0 + 3.0), vnoise(rp * 13.0 + 11.0)) - 0.5);
     vec2 gi = floor(gq);
     vec2 gf = fract(gq);
     float d1 = 9.0;
@@ -290,11 +291,11 @@ const laundryFragment = /* glsl */ `
     float v = dot(rp, vec2(-dir.y, dir.x));
     if (kind < 0.22) {
       // Stripes (a T-shirt, a rugby top).
-      c = mix(c, vec3(0.6, 0.59, 0.55), step(0.55, fract(v * 55.0)) * detail(0.02));
+      c = mix(c, vec3(0.6, 0.59, 0.55), 0.8 * smoothstep(0.5, 0.6, fract(v * 55.0)) * detail(0.02));
     } else if (kind < 0.34) {
       // Check (a shirt, a tea towel).
       float ch = abs(step(0.5, fract(u * 35.0)) - step(0.5, fract(v * 35.0)));
-      c *= mix(1.0, 0.55 + 0.6 * ch, detail(0.03));
+      c *= mix(1.0, 0.65 + 0.45 * ch, detail(0.03));
     } else if (kind < 0.5) {
       // Towel pile: a grainy loop texture.
       c *= mix(1.0, 0.8 + 0.4 * vnoise(rp * 260.0), detail(0.004));

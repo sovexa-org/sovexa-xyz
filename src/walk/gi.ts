@@ -671,7 +671,7 @@ export class ProbeTracer {
     // The geometry arrives from the BVH build (a worker where possible).
     this.textures = [dataTexture(new Float32Array(TEX_WIDTH * 4)), dataTexture(new Float32Array(TEX_WIDTH * 4)), dataTexture(lightData)];
     const use = (packed: PackedScene) => {
-      if (this.disposed) return;
+      if (this.disposed || this.converged) return;
       this.textures[0].dispose();
       this.textures[1].dispose();
       this.textures[0] = dataTexture(packed.triData);
@@ -790,7 +790,10 @@ export class ProbeTracer {
     const gl = r.getContext();
     for (const m of this.materials) {
       const program = (r.properties.get(m) as { currentProgram?: { program?: WebGLProgram } }).currentProgram?.program;
-      if (!program || !gl.getProgramParameter(program, gl.LINK_STATUS)) return `the ${m === this.traceMaterial ? "trace" : "gather or resolve"} program did not link`;
+      if (!program || !gl.getProgramParameter(program, gl.LINK_STATUS)) {
+        const log = program ? (gl.getProgramInfoLog(program) ?? "").trim() : "";
+        return `the ${m === this.traceMaterial ? "trace" : "gather or resolve"} program did not link${log ? `: ${log}` : ""}`;
+      }
     }
     while (gl.getError() !== gl.NO_ERROR && !gl.isContextLost());
     const tu = this.traceMaterial.uniforms;
