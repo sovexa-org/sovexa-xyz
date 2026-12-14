@@ -129,6 +129,7 @@
   // published together once all three are done.
   const captures: { z: number; texture: Texture }[] = [];
   let disposed = false;
+  const contextLost = () => renderer.getContext().isContextLost();
   function captureStreet(): void {
     const cube = new WebGLCubeRenderTarget(256, { type: HalfFloatType });
     const eye = new CubeCamera(0.05, 120, cube);
@@ -266,6 +267,8 @@
   }
   applyTier(tier);
   const monitor = new QualityMonitor(tier, pinned !== null, (next, from) => {
+    // A lost context cannot compile; the page reloads or stays stopped.
+    if (contextLost()) return;
     console.info(`walk: quality ${from} -> ${next}`);
     // The light budget changes how many lights the lit materials are built
     // for. Compile the new tier's programs in the background with its lights
@@ -279,7 +282,7 @@
     void compiled
       .catch((error: unknown) => console.warn(error))
       .finally(() => {
-        if (disposed || monitor.tier !== next) return;
+        if (disposed || contextLost() || monitor.tier !== next) return;
         applyTier(next);
         const clamped = Math.min(settings.ratioMax, Math.max(settings.ratioMin, ratio));
         if (clamped !== ratio) {
@@ -420,6 +423,9 @@
       // monitor below sit out until it has converged: otherwise the tracer's
       // frames read as a slow GPU and the lane stays at the lowest pixel
       // ratio (a soft, washed-out frame), with no GPU timer to bring it back.
+      // After a lost context nothing draws or compiles: every call would
+      // fail, and the monitor would read the stalled frames as a slow GPU.
+      if (contextLost()) return;
       const tracing = gi !== null && !gi.converged;
       if (gi && tracing) {
         gi.step(settings.gi, warming);
