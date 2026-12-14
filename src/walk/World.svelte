@@ -149,14 +149,15 @@
       scene.remove(eye);
       if (done.length < spots.length) return void requestAnimationFrame(next);
       cube.dispose();
-      // A retake (once the light has converged) swaps the set in place.
+      // A retake (once the light has converged) swaps the set in place. The
+      // map and its intensity change together: the sky map is weighted for
+      // SKY_ENV, a capture for 0.7, and one frame with the capture's weight on
+      // the sky map renders the whole lane wrongly lit.
       const old = captures.splice(0, captures.length, ...done);
-      if (old.length) {
-        let best = done[0];
-        for (const c of done) if (Math.abs(c.z - player.z) < Math.abs(best.z - player.z)) best = c;
-        scene.environment = best.texture;
-        for (const c of old) c.texture.dispose();
-      }
+      let best = done[0];
+      for (const c of done) if (Math.abs(c.z - player.z) < Math.abs(best.z - player.z)) best = c;
+      scene.environment = best.texture;
+      for (const c of old) c.texture.dispose();
       scene.environmentRotation.set(0, 0, 0);
       scene.environmentIntensity = 0.7;
     };
@@ -403,8 +404,13 @@
     (delta) => {
       // Light transport first, outside the frame's GPU timing: it has its
       // own budget and stops once converged. Its result goes into the street
-      // captures, so they are taken again then.
-      if (gi && !gi.converged) {
+      // captures, so they are taken again then. Its cost still lands in this
+      // frame's wall time (delta), so the resolution scaler and the tier
+      // monitor below sit out until it has converged: otherwise the tracer's
+      // frames read as a slow GPU and the lane stays at the lowest pixel
+      // ratio (a soft, washed-out frame), with no GPU timer to bring it back.
+      const tracing = gi !== null && !gi.converged;
+      if (gi && tracing) {
         gi.step(settings.gi, warming);
         if (gi.converged && captures.length) captureStreet();
       }
@@ -418,6 +424,10 @@
       if (Number.isFinite(gpuMs)) {
         gpuSpent += gpuMs;
         gpuFrames++;
+      }
+      if (tracing) {
+        spent = frames = gpuSpent = gpuFrames = 0;
+        return;
       }
       monitor.sample(delta, gpuMs, ratio <= settings.ratioMin + 1e-6, ratio >= settings.ratioMax - 1e-6);
       spent += delta;
