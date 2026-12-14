@@ -41,11 +41,17 @@ const HANDOVER = 4;
 const BEHIND = 2;
 /** Stand-in spot light: candela per nit and square metre of the panel it
  * replaces (a lambertian panel's on-axis intensity is exactly that), how far
- * in front of the panel it sits, its range and its cone (half-angle, radians). */
+ * in front of the panel it sits, its range and its cone (half-angle, radians).
+ * The cone is the whole front hemisphere with a full penumbra: three's spot
+ * profile is then smoothstep(0, 1, cos θ), which carries exactly the flux of
+ * a lambertian panel's cos θ (both integrate to π over the hemisphere) and
+ * still lights the ground at the panel's foot, 70–85° off its axis. A
+ * narrower cone (it was 1.4 rad) cut that off: on the lower tiers the warm
+ * pool and strip along the pavement in front of a far shop door vanished. */
 const STAND_IN_GAIN = 0.8;
 const STAND_IN_OFFSET = 0.15;
 const STAND_IN_RANGE = 12;
-const STAND_IN_CONE = 1.4;
+const STAND_IN_CONE = Math.PI / 2;
 /** Panels whose normal is closer than this (cosine) to the lane's axis are kept. */
 const ALONG = 0.7;
 
