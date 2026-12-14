@@ -16,8 +16,10 @@
 import { BlendFunction, Effect, EffectAttribute } from "postprocessing";
 import { Matrix4, Uniform, Vector3, Vector4, type Camera, type Light, type PerspectiveCamera, type SpotLight } from "three";
 import { NearestLights } from "./quality";
+import { depthAt } from "./depthlod";
 
 const blur = /* glsl */ `
+  ${depthAt("blurDepth")}
   uniform mat4 inverseViewProjection;
   uniform mat4 previousViewProjection;
   uniform float shutter;
@@ -46,8 +48,8 @@ const blur = /* glsl */ `
     float n = 0.0;
     for (int i = -3; i <= 3; i++) {
       vec2 q = uv + smear * (float(i) / 6.0);
-      float w = 1.0 - smoothstep(0.02, 0.18, abs(getViewZ(readDepth(q)) / z - 1.0));
-      sum += texture2D(inputBuffer, q).rgb * w;
+      float w = 1.0 - smoothstep(0.02, 0.18, abs(getViewZ(blurDepth(q)) / z - 1.0));
+      sum += textureLod(inputBuffer, q, 0.0).rgb * w;
       n += w;
     }
     vec3 moved = n > 0.0 ? sum / n : center;
@@ -93,6 +95,7 @@ export class MotionBlurEffect extends Effect {
 const MAX_HALOS = 16;
 
 const halo = /* glsl */ `
+  ${depthAt("haloDepth")}
   #define MAX_HALOS ${MAX_HALOS}
   uniform mat4 inverseViewProjection;
   uniform mat4 viewProjection;
@@ -141,7 +144,7 @@ const halo = /* glsl */ `
           for (int k = 0; k < 4; k++) {
             if (k >= starTaps) break;
             vec2 o = vec2(k == 0 ? 1.0 : k == 1 ? -1.0 : 0.0, k == 2 ? 1.0 : k == 3 ? -1.0 : 0.0) * texelSize * 2.0;
-            seen += step(clip.w - 0.45, -getViewZ(readDepth(clamp(luv + o, 0.0, 1.0))));
+            seen += step(clip.w - 0.45, -getViewZ(haloDepth(clamp(luv + o, 0.0, 1.0))));
           }
           seen *= 4.0 / float(starTaps);
           float facing = cone.w > -1.5 ? smoothstep(cone.w - 0.35, haloInner[i], dot(normalize(eye - haloPosition[i]), cone.xyz)) : 1.0;

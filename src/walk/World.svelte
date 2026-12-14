@@ -30,6 +30,7 @@
   import { setDripLights } from "./drips";
   import { reflectionControl } from "./reflector";
   import { DetailCull, LightBudget } from "./budget";
+  import { safeLevel, watchContext } from "./safe";
   import { detectTier, gpuName, GpuTimer, pinnedTier, QualityMonitor, tierSettings, type Tier } from "./quality";
   import type { Terminal } from "./layout";
   import type { Player } from "./player.svelte";
@@ -49,6 +50,11 @@
 
   const { renderer: raw, scene, size, renderStage, autoRender } = useThrelte();
   const renderer = raw as WebGLRenderer;
+  // What the page is doing, for the log if the driver loses the context
+  // (safe.ts reloads one step safer then).
+  let stage = "start-up";
+  watchContext(renderer.domElement, () => stage);
+  if (safeLevel > 0) console.info(`walk: safe level ${safeLevel}`);
 
   const camera = new PerspectiveCamera(68, 1, 0.03, 120);
   /** Vertical FOV for an aspect: 68° on landscape screens, widened on portrait
@@ -104,7 +110,7 @@
   // tracer reads the scene and its lights now, as designed, before the light
   // and detail budgets below change them.
   installProbes(lab.root);
-  const gi = ProbeTracer.supported(renderer)
+  const gi = safeLevel < 1 && ProbeTracer.supported(renderer)
     ? new ProbeTracer(renderer, lab.root, { skip: lab.transient, sky: { texture: sky.renderEquirect(renderer), turn: 0, scale: SKY_BAKE } })
     : null;
   if (gi) {
@@ -176,7 +182,7 @@
   // ---- quality ---------------------------------------------------------------
   // High is the scene as designed.
   const pinned = pinnedTier();
-  let tier: Tier = pinned ?? detectTier(renderer);
+  let tier: Tier = pinned ?? (safeLevel >= 2 ? "low" : detectTier(renderer));
   let settings = tierSettings(tier);
   const reflection = lab.transient.map(reflectionControl).find((c) => c !== undefined);
   const rain = lab.transient.map(rainControl).find((c) => c !== undefined);
@@ -205,7 +211,8 @@
   const contact = new ContactShadowEffect(camera);
   const mist = new MistEffect(camera, lab.halos);
   const halo = new HaloEffect(camera, lab.halos);
-  composer.addPass(new EffectPass(camera, contact, mist, halo));
+  // Left out at safe level 2 (safe.ts): the driver lost the context with them.
+  if (safeLevel < 2) composer.addPass(new EffectPass(camera, contact, mist, halo));
   const filmPass = new EffectPass(
     camera,
     // Restrained, as tokyo-platform's ~0.1 weight: only HDR sources bloom.
@@ -308,6 +315,7 @@
     // The street shows once its programs are compiled and the light tracer
     // has given every probe a first ray (which it does meanwhile), or after a
     // few seconds at most.
+    stage = gi ? "shader compile and light transport" : "shader compile";
     const firstLight = gi ? Promise.race([gi.firstLight, new Promise((r) => setTimeout(r, 5000))]) : null;
     warm(scene)
       .catch((error: unknown) => console.warn(error))
@@ -315,6 +323,7 @@
       .finally(() => {
         if (disposed) return;
         warming = false;
+        stage = gi && !gi.converged ? "light transport" : "walking";
         startCaptures();
         onReady?.();
       });
@@ -414,7 +423,10 @@
       const tracing = gi !== null && !gi.converged;
       if (gi && tracing) {
         gi.step(settings.gi, warming);
-        if (gi.converged && captures.length) captureStreet();
+        if (gi.converged) {
+          stage = "walking";
+          if (captures.length) captureStreet();
+        }
       }
       if (warming) return;
       gpuTimer.begin();

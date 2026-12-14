@@ -28,10 +28,12 @@
  * before bloom/film so the crease sits under the glow, not on top of it. */
 import { BlendFunction, Effect, EffectAttribute } from "postprocessing";
 import { Uniform, Vector4, type PerspectiveCamera } from "three";
+import { depthAt } from "./depthlod";
 
 const TAPS = 16;
 
 const contact = /* glsl */ `
+  ${depthAt("contactDepth")}
   #define CONTACT_TAPS ${TAPS}
   uniform vec4 projInfo;   // 1/P00, 1/P11, P20, P21
   uniform float radius;     // world metres
@@ -48,7 +50,7 @@ const contact = /* glsl */ `
   }
 
   vec3 contactAt(vec2 uv) {
-    return contactView(uv, getViewZ(readDepth(uv)));
+    return contactView(uv, getViewZ(contactDepth(uv)));
   }
 
   void mainImage(const in vec4 inputColor, const in vec2 uv, const in float depth, out vec4 outputColor) {
