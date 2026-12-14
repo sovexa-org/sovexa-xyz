@@ -151,7 +151,26 @@ phone margin, 16px text).
 Integration regression (after the asset replacements): the current start view
 shows a milky veil over the whole frame, with lifted blacks and lower contrast,
 even in the sky and far buildings. No single pass's side by side shows it.
-Being bisected.
+Resolved: not caused by any procedural system. Rendered in the same state at
+the same resolution, 2f74cfa, the sky-only commit and the GI commit all measure
+within 1% on start (mean 0.161 / 0.162 / 0.163). Two faults in World.svelte
+made the comparison misleading:
+- The reference shots were a one-frame glitch. captureStreet() set
+  environmentIntensity 0.7 one frame before the map switched, so the sky map
+  rendered 4.4x too bright, and under SwiftShader the 9 s shot wait landed on
+  that frame. The map and its intensity now change together.
+- The "veiled" shot was rendered at 768x432. The GI tracer's frames read as a
+  slow GPU, so the scaler stepped down to ratioMin (local contrast -18%,
+  darkest bin 0.017 -> 0.028). The scaler and tier monitor now sit out until GI
+  has converged.
+After the fix, start, poles and mid match the reference within 5% at every
+percentile, with equal local contrast (0.0510 vs 0.0508).
+Also fixed: without a GPU timer, a 60 Hz vsync display never reports frames
+under 13 ms, so a resolution drop was permanent. Holding the refresh rate for
+three windows now counts as headroom, capped just below the last ratio that ran
+slow; the cap lifts after 30 s of steady frames.
+Shot harness note: long-wait comparisons must pin the pixel ratio, because
+SwiftShader frames really are slow.
 
 Passed: no NaN or black areas in any tier, no shader or page errors, collision
 slides cleanly, head bob is subtle, and people keep clear of the player.

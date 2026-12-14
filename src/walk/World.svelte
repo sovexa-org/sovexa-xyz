@@ -400,6 +400,8 @@
   let frames = 0;
   let gpuSpent = 0;
   let gpuFrames = 0;
+  let steady = 0;
+  let ceiling = Number.POSITIVE_INFINITY;
   useTask(
     (delta) => {
       // Light transport first, outside the frame's GPU timing: it has its
@@ -438,7 +440,20 @@
       spent = frames = gpuSpent = gpuFrames = 0;
       // The display's pixel ratio can change (a window moved between screens).
       settings = tierSettings(tier);
-      const next = ms > 24 ? Math.max(settings.ratioMin, ratio - 0.15) : ms < 13 || gpu < 9 ? Math.min(settings.ratioMax, ratio + 0.1) : ratio;
+      // Without a GPU timer, a vsync-locked 60 Hz display never reports a
+      // frame under ~16.7 ms, so `ms < 13` alone would never undo a drop.
+      // Holding the refresh rate for a few windows counts as headroom
+      // instead, but only up to just below the last ratio that ran slow;
+      // that ceiling lifts after half a minute of steady frames, so a
+      // transient stall (a tab switch, a compile) cannot cap it for good.
+      steady = ms < 18 ? steady + 1 : 0;
+      if (steady >= 15) ceiling = Number.POSITIVE_INFINITY;
+      const vsyncHeadroom = !Number.isFinite(gpu) && steady >= 3 && ratio + 0.1 < ceiling - 1e-6;
+      const next = ms > 24 ? Math.max(settings.ratioMin, ratio - 0.15) : ms < 13 || gpu < 9 || vsyncHeadroom ? Math.min(settings.ratioMax, ratio + 0.1) : ratio;
+      if (next < ratio) {
+        ceiling = ratio;
+        steady = 0;
+      }
       if (next !== ratio) {
         ratio = next;
         renderer.setPixelRatio(ratio);
