@@ -1034,18 +1034,18 @@ export class PlantBatch {
   }
 
   /** A Boston-type fern sitting in a box: crown at (x, y, z). At scale 1 its
-   * fronds spread about 0.9 m. */
+   * fronds reach about 0.5 m from the crown. */
   fern(x: number, y: number, z: number, scale: number, ry: number): void {
     const b = this.leaves, rng = this.rng;
     b.place(x, y, z, scale, ry);
-    const fronds = 14 + Math.floor(rng() * 5);
+    const fronds = 18 + Math.floor(rng() * 6);
     const az0 = rng() * Math.PI * 2;
     for (let f = 0; f < fronds; f++) {
       const young = f < 2;
       const az = az0 + f * GOLDEN + (rng() - 0.5) * 0.3;
       const elev = young ? 1.35 + rng() * 0.15 : 0.9 + rng() * 0.5;
       const dir = new Vector3(Math.cos(az) * Math.cos(elev), Math.sin(elev), Math.sin(az) * Math.cos(elev));
-      const len = young ? 0.16 + rng() * 0.06 : 0.4 + rng() * 0.22;
+      const len = young ? 0.2 + rng() * 0.08 : 0.52 + rng() * 0.3;
       const nT = young ? 8 : 14;
       const tint = tintOf(rng, young ? new Color(1.1, 1.18, 0.82) : WHITE, 0.2, rng() * (1 - elev) * 0.6);
       const phase = rng();

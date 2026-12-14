@@ -715,7 +715,7 @@ const SLAT_PROFILE: [number, number][] = [
  * its lock. Width w, height h, box height boxH; the box reaches z 0.3. */
 function shutter(w: number, h: number, boxH: number, name: string): Mesh {
   const part = new Part();
-  const paint = "#c9cac5";
+  const paint = "#bdbdb7";
   const surf: Surf = [0.45, 0.1, 0.22, 0];
   const top = h - boxH + 0.02, bottom = 0.06;
   const xl = -w / 2 + 0.02, xr = w / 2 - 0.02;
@@ -757,7 +757,7 @@ function shutter(w: number, h: number, boxH: number, name: string): Mesh {
   sec.lineTo(b, yb + b);
   sec.lineTo(b, h - b);
   const box = new ExtrudeGeometry(sec, { depth: w - 2 * b, bevelEnabled: true, bevelThickness: b, bevelSize: b, bevelSegments: 1, curveSegments: 8 });
-  part.add(box, T(w / 2 - b, 0, 0, 0, -Math.PI / 2), paint, [0.45, 0.1, 0.3, 0], {
+  part.add(box, T(w / 2 - b, 0, 0, 0, -Math.PI / 2), paint, [0.45, 0.1, 0.5, 0], {
     // Grime under the box's belly.
     shade: (p) => (p.y < yb + 0.03 ? 0.75 : 1),
   });

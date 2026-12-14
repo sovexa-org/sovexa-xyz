@@ -167,55 +167,66 @@ float wrapd(float a, float b) { return abs(fract(a - b + 0.5) - 0.5); }
 const MATERIALS = /* glsl */ `
 // ---- asphalt (3.2 m): dense surface course, aged and patched ------------
 void asphalt(vec2 uv, out float h, out vec3 alb, out float r) {
-  float wear = fbm(uv, ivec2(3), 5, 1) * 0.5 + 0.5;  // binder-rich (0) to worn (1), metre scale
-  float mott = fbm(uv, ivec2(24), 4, 2);             // 13 cm mottling of the mastic
-  float fine = gnoise(uv * 1024.0, ivec2(1024), 3);  // 3 mm grit
-  // Coarse aggregate: ~10 mm crushed stone, a share of it exposed at the surface.
+  // Pooling: at the 0.5-2 m scale the surface course is uneven. The low,
+  // binder-rich zones (bitumen bled up under traffic and sun) are smooth and
+  // dark, their stones coated, and water films over them as a mirror; the
+  // higher, ravelled zones show the aggregate. Stretched along the road.
+  float pf = fbm(uv, ivec2(3, 2), 4, 1) + 0.25 * fbm(uv, ivec2(12, 8), 3, 7);
+  float pool = smoothstep(-0.08, 0.3, pf);                      // 1 = binder-rich, low, smooth
+  float mott = fbm(uv, ivec2(24), 4, 2);                          // 13 cm mottling of the mastic
+  float fine = gnoise(uv * 1024.0, ivec2(1024), 3);               // 3 mm grit
+  float grit = gnoise(uv * 2048.0, ivec2(2048), 6);
+  // Where the aggregate is exposed: patches 20-50 cm across, outside the pools.
+  float expo = smoothstep(0.35, 0.65, fbm(uv, ivec2(9), 4, 8) * 0.5 + 0.5 + 0.15 * mott) * (1.0 - pool);
+  float coat = 1.0 - expo;                                        // binder film over the stones
+  // Coarse aggregate: ~10 mm crushed stone. A chip is its Voronoi cell shrunk
+  // by a random binder gap, so its faces are flat and its corners sharp.
   vec3 id;
   vec4 w = worley(uv * 290.0, ivec2(290), 4, id);
-  float rad = mix(0.3, 0.52, id.y);
-  // Crushed stone is angular: a chip is its Voronoi cell shrunk by a random
-  // binder gap, so its faces are flat and its corners sharp.
-  float gap = mix(0.08, 0.42, id.y);
-  float inner = (w.y - w.x) - gap;
-  float hasStone = step(id.x, 0.55 + 0.35 * wear);
+  float inner = (w.y - w.x) - mix(0.08, 0.42, id.y);
+  float hasStone = step(id.x, mix(0.25, 0.85, expo) * (1.0 - 0.75 * pool));
   float stone = hasStone * smoothstep(0.0, 0.06, inner);
   float rs = 1.0 - clamp(inner / 0.35, 0.0, 1.0);
   float dome = sqrt(max(0.0, 1.0 - rs * rs));
-  // Fine aggregate: ~4 mm sand and chips in the mastic.
+  // Fine aggregate: ~4 mm sand and chips in the mastic, mostly drowned in the pools.
   vec3 id2;
   vec4 w2 = worley(uv * 760.0, ivec2(760), 5, id2);
   float inner2 = (w2.y - w2.x) - mix(0.15, 0.5, id2.y);
   float rs2 = 1.0 - clamp(inner2 / 0.3, 0.0, 1.0);
-  float sand = step(id2.x, 0.6) * smoothstep(0.0, 0.08, inner2) * (1.0 - stone);
+  float sand = step(id2.x, mix(0.55, 0.15, pool)) * smoothstep(0.0, 0.08, inner2) * (1.0 - stone);
   float sdome = sqrt(max(0.0, 1.0 - rs2 * rs2));
 
-  h = stone * (0.6 + 1.8 * dome) * mix(0.6, 1.25, fract(id.z * 7.31)) * (0.6 + 0.5 * wear);
-  h += sand * 0.7 * sdome + 0.2 * fine + 0.5 * mott;
+  // Height (mm): exposed stones stand proud; coated ones are buried in the
+  // mastic and show as shallow bumps; the pools sit a little lower and flatter.
+  float relief = mix(0.25, 1.0, expo) * (1.0 - 0.7 * pool);
+  h = stone * (0.7 + 2.6 * dome) * mix(0.6, 1.2, fract(id.z * 7.31)) * relief;
+  h += sand * 1.0 * sdome * relief + (0.32 * fine + 0.14 * grit) * mix(1.0, 0.25, pool);
+  h += 0.6 * mott * (1.0 - 0.6 * pool) - 1.5 * pool;
 
   // Lithology: mostly grey greywacke, some pale quartz/limestone, some basalt.
   float lith = id.z;
   vec3 sc = lith < 0.18 ? vec3(0.06, 0.06, 0.062)
-          : lith < 0.68 ? vec3(0.19, 0.19, 0.192) * (0.75 + 0.5 * id.y)
-          : vec3(0.46, 0.44, 0.4) * (0.8 + 0.4 * id.y);
-  // Binder film still coats the stone's flanks; worn tops are bare.
-  sc *= mix(0.45, 1.0, smoothstep(0.15, 0.75, dome) * (0.45 + 0.55 * wear));
-  float grit = gnoise(uv * 2048.0, ivec2(2048), 6);
-  vec3 binder = vec3(0.054, 0.054, 0.056) * (0.8 + 0.3 * (mott * 0.5 + 0.5) + 0.12 * fine + 0.18 * grit);
-  binder = mix(binder, vec3(0.125, 0.122, 0.118), 0.7 * smoothstep(0.3, 0.9, wear));
-  vec3 sandc = vec3(0.16, 0.155, 0.145) * (0.4 + 1.3 * id2.z * id2.z);
-  alb = mix(binder, sandc, sand * 0.85);
+          : lith < 0.68 ? vec3(0.2, 0.2, 0.202) * (0.75 + 0.5 * id.y)
+          : vec3(0.56, 0.54, 0.5) * (0.8 + 0.4 * id.y);
+  // Binder film coats the stones' flanks, and all of a coated stone.
+  sc = mix(sc, vec3(0.06, 0.06, 0.062) + 0.25 * sc, coat * (1.0 - 0.5 * smoothstep(0.3, 0.9, dome)));
+  sc *= mix(0.55, 1.0, smoothstep(0.15, 0.75, dome));
+  vec3 binder = vec3(0.096, 0.096, 0.097) * (0.85 + 0.25 * (mott * 0.5 + 0.5) + 0.1 * fine + 0.15 * grit);
+  binder = mix(binder, vec3(0.13, 0.127, 0.122) * (0.9 + 0.2 * grit), 0.6 * expo); // grey fines where ravelled
+  binder = mix(binder, vec3(0.056, 0.056, 0.058) * (0.92 + 0.1 * mott), pool);     // bled bitumen
+  vec3 sandc = vec3(0.17, 0.165, 0.155) * (0.4 + 1.3 * id2.z * id2.z);
+  alb = mix(binder, sandc, sand * mix(0.85, 0.4, pool));
   alb = mix(alb, sc, stone);
 
-  // A sealed longitudinal crack: hot-poured tar, ~4 cm wide, meandering.
-  float sx = 0.3 + 0.03 * fbm(vec2(0.37, uv.y), ivec2(1, 4), 4, 9);
+  // A sealed longitudinal crack: hot-poured tar, meandering.
+  float sx = 0.55 + 0.03 * fbm(vec2(0.37, uv.y), ivec2(1, 4), 4, 9);
   float du = wrapd(uv.x, sx) * uSize.x;
   float sw = 0.012 + 0.005 * fbm(vec2(0.71, uv.y), ivec2(1, 16), 3, 10);
   float tar = 1.0 - smoothstep(sw * 0.82, sw, du);
   float overband = (1.0 - smoothstep(sw, sw + 0.012, du)) * smoothstep(0.1, 0.5, fbm(uv, ivec2(40), 3, 11)) * (1.0 - tar);
   tar = max(tar, overband * 0.7);
   alb = mix(alb, vec3(0.022, 0.021, 0.021) * (1.0 + 0.3 * fine), tar);
-  h = mix(h, 0.9 + 0.1 * fine + 0.3 * mott, tar);
+  h = mix(h, 0.3 + 0.1 * fine, tar);
 
   // Fine open cracks: fragments of a fatigue network, jagged at the grain scale.
   vec2 cw = vec2(fbm(uv, ivec2(6), 4, 12), fbm(uv, ivec2(6), 4, 13));
@@ -223,31 +234,29 @@ void asphalt(vec2 uv, out float h, out vec3 alb, out float r) {
   vec3 cid;
   vec4 cv = worley(uv * 5.0 + 0.45 * cw, ivec2(5), 16, cid);
   float ew = (cv.y - cv.x) * uSize.x / 5.0; // metres to the cell edge
-  float cmask = smoothstep(0.05, 0.35, fbm(uv, ivec2(4), 3, 17));
-  float crack = (1.0 - smoothstep(0.0008, 0.0028, ew)) * cmask;
-  float lip = (1.0 - smoothstep(0.0028, 0.009, ew)) * cmask;
-  // One open longitudinal crack, jagged at every scale, its edges ravelled.
-  float cx = 0.72 + 0.035 * fbm(vec2(0.13, uv.y), ivec2(1, 3), 3, 18) + 0.006 * fbm(vec2(0.29, uv.y), ivec2(1, 30), 3, 19)
-    + 0.004 * fbm(vec2(0.83, uv.y), ivec2(1, 80), 2, 22) + 0.0015 * gnoise(vec2(0.5, uv.y * 400.0), ivec2(1, 400), 20);
+  float cmask = smoothstep(0.1, 0.4, fbm(uv, ivec2(4), 3, 17));
+  float crack = (1.0 - smoothstep(0.0008, 0.0026, ew)) * cmask;
+  float lip = (1.0 - smoothstep(0.0026, 0.008, ew)) * cmask;
+  // One long open crack (where the scan had its own), jagged at every scale:
+  // wide where chips have broken out of its edges, with a dark ravelled margin.
+  float cx = 0.12 + 0.035 * fbm(vec2(0.13, uv.y), ivec2(1, 3), 3, 18) + 0.007 * fbm(vec2(0.29, uv.y), ivec2(1, 30), 3, 19)
+    + 0.005 * fbm(vec2(0.83, uv.y), ivec2(1, 80), 2, 22) + 0.0015 * gnoise(vec2(0.5, uv.y * 400.0), ivec2(1, 400), 20);
   float cdist = wrapd(uv.x, cx) * uSize.x;
-  float cwid = 0.005 + 0.009 * (fbm(vec2(0.61, uv.y), ivec2(1, 12), 3, 21) * 0.5 + 0.5);
-  // Ravelling: chips lost from the crack's edges, so it is wide and broken where they went.
-  float lost = hasStone * step(fract(id.z * 17.3), 0.7);
-  float main = 1.0 - smoothstep(cwid * 0.6, cwid, cdist - 0.012 * lost * (1.0 - smoothstep(0.006, 0.02, cdist)));
-  float ravel = (1.0 - smoothstep(cwid, cwid * 4.0, cdist)) * smoothstep(-0.3, 0.3, fine + mott);
+  float cwid = 0.007 + 0.011 * (fbm(vec2(0.61, uv.y), ivec2(1, 12), 3, 21) * 0.5 + 0.5);
+  float lost = hasStone * step(fract(id.z * 17.3), 0.7) + step(0.75, fine * 0.5 + 0.5);
+  float main = 1.0 - smoothstep(cwid * 0.55, cwid, cdist - 0.01 * min(lost, 1.0) * (1.0 - smoothstep(0.008, 0.024, cdist)));
+  float ravel = (1.0 - smoothstep(cwid, cwid * 4.5, cdist)) * smoothstep(-0.4, 0.3, fine + mott);
   crack = max(crack, main) * (1.0 - tar);
   lip = max(lip, ravel) * (1.0 - tar);
-  alb = mix(alb, alb * 0.55, lip * 0.7);
-  alb = mix(alb, vec3(0.012) + 0.03 * smoothstep(0.3, 0.8, grit) , crack);
-  h -= 1.8 * crack + 0.2 * lip;
+  alb = mix(alb, alb * 0.5, lip * 0.8);
+  alb = mix(alb, vec3(0.01) + 0.025 * smoothstep(0.3, 0.8, grit), crack);
+  h -= 2.5 * crack + 0.3 * lip;
 
-  // Roughness: polished stone tops, gritty sand, smoother mastic in the worn
-  // wheel path, glassy tar, and open cracks.
-  float rb = 0.8 + 0.07 * mott + 0.05 * fine;
-  float rstone = mix(0.74, 0.5, wear) + 0.1 * (id.y - 0.5);
-  r = mix(rb, rstone, stone * smoothstep(0.2, 0.8, dome));
-  r = mix(r, 0.9 + 0.05 * fine, sand * 0.7);
-  r -= 0.08 * smoothstep(0.6, 0.9, wear);
+  // Roughness: glassy bled binder in the pools, gritty ravelled patches,
+  // polished stone tops, glassy tar, and open cracks.
+  float rb = mix(0.82 + 0.06 * mott + 0.05 * fine, 0.45 + 0.05 * mott + 0.02 * fine, pool);
+  r = mix(rb, mix(0.72, 0.55, expo) + 0.1 * (id.y - 0.5), stone * smoothstep(0.2, 0.8, dome) * (1.0 - 0.6 * pool));
+  r = mix(r, 0.9 + 0.05 * fine, sand * 0.7 * (1.0 - pool));
   r = mix(r, 0.38 + 0.06 * fine, tar);
   r = mix(r, 0.95, crack);
 }
