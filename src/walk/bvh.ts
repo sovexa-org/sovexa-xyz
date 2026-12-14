@@ -1,9 +1,9 @@
-/** The scene's triangles as the GPU tracer (gi.ts) reads them: a BVH built
- * with binned SAH, flattened into float texture rows, and the triangles
- * reordered into its leaves. Plain arrays only, so it also runs in a worker
+/** The scene's triangles as the light tracer (gpt.ts) reads them: a BVH
+ * built with binned SAH, flattened into rows of float vectors (storage
+ * buffers there), and the triangles reordered into its leaves. Plain arrays only, so it also runs in a worker
  * (bvh.worker.ts) off the main thread. */
 
-/** Texture rows are this wide (a power of two, so texel addressing is a shift). */
+/** Rows are padded to this many vectors (a power of two). */
 export const TEX_SHIFT = 11;
 export const TEX_WIDTH = 1 << TEX_SHIFT;
 /** Leaf size cap (every leaf holds 1 to 8 triangles: the count is packed
@@ -14,13 +14,13 @@ const BINS = 16;
 const SAH_DEPTH = 40;
 /** Albedo is clamped here, as the offline tracer did: no surface returns more. */
 const MAX_ALBEDO = 0.84;
-/** Packed indices must stay exact integers in a float texel. */
+/** Packed indices must stay exact integers in a float. */
 const EXACT = 1 << 24;
 
 export interface PackedScene {
-  /** Four texels per triangle: (v0, albedo r) (e1, albedo g) (e2, albedo b) (emission, 0). */
+  /** Four vectors per triangle: (v0, albedo r) (e1, albedo g) (e2, albedo b) (emission, 0). */
   triData: Float32Array;
-  /** Two texels per node (see buildBVH). */
+  /** Two vectors per node (see buildBVH). */
   nodeData: Float32Array;
   triangles: number;
   nodes: number;
@@ -31,7 +31,7 @@ export interface PackedScene {
 
 /** A binned-SAH BVH over the triangles, flattened for a stackless walk
  * along skip links (a "threaded" BVH): every node, interior or leaf, is two
- * texels, numbered depth first, so an interior node's first child follows
+ * vectors, numbered depth first, so an interior node's first child follows
  * it:
  *
  *   (min, escape)  the node to visit when this one is missed or done: the
@@ -228,7 +228,7 @@ function buildBVH(positions: Float32Array) {
   return { order: idx, nodeData, nodeCount, deepest };
 }
 
-/** Build the BVH and lay triangles and nodes out as texture rows.
+/** Build the BVH and lay triangles and nodes out as rows of vectors.
  * positions: nine floats per triangle; albedo and emit: three each. */
 export function packScene(positions: Float32Array, albedo: Float32Array, emit: Float32Array): PackedScene {
   const start = performance.now();

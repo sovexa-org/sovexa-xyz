@@ -71,9 +71,10 @@ export interface TierSettings {
   /** Rain streaks keep the brightness they would have at a pixel ratio of 1
    * when the tier renders below it (rain.ts). */
   rainPixelFloor: boolean;
-  /** Runtime probe light (gi.ts): paths traced per frame to start with, the
-   * GPU milliseconds per frame it may grow or shrink to where the GPU can be
-   * timed, and the rays per probe at which it stops. */
+  /** Runtime probe light (gpt.ts): paths traced per frame to start with, the
+   * GPU milliseconds per frame it may grow or shrink to (timed with WebGPU
+   * timestamp queries, or by completion), and the rays per probe at which it
+   * stops. */
   gi: { paths: number; ms: number; samples: number };
 }
 

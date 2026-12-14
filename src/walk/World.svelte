@@ -13,7 +13,7 @@
   import { CubeCamera, FogExp2, HalfFloatType, PerspectiveCamera, PMREMGenerator, Raycaster, Vector3, WebGLCubeRenderTarget, WebGLRenderTarget, type Mesh, type Object3D, type Texture, type WebGLRenderer } from "three";
   import type { Assets } from "./assets";
   import { installProbes, probeUniforms, useProbeTexture } from "./probes";
-  import { ProbeTracer } from "./gi";
+  import { PathTracer } from "./gpt";
   import { galleryDetail } from "./gallery";
   import { FilmEffect } from "./film";
   import { HaloEffect, MotionBlurEffect } from "./lens";
@@ -105,23 +105,24 @@
   scene.add(sky.mesh, skyline.group, junction.group, people.group);
   let skyClock = 0;
 
-  // Bounce light, path-traced into the probes on the GPU over the first
-  // seconds (gi.ts), replaces the flat sky fill wherever it can run. The
+  // Bounce light, path-traced into the probes with WebGPU over the first
+  // seconds (gpt.ts), replaces the flat sky fill wherever it can run; a
+  // browser without WebGPU (or without an adapter) keeps the fill. The
   // tracer reads the scene and its lights now, as designed, before the light
   // and detail budgets below change them.
   installProbes(lab.root);
-  const gi = giEnabled && ProbeTracer.supported(renderer)
-    ? new ProbeTracer(renderer, lab.root, { skip: lab.transient, sky: { texture: sky.renderEquirect(renderer), turn: 0, scale: SKY_BAKE } })
+  const gi = giEnabled && PathTracer.available()
+    ? new PathTracer(renderer, lab.root, { skip: lab.transient, sky: { texture: sky.renderEquirect(renderer), turn: 0, scale: SKY_BAKE } })
     : null;
   if (gi) {
-    // Kept for a tracer that fails to compile (then the flat fill returns).
+    // Kept for a tracer that cannot run (then the flat fill returns).
     const fill = lab.fill.intensity;
     lab.fill.intensity = 0;
     // A little under unity: the traced light is the only ambient, and the
     // lane should fall to near black away from its lamps and signs.
     probeUniforms.probeGain.value = 0.75;
     void gi.firstLight.then((ok) => {
-      if (ok) useProbeTexture(gi.atlas.texture);
+      if (ok) useProbeTexture(gi.atlas);
       else {
         lab.fill.intensity = fill;
         probeUniforms.probeGain.value = 1;
@@ -424,9 +425,11 @@
   let ceiling = Number.POSITIVE_INFINITY;
   useTask(
     (delta) => {
-      // Light transport first, outside the frame's GPU timing: it has its
-      // own budget and stops once converged. Its result goes into the street
-      // captures, so they are taken again then. Its cost still lands in this
+      // Light transport first, outside the frame's GPU timing: step() only
+      // queues WebGPU work on a device of its own (never waiting on it) and
+      // uploads a finished readback of the atlas. It has its own budget and
+      // stops once converged. Its result goes into the street captures, so
+      // they are taken again then. The GPU it shares still slows this
       // frame's wall time (delta), so the resolution scaler and the tier
       // monitor below sit out until it has converged: otherwise the tracer's
       // frames read as a slow GPU and the lane stays at the lowest pixel

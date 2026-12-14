@@ -9,10 +9,12 @@
  * harmonics, this keeps hard contrasts (a lit shopfront beside a dark doorway)
  * without ringing or negative light.
  *
- * The values come from a path tracer on the GPU (gi.ts) that follows rays
- * through the real geometry with bounces of lamp, sign, window and sky light,
- * progressively, in the first seconds after load. It writes straight into
- * the atlas the materials sample here.
+ * The values come from a path tracer in WebGPU compute shaders (gpt.ts)
+ * that follows rays through the real geometry with bounces of lamp, sign,
+ * window and sky light, progressively, in the first seconds after load. Its
+ * results are read back and uploaded into the atlas texture the materials
+ * sample here (WebGL cannot read WebGPU memory directly). A browser without
+ * WebGPU keeps the flat sky fill and never turns the probes on.
  *
  * Atlas layout: one RGBA half-float texel per lobe, `nx * 6` wide (six slabs
  * of nx side by side) and `ny * nz` tall (each z slice is ny rows). The
@@ -148,7 +150,7 @@ function patch(material: Material): void {
   material.needsUpdate = true;
 }
 
-/** Point the materials at an atlas texture (gi.ts renders into one). */
+/** Point the materials at an atlas texture (gpt.ts fills one). */
 export function useProbeTexture(texture: Texture): void {
   probeUniforms.probeField.value = texture;
   probeUniforms.probeOn.value = 1;
