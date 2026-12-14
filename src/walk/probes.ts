@@ -57,6 +57,9 @@ const yGLSL = (() => {
 })();
 
 const fieldGLSL = /* glsl */ `
+  // Lets a material's own chunks (plantgen.ts leaf transmission) sample the
+  // volume where it is installed.
+  #define PROBE_FIELD
   varying vec3 vProbePos;
   uniform float probeOn;
   uniform float probeGain;

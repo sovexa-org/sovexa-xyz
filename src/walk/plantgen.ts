@@ -549,6 +549,29 @@ void RE_Direct_RectArea_Leaf(const in RectAreaLight rectAreaLight, const in vec3
 #endif
 `;
 
+// The same through the leaf for the bounce light: what arrives at its back
+// face, from the probe volume (probes.ts, installed after this material is
+// built, so its functions exist by the time this chunk compiles) or, before
+// the first traced light, from the sky's irradiance. For light from the whole
+// back hemisphere, leafBack averages to about 0.75 (the wrap integrates to
+// one; the narrow through-lobe adds a little).
+const TRANSLUCENCY_INDIRECT = /* glsl */ `
+{
+  vec3 backE = vec3(0.0);
+  #ifdef PROBE_FIELD
+  if (probeOn > 0.5) {
+    backE = probeIrradiance(vProbePos, inverseTransformDirection(-geometryNormal, viewMatrix)) * probeGain;
+  } else
+  #endif
+  {
+    #if defined( USE_ENVMAP ) && defined( ENVMAP_TYPE_PMREM )
+    backE = getIBLIrradiance(-geometryNormal);
+    #endif
+  }
+  reflectedLight.indirectDiffuse += backE * leafTransmit * (0.75 * RECIPROCAL_PI);
+}
+`;
+
 let foliageMat: MeshStandardMaterial | null = null;
 
 function foliageMaterial(): MeshStandardMaterial {
@@ -594,7 +617,8 @@ function foliageMaterial(): MeshStandardMaterial {
         `#include <alphatest_fragment>
         // Thin blade tissue passes yellow-green light; veins and stems less.
         leafTransmit = pow(max(diffuseColor.rgb, 0.0), vec3(0.85)) * vec3(1.7, 2.1, 0.75);`,
-      );
+      )
+      .replace("#include <lights_fragment_end>", `#include <lights_fragment_end>\n${TRANSLUCENCY_INDIRECT}`);
   };
   m.customProgramCacheKey = () => "plant-foliage";
   foliageMat = m;
