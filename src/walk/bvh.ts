@@ -6,28 +6,42 @@
 /** Texture rows are this wide (a power of two, so texel addressing is a shift). */
 export const TEX_SHIFT = 11;
 export const TEX_WIDTH = 1 << TEX_SHIFT;
-/** Leaf size cap, SAH bins, and the depth (and traversal stack) limit. */
-const MAX_LEAF = 8;
+/** Leaf size cap (every leaf holds 1 to 8 triangles: the count is packed
+ * into three bits) and SAH bins. */
+export const MAX_LEAF = 8;
 const BINS = 16;
-export const MAX_DEPTH = 40;
+/** Past this depth nodes are halved without SAH until they fit in a leaf. */
+const SAH_DEPTH = 40;
 /** Albedo is clamped here, as the offline tracer did: no surface returns more. */
 const MAX_ALBEDO = 0.84;
+/** Packed indices must stay exact integers in a float texel. */
+const EXACT = 1 << 24;
 
 export interface PackedScene {
   /** Four texels per triangle: (v0, albedo r) (e1, albedo g) (e2, albedo b) (emission, 0). */
   triData: Float32Array;
-  /** Four texels per interior node (see buildBVH). */
+  /** Two texels per node (see buildBVH). */
   nodeData: Float32Array;
   triangles: number;
   nodes: number;
+  /** Deepest node and largest leaf, for the tracer's loop caps. */
+  depth: number;
   ms: number;
 }
 
-/** A binned-SAH BVH over the triangles, flattened for the shader: every
- * interior node is four texels, the bounds and reference of each child
- * ((min, ref) (max, count)); a child with count > 0 is a leaf of `count`
- * triangles from `ref`, otherwise `ref` is the child's node index. The
- * triangles come back in leaf order. */
+/** A binned-SAH BVH over the triangles, flattened for a stackless walk
+ * along skip links (a "threaded" BVH): every node, interior or leaf, is two
+ * texels, numbered depth first, so an interior node's first child follows
+ * it:
+ *
+ *   (min, escape)  the node to visit when this one is missed or done: the
+ *                  next node after its subtree in that order, -1 past the end
+ *   (max, leaf)    0 for an interior node; a leaf:
+ *                  -(1 + first triangle × 8 + count - 1)
+ *
+ * A ray that hits a box steps to the next node; one that misses (or has
+ * finished a leaf) jumps to the escape. No stack, and every step is one box.
+ * The triangles come back in leaf order. */
 function buildBVH(positions: Float32Array) {
   const n = positions.length / 9;
   const lo = new Float32Array(n * 3), hi = new Float32Array(n * 3), cen = new Float32Array(n * 3);
@@ -46,6 +60,7 @@ function buildBVH(positions: Float32Array) {
   const cap = Math.max(1, 2 * n);
   const nLo = new Float32Array(cap * 3), nHi = new Float32Array(cap * 3);
   const nLeft = new Int32Array(cap), nRight = new Int32Array(cap), nStart = new Int32Array(cap), nCount = new Int32Array(cap);
+  let deepest = 0;
   let nodes = 0;
   const binLo = new Float32Array(BINS * 3), binHi = new Float32Array(BINS * 3), binN = new Int32Array(BINS);
   const accArea = new Float64Array(BINS), accN = new Int32Array(BINS);
@@ -80,7 +95,8 @@ function buildBVH(positions: Float32Array) {
   while (work.length) {
     const depth = work.pop()!, id = work.pop()!;
     const start = nStart[id], count = nCount[id], end = start + count;
-    if (count <= 1 || depth >= MAX_DEPTH - 1) continue;
+    if (depth > deepest) deepest = depth;
+    if (count <= 1 || (depth >= SAH_DEPTH && count <= MAX_LEAF)) continue;
     // Split along the longest axis of the centroids' bounds.
     let c0x = Infinity, c0y = Infinity, c0z = Infinity, c1x = -Infinity, c1y = -Infinity, c1z = -Infinity;
     for (let i = start; i < end; i++) {
@@ -98,7 +114,7 @@ function buildBVH(positions: Float32Array) {
     const cmin = axis === 0 ? c0x : axis === 1 ? c0y : c0z;
     const extent = axis === 0 ? ex : axis === 1 ? ey : ez;
     let mid = -1;
-    if (extent > 1e-9) {
+    if (extent > 1e-9 && depth < SAH_DEPTH) {
       binLo.fill(Infinity);
       binHi.fill(-Infinity);
       binN.fill(0);
@@ -178,48 +194,45 @@ function buildBVH(positions: Float32Array) {
     work.push(right, depth + 1, left, depth + 1);
   }
 
-  // Number the interior nodes depth first, so the left child tends to follow.
-  const out = new Int32Array(nodes).fill(-1);
-  let interior = 0;
+  // Number every node depth first, left child straight after its parent.
+  const out = new Int32Array(nodes);
   const order: number[] = [];
   const stack = [0];
   while (stack.length) {
     const id = stack.pop()!;
-    if (nLeft[id] < 0) continue;
-    out[id] = interior++;
+    out[id] = order.length;
     order.push(id);
-    stack.push(nRight[id], nLeft[id]);
+    if (nLeft[id] >= 0) stack.push(nRight[id], nLeft[id]);
   }
-  // A one-leaf scene still needs an interior root.
-  const rootIsLeaf = nLeft[0] < 0;
-  const nodeCount = rootIsLeaf ? 1 : interior;
-  const nodeData = new Float32Array(Math.ceil((nodeCount * 4) / TEX_WIDTH) * TEX_WIDTH * 4);
-  const writeChild = (o: number, child: number) => {
-    nodeData.set([nLo[child * 3], nLo[child * 3 + 1], nLo[child * 3 + 2]], o);
-    nodeData.set([nHi[child * 3], nHi[child * 3 + 1], nHi[child * 3 + 2]], o + 4);
-    const leaf = nLeft[child] < 0;
-    nodeData[o + 3] = leaf ? nStart[child] : out[child];
-    nodeData[o + 7] = leaf ? nCount[child] : 0;
-  };
-  if (rootIsLeaf) {
-    writeChild(0, 0);
-    // An empty right child: a box no ray reaches.
-    nodeData.set([1e30, 1e30, 1e30, 0, 1e30, 1e30, 1e30, 0], 8);
-  } else {
-    for (let k = 0; k < order.length; k++) {
-      const id = order[k];
-      writeChild(k * 16, nLeft[id]);
-      writeChild(k * 16 + 8, nRight[id]);
-    }
+  const nodeCount = order.length;
+  if (nodeCount >= EXACT || n * MAX_LEAF >= EXACT) throw new Error("bvh: scene too large to index");
+  const nodeData = new Float32Array(Math.max(1, Math.ceil((nodeCount * 2) / TEX_WIDTH)) * TEX_WIDTH * 4);
+  // A left child escapes to its sibling, a right child where its parent does.
+  const escape = new Int32Array(nodeCount).fill(-1);
+  for (let k = 0; k < nodeCount; k++) {
+    const id = order[k], o = k * 8;
+    nodeData[o] = nLo[id * 3];
+    nodeData[o + 1] = nLo[id * 3 + 1];
+    nodeData[o + 2] = nLo[id * 3 + 2];
+    nodeData[o + 3] = escape[k];
+    nodeData[o + 4] = nHi[id * 3];
+    nodeData[o + 5] = nHi[id * 3 + 1];
+    nodeData[o + 6] = nHi[id * 3 + 2];
+    if (nLeft[id] >= 0) {
+      const right = out[nRight[id]];
+      escape[k + 1] = right;
+      escape[right] = escape[k];
+      nodeData[o + 7] = 0;
+    } else nodeData[o + 7] = -(1 + nStart[id] * 8 + nCount[id] - 1);
   }
-  return { order: idx, nodeData, nodeCount };
+  return { order: idx, nodeData, nodeCount, deepest };
 }
 
 /** Build the BVH and lay triangles and nodes out as texture rows.
  * positions: nine floats per triangle; albedo and emit: three each. */
 export function packScene(positions: Float32Array, albedo: Float32Array, emit: Float32Array): PackedScene {
   const start = performance.now();
-  const { order, nodeData, nodeCount } = buildBVH(positions);
+  const { order, nodeData, nodeCount, deepest } = buildBVH(positions);
   const tris = order.length;
   const triData = new Float32Array(Math.max(1, Math.ceil((tris * 4) / TEX_WIDTH)) * TEX_WIDTH * 4);
   for (let k = 0; k < tris; k++) {
@@ -241,5 +254,5 @@ export function packScene(positions: Float32Array, albedo: Float32Array, emit: F
     triData[o + 13] = emit[i * 3 + 1];
     triData[o + 14] = emit[i * 3 + 2];
   }
-  return { triData, nodeData, triangles: tris, nodes: nodeCount, ms: performance.now() - start };
+  return { triData, nodeData, triangles: tris, nodes: nodeCount, depth: deepest, ms: performance.now() - start };
 }

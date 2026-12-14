@@ -4,9 +4,10 @@
  * RectAreaLight costs several point lights (two LTC lookups and a polygon
  * integral). The lower tiers keep only the few area lights that matter most
  * from where the walker stands (nearest and ahead, weighted by their power).
- * The others get a stand-in: a plain spot light on the panel, aimed out of it
- * with a cone so wide it falls off much as a panel does, so far shopfronts
- * still throw light on the road and nothing behind a panel lights up. The
+ * The others get a stand-in: a plain spot light just behind the panel, aimed
+ * out of it with a cone so wide it falls off much as a panel does, so far
+ * shopfronts still throw light on the road and the pavement at their feet,
+ * and nothing behind a panel lights up. The
  * panel at the lane's end, facing down it, is always kept. Each light fades
  * as it nears the edge of its set, and one leaving the area set hands over to
  * its stand-in, so nothing pops. The minor fills tagged `userData.minor`
@@ -40,16 +41,23 @@ const HANDOVER = 4;
  * as one straight ahead: what it lights is mostly out of view. */
 const BEHIND = 2;
 /** Stand-in spot light: candela per nit and square metre of the panel it
- * replaces (a lambertian panel's on-axis intensity is exactly that), how far
- * in front of the panel it sits, its range and its cone (half-angle, radians).
+ * replaces (a lambertian panel's on-axis intensity is exactly that), where it
+ * sits along the panel's normal (negative: behind it), its range and its cone
+ * (half-angle, radians).
+ *
  * The cone is the whole front hemisphere with a full penumbra: three's spot
  * profile is then smoothstep(0, 1, cos θ), which carries exactly the flux of
- * a lambertian panel's cos θ (both integrate to π over the hemisphere) and
- * still lights the ground at the panel's foot, 70–85° off its axis. A
- * narrower cone (it was 1.4 rad) cut that off: on the lower tiers the warm
- * pool and strip along the pavement in front of a far shop door vanished. */
+ * a lambertian panel's cos θ (both integrate to π over the hemisphere). And
+ * the point sits 0.3 m behind the panel, inside the wall, so the pavement at
+ * a door's foot sees it at about the angles it sees the panel's lower half.
+ * Integrated for a 3.4 x 2.1 m shop door, ground irradiance then matches the
+ * panel's within -6…+30% from 0.2 to 2.5 m out and within 10% beyond. The
+ * former stand-in (1.4 rad cone, 0.15 m in front) gave 0–15% of it in the
+ * first half metre: on the lower tiers the warm strip along the pavement in
+ * front of a far shop door (the yakitori's, seen down the lane) vanished.
+ * The facade beside the panel stays dark (it faces the point edge-on). */
 const STAND_IN_GAIN = 0.8;
-const STAND_IN_OFFSET = 0.15;
+const STAND_IN_OFFSET = -0.3;
 const STAND_IN_RANGE = 12;
 const STAND_IN_CONE = Math.PI / 2;
 /** Panels whose normal is closer than this (cosine) to the lane's axis are kept. */
@@ -92,7 +100,7 @@ export class LightBudget {
       this.base.push(l.intensity);
       this.written.push(Number.NaN);
       this.weight.push(mean / Math.max(1e-3, power[i]));
-      // A light faces down its -z.
+      // A light faces down its -z. The stand-in sits on its axis (behind it).
       const forward = l.getWorldDirection(new Vector3()).negate();
       const at = l.getWorldPosition(new Vector3()).addScaledVector(forward, STAND_IN_OFFSET);
       this.spots.push(at);
