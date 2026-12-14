@@ -78,7 +78,7 @@ Asset audit (after v38):
 | Rain, clouds, signs, weathering, post | shaders | done |
 | Sky and environment | 1.3 MB HDR + JPG | done: sky.ts, verified within 3% of the photo |
 | Street surfaces | 6.1 MB photo PBR | done: surfaces.ts, all five verified; the asphalt has pooling zones, aggregate patches and the long crack (slope 0.18 vs the scan's 0.19) |
-| Props | 15 MB scanned glTF | plants done (plantgen.ts, verified); hard-surface props in progress (propgen.ts) |
+| Props | 15 MB scanned glTF | done: plantgen.ts and propgen.ts, verified in side by sides; prop triangles 556k to 286k, draws -40; still open: the bag film is duller than the scan |
 | Indirect light | offline path tracer, shipped as light.bin | done: gi.ts and bvh.ts trace on the GPU at runtime, progressively; within 0.2% of the old bake on its own scene |
 | People | 3 MB scanned human | kept: photoreal humans were asked for, and procedural ones don't reach it yet |
 
