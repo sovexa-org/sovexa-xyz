@@ -7,7 +7,7 @@
  * the tab's session:
  *
  *   0  everything
- *   1  no runtime light transport (gi.ts): the flat sky fill instead
+ *   1  no runtime light transport (gpt.ts, WebGPU): the flat sky fill instead
  *   2  also the low tier and none of the custom air effects (contact, mist,
  *      halos)
  *
@@ -38,8 +38,11 @@ function stored(): number {
 /** The safety level this page load runs at. */
 export const safeLevel: number = pinned() ?? stored();
 
-/** Whether the runtime light transport (gi.ts) may run: on unless the page
- * runs at safe level 1 or above (after a lost context, or `?gi=0`).
+/** Whether the runtime light transport (gpt.ts) may run: on unless the page
+ * runs at safe level 1 or above (after a lost context, or `?gi=0`). It also
+ * needs WebGPU; a browser without it keeps the flat fill. The tracer's own
+ * WebGPU device is separate from this WebGL context: if that device is
+ * lost, the tracer stops by itself and nothing here reloads.
  */
 export const giEnabled: boolean = safeLevel < 1;
 

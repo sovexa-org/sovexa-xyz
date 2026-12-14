@@ -30,7 +30,7 @@
  * 2. `renderCube()`: the same shader rendered once into a cube map at load,
  *    for PMREM: the scene's environment light and reflections.
  * 3. `renderEquirect()`: the same shader into an equirect texture on the
- *    GPU, for the probe path tracer (gi.ts), so the traced bounce light and
+ *    GPU, for the probe path tracer (gpt.ts), so the traced bounce light and
  *    the environment see one sky.
  *
  * The noise is band-limited by the screen footprint (fwidth), so the cube

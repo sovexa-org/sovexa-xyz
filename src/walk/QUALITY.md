@@ -79,7 +79,7 @@ Asset audit (after v38):
 | Sky and environment | 1.3 MB HDR + JPG | done: sky.ts, verified within 3% of the photo |
 | Street surfaces | 6.1 MB photo PBR | done: surfaces.ts, all five verified; the asphalt has pooling zones, aggregate patches and the long crack (slope 0.18 vs the scan's 0.19) |
 | Props | 15 MB scanned glTF | done: plantgen.ts and propgen.ts, verified in side by sides; prop triangles 556k to 286k, draws -40; the bag film is now a physical material (a clearcoat skin on the creased normal, anisotropy round the bag's axis): crinkle glints 0.8% to 1.9% of its pixels, mean +31%, closer to the scan though still smoother in silhouette. Leaf translucency now also takes the indirect light at the leaf's back (the probe volume; the reflection capture and sky fill without GI): leaf greens +10% with GI, +7% without |
-| Indirect light | offline path tracer, shipped as light.bin | done: gi.ts and bvh.ts trace on the GPU at runtime, progressively; within 0.2% of the old bake on its own scene |
+| Indirect light | offline path tracer, shipped as light.bin | done: gpt.ts and bvh.ts trace with WebGPU compute at runtime, progressively (flat fill without WebGPU); the WebGL tracer before it was within 0.2% of the old bake, and this matches that tracer to float rounding |
 | People | 3 MB scanned human | kept: photoreal humans were asked for, and procedural ones don't reach it yet |
 
 ## Open deficiencies (update after every review)
@@ -176,25 +176,62 @@ SwiftShader frames really are slow.
 Passed: no NaN or black areas in any tier, no shader or page errors, collision
 slides cleanly, head bob is subtle, and people keep clear of the player.
 
-### Runtime GI: bounded GPU work (gi.ts, bvh.ts)
+### Runtime GI: the WebGPU path tracer (gpt.ts, bvh.ts, lightscene.ts)
 
-The tracer must never hold the GPU long enough for a driver reset (Windows
-TDR, about 2 s per job; Chrome then blocks WebGL for the site). (The D3D11
-context loss seen on an RTX laptop was traced to gallery.ts's ambiguous vec3
-constructor, not to GI, but the tracer's draws were unbounded too.)
-- Every loop has a cap: rays per path 8 (a ray and a shadow ray per bounce),
-  boxes per path 4096 over all its rays, lights by count, leaves at most 8
-  triangles. On the street a path visits 476 boxes on average, at most 2,493
-  in 150k CPU-replayed paths; 0 of 3.9M GPU paths hit the cap. A capped path
-  is dropped from the mean.
-- One traversal call site (path and shadow rays take turns in one loop), a
-  stackless threaded BVH (skip links, no local array), and loop bounds from
-  uniforms, so Direct3D's compiler neither inlines eight copies nor unrolls.
-- The trace is drawn in tiles of 4 rows (1,008 paths). SwiftShader: 17 ms per
-  tile, against 402 ms median and 2.2 s worst for the old one-draw sweep of
-  30,492 paths. The forced every-slice sweep while the page warmed is gone.
-- The programs are compiled in the background, then link-checked and drawn
-  once into a 1x1 viewport with zero caps; on any failure GI turns off and
-  the flat fill returns.
-- Output is unchanged: the same random sequence and the same hits, so 128 ray
-  probes match the old tracer to 0.01% (total, per lobe and per probe).
+The probes are traced in WebGPU compute shaders on a device of the tracer's
+own. This replaced a WebGL fragment-shader tracer with the same physics; a
+browser without WebGPU (or without an adapter) keeps the flat sky fill, as
+`?gi=0` and safe level 1 do.
+- Trace: one invocation per (probe, ray), writing radiance and validity.
+  Gather: one invocation per (probe, lobe) adds a batch's rays into sums of
+  w·L and w, so every sum has a single owner and there are no atomics.
+  Resolve: w·L / w per lobe, packed to half floats in the atlas layout.
+- WebGL cannot sample WebGPU memory: the resolved atlas (1.4 MB) is copied
+  back with mapAsync, one readback in flight, at most every 250 ms and at the
+  end, and uploaded into a half-float DataTexture outside the frame's timed
+  GPU work. Nothing in the frame task waits on the GPU.
+- The device and pipelines are opened while the assets download
+  (PathTracer.prepare in Walk.svelte); the scene is still read synchronously
+  when World makes the tracer, before the light budgets change it.
+
+Bounded work, so a driver never sees one long job (Windows resets a GPU
+stuck for about 2 s):
+- Every loop has a cap from a uniform: rays per path 8 (a ray and a shadow
+  ray per bounce), boxes per path 4096 over all its rays, lights by count;
+  leaves hold at most 8 triangles. A path that hits the box cap is dropped.
+- One traversal call site (path and shadow rays take turns in one loop) and
+  a stackless threaded BVH (skip links, no local array).
+- A dispatch traces at most 4096 paths; a batch (one per frame at most) is a
+  ladder step of 2,772 to 243,936 paths split into such dispatches plus one
+  gather. At most two batches wait on the queue (paced on
+  onSubmittedWorkDone). The ladder follows the tier's milliseconds, timed
+  with timestamp queries where the device has them, else by completion.
+- Any failure (no adapter, a WGSL compile error from getCompilationInfo, a
+  validation or out-of-memory error scope, an uncaptured error, a lost
+  device) logs `walk: light tracer stopped: <reason>` and frees everything;
+  before the first light the flat fill returns, after it the light so far
+  stays.
+
+Checked against the WebGL tracer on today's street (336,873 triangles,
+311,225 nodes, 30 lights), both at 128 rays per probe, resolved atlases
+compared: total luminance ratio 1.00000; L1 relative difference 0.00006
+(ground), 0.00005 (mid), 0.00003 (upper); per-probe relative difference
+median 0.00002, p99 0.00019; RGB ratio 1.00001 / 0.99999 / 1.00001; 80% of
+texels bit-identical in half float, the same 558 buried probes. The random
+sequence per probe and ray is the same, so this is float rounding (the old
+tracer also rounded each path to half float), well under the Monte Carlo
+noise: for scale, 128 against 256 rays differ by 3.3% per probe at the
+median and 23% at p99. A standalone run of the same WGSL reproduces the
+page's atlas bit for bit with the same batches, and 99.9% of texels with 8
+rays a batch instead of 1 (the order of the float sums changes).
+
+SwiftShader (headless Chromium, `--enable-unsafe-webgpu
+--enable-features=Vulkan`; the adapter is a software fallback): pipelines
+build in 0.2 s alone, a 4096-path dispatch takes 130 to 150 ms median
+(205 ms worst over 152 timed), a gather 8 to 23 ms. In the page, WebGPU
+and WebGL share the software GPU, and the WebGPU start-up waited behind
+WebGL work (most likely the
+first frames' pipeline compiles, which start 5 s after the shaders warm if
+the light is not in by then): first light came 2 to 3 minutes after load
+there (the WebGL tracer's at 20 s, its draws running in the same context
+before those frames). Real GPUs are not measured yet.

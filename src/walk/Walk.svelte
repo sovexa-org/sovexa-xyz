@@ -8,6 +8,8 @@
   import { Player } from "./player.svelte";
   import { StreetSound } from "./sound";
   import World from "./World.svelte";
+  import { PathTracer } from "./gpt";
+  import { giEnabled } from "./safe";
 
   const player = new Player();
   const sound = new StreetSound();
@@ -26,6 +28,9 @@
   let assets = $state.raw<Assets | null>(null);
   let progress = $state(0);
   let loadError = $state("");
+  // The light tracer's WebGPU device and pipelines get ready while the
+  // assets download (gpt.ts); World makes the tracer once they are in.
+  if (giEnabled) PathTracer.prepare();
   loadAssets((f) => (progress = f)).then(
     (a) => (assets = a),
     (e: unknown) => (loadError = e instanceof Error ? e.message : String(e)),
