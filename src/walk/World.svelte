@@ -30,7 +30,7 @@
   import { setDripLights } from "./drips";
   import { reflectionControl } from "./reflector";
   import { DetailCull, LightBudget } from "./budget";
-  import { safeLevel, watchContext } from "./safe";
+  import { giEnabled, safeLevel, watchContext } from "./safe";
   import { detectTier, gpuName, GpuTimer, pinnedTier, QualityMonitor, tierSettings, type Tier } from "./quality";
   import type { Terminal } from "./layout";
   import type { Player } from "./player.svelte";
@@ -110,7 +110,7 @@
   // tracer reads the scene and its lights now, as designed, before the light
   // and detail budgets below change them.
   installProbes(lab.root);
-  const gi = safeLevel < 1 && ProbeTracer.supported(renderer)
+  const gi = giEnabled && ProbeTracer.supported(renderer)
     ? new ProbeTracer(renderer, lab.root, { skip: lab.transient, sky: { texture: sky.renderEquirect(renderer), turn: 0, scale: SKY_BAKE } })
     : null;
   if (gi) {
