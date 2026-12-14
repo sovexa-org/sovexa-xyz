@@ -114,11 +114,19 @@
     ? new ProbeTracer(renderer, lab.root, { skip: lab.transient, sky: { texture: sky.renderEquirect(renderer), turn: 0, scale: SKY_BAKE } })
     : null;
   if (gi) {
+    // Kept for a tracer that fails to compile (then the flat fill returns).
+    const fill = lab.fill.intensity;
     lab.fill.intensity = 0;
     // A little under unity: the traced light is the only ambient, and the
     // lane should fall to near black away from its lamps and signs.
     probeUniforms.probeGain.value = 0.75;
-    void gi.firstLight.then(() => useProbeTexture(gi.atlas.texture));
+    void gi.firstLight.then((ok) => {
+      if (ok) useProbeTexture(gi.atlas.texture);
+      else {
+        lab.fill.intensity = fill;
+        probeUniforms.probeGain.value = 1;
+      }
+    });
   }
 
   // Reflections of the street itself: once everything is on the GPU, render
@@ -428,7 +436,7 @@
       if (contextLost()) return;
       const tracing = gi !== null && !gi.converged;
       if (gi && tracing) {
-        gi.step(settings.gi, warming);
+        gi.step(settings.gi);
         if (gi.converged) {
           stage = "walking";
           if (captures.length) captureStreet();

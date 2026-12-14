@@ -251,6 +251,62 @@ const laundryFragment = /* glsl */ `
     return texture(atlas, rect.xy + clamp(uv, 0.0, 1.0) * rect.zw);
   }
 
+  // The load, as separate pieces rather than a mottle: each cell of a jittered
+  // grid (about a hand across) is one garment with its own colour from a
+  // laundry palette and its own weave (plain, stripes, check, towel pile).
+  // Folds run across each piece, and the edges where pieces overlap fall into
+  // dark creases. rp: the drum's turning frame (m).
+  vec3 garment(vec2 rp, float id) {
+    // Warped, so the pieces' edges curve like draped cloth, not shards.
+    vec2 gq = rp * 10.0 + id * 5.3 + 0.7 * (vec2(vnoise(rp * 13.0 + 3.0), vnoise(rp * 13.0 + 11.0)) - 0.5);
+    vec2 gi = floor(gq);
+    vec2 gf = fract(gq);
+    float d1 = 9.0;
+    float d2 = 9.0;
+    vec2 best = gi;
+    for (int y = -1; y <= 1; y++) {
+      for (int x = -1; x <= 1; x++) {
+        vec2 o = vec2(float(x), float(y));
+        vec2 pt = o + 0.15 + 0.7 * vec2(h21(gi + o), h21(gi + o + 19.1)) - gf;
+        // Stretched cells: pieces lie bunched and elongated, not round.
+        float dd = dot(pt * vec2(1.0, 1.6), pt * vec2(1.0, 1.6));
+        if (dd < d1) {
+          d2 = d1;
+          d1 = dd;
+          best = gi + o;
+        } else if (dd < d2) {
+          d2 = dd;
+        }
+      }
+    }
+    float edge = sqrt(d2) - sqrt(d1);
+    float g = h21(best + 41.0);
+    float kind = h21(best + 3.3);
+    vec3 c = g < 0.16 ? vec3(0.62, 0.61, 0.58) : g < 0.3 ? vec3(0.05, 0.07, 0.16) : g < 0.42 ? vec3(0.33, 0.33, 0.34)
+      : g < 0.54 ? vec3(0.04, 0.04, 0.045) : g < 0.66 ? vec3(0.13, 0.2, 0.33) : g < 0.74 ? vec3(0.42, 0.08, 0.07)
+      : g < 0.82 ? vec3(0.2, 0.22, 0.13) : g < 0.9 ? vec3(0.55, 0.36, 0.38) : vec3(0.52, 0.41, 0.16);
+    float a = h21(best + 7.0) * 6.2832;
+    vec2 dir = vec2(cos(a), sin(a));
+    float u = dot(rp, dir);
+    float v = dot(rp, vec2(-dir.y, dir.x));
+    if (kind < 0.22) {
+      // Stripes (a T-shirt, a rugby top).
+      c = mix(c, vec3(0.6, 0.59, 0.55), 0.8 * smoothstep(0.5, 0.6, fract(v * 55.0)) * detail(0.02));
+    } else if (kind < 0.34) {
+      // Check (a shirt, a tea towel).
+      float ch = abs(step(0.5, fract(u * 35.0)) - step(0.5, fract(v * 35.0)));
+      c *= mix(1.0, 0.65 + 0.45 * ch, detail(0.03));
+    } else if (kind < 0.5) {
+      // Towel pile: a grainy loop texture.
+      c *= mix(1.0, 0.8 + 0.4 * vnoise(rp * 260.0), detail(0.004));
+    }
+    // Folds across the piece, warped, and the weave.
+    float fold = 0.5 + 0.5 * sin(v * 70.0 + 3.0 * vnoise(rp * 18.0 + best));
+    float shade = mix(0.75, 0.5 + 0.55 * fold, detail(0.015));
+    shade *= 0.35 + 0.65 * smoothstep(0.0, 0.16, edge);
+    return c * shade;
+  }
+
   // A round machine door. d: offset from its centre on the face (m); vf: the
   // view ray in face coordinates (along, up, into the machine).
   vec3 porthole(vec2 d, vec3 vf, float R, vec3 lit, bool run, bool dryer, float id) {
@@ -284,13 +340,10 @@ const laundryFragment = /* glsl */ `
       float cs = cos(ang);
       float sn = sin(ang);
       vec2 rp = mat2(cs, -sn, sn, cs) * pin;
-      float surface = -0.03 + 0.05 * sin(pin.x * 14.0 + ang * 1.5) + (dryer ? 0.03 * sin(ang * 2.0 + pin.x * 6.0) : 0.0);
-      float pile = smoothstep(surface + 0.02, surface - 0.03, pin.y) * step(rin, rd);
-      float n1 = vnoise(rp * 16.0 + id * 7.0);
-      float n2 = vnoise(rp * 31.0 + id * 3.0);
-      vec3 ca = id < 2.0 ? vec3(0.08, 0.12, 0.3) : id < 4.0 ? vec3(0.45, 0.12, 0.1) : vec3(0.5, 0.48, 0.42);
-      vec3 cb = id < 3.0 ? vec3(0.6, 0.58, 0.52) : vec3(0.12, 0.14, 0.13);
-      vec3 cloth = mix(ca, cb, smoothstep(0.45, 0.6, n1)) * (0.6 + 0.4 * n2);
+      // The top of the load is lumpy: one garment rides over the next.
+      float surface = -0.03 + 0.05 * sin(pin.x * 14.0 + ang * 1.5) + (dryer ? 0.03 * sin(ang * 2.0 + pin.x * 6.0) : 0.0) + 0.03 * (vnoise(vec2(pin.x * 16.0 + ang * 2.0, id * 3.0)) - 0.5);
+      float pile = smoothstep(surface + 0.012, surface - 0.012, pin.y) * step(rin, rd);
+      vec3 cloth = garment(rp, id);
       // A few things carried up the drum wall and falling back.
       float lift = smoothstep(0.62, 0.7, vnoise(rp * 7.0 + 13.0)) * step(rin, rd) * step(surface, pin.y);
       drum = mix(drum, cloth * inner * 1.6, max(pile, lift * 0.9));
@@ -1130,7 +1183,8 @@ export function laundryGlass(w: number, h: number, sill: number, doorW: number):
 /** The lab's storefront glass, `w` x `h`, its foot `sill` above the pavement. */
 export function labGlass(w: number, h: number, sill: number): ShaderMaterial {
   const m = base(labFragment, w, h, sill, labDecal(w, h), null, 12.3);
-  m.userData.emit = [0.07, 0.07, 0.09];
+  // Its mean radiance for the light bake: the warm room with its monitors.
+  m.userData.emit = [0.08, 0.068, 0.058];
   return m;
 }
 

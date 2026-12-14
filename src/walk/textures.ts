@@ -881,9 +881,16 @@ export function marquee(name: string, glow: string): CanvasTexture {
   ctx.shadowColor = glow;
   ctx.shadowBlur = 18;
   ctx.fillStyle = "#f4f4f8";
-  ctx.font = `500 ${name.length > 10 ? 50 : 64}px ${FONT}`;
   ctx.textAlign = "center";
   ctx.textBaseline = "middle";
+  // Fit the name inside the panel with a margin for the glow: shrink the
+  // type until it measures narrow enough (a long name ran off both edges).
+  let px = 64;
+  ctx.font = `500 ${px}px ${FONT}`;
+  while (px > 24 && ctx.measureText(name).width > 440) {
+    px -= 2;
+    ctx.font = `500 ${px}px ${FONT}`;
+  }
   ctx.fillText(name, 256, 66);
   texture.needsUpdate = true;
   return texture;

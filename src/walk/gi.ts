@@ -24,11 +24,19 @@
  * - Resolve pass: mean radiance per lobe, w·L / w, into the half-float atlas
  *   the materials sample.
  *
- * The first sweep (one ray per probe) runs while the page compiles its
- * shaders, so the street appears lit; then each frame adds as many rays as
- * the quality tier's budget allows (measured on the GPU where the browser
- * can time it) until the tier's sample count is reached. The scene is
- * static, so then it stops and frees everything but the atlas.
+ * Each frame adds as many rays as the quality tier's budget allows
+ * (measured on the GPU where the browser can time it) until the tier's
+ * sample count is reached; the first sweep (every probe one ray) usually
+ * lands while the page still compiles its shaders, so the street appears
+ * lit. The scene is static, so then it stops and frees everything but the
+ * atlas.
+ *
+ * Bounded work, so a slow or strict GPU cannot hang on it: every loop has a
+ * cap from a uniform (rays per path, boxes per path, lights; a leaf holds at
+ * most eight triangles), a frame's trace is split into draws of at most
+ * TILE_ROWS × 252 paths, and the programs are compiled in the background and
+ * test-drawn before the first real draw; if they fail, the tracer stops and
+ * the page keeps its flat fill.
  *
  * The physics mirror the offline tracer this replaced, term for term: the
  * same emitters and falloffs, albedos clamped to 0.84, three bounces, the
@@ -67,7 +75,7 @@ import {
   type WebGLRenderer,
 } from "three";
 import { ATLAS_HEIGHT, ATLAS_WIDTH, GRID } from "./probes";
-import { MAX_DEPTH, packScene, TEX_SHIFT, TEX_WIDTH, type PackedScene } from "./bvh";
+import { packScene, TEX_SHIFT, TEX_WIDTH, type PackedScene } from "./bvh";
 import { GpuTimer } from "./quality";
 
 export interface TracerOptions {
@@ -108,6 +116,18 @@ const LADDER: readonly { slices: number; rays: number }[] = [
   { slices: GRID.nz, rays: 8 },
 ];
 const MAX_RAYS_ROWS = Math.max(...LADDER.map((l) => l.slices * l.rays));
+/** Rays a path may trace: one per bounce and a shadow ray for each. */
+const RAY_CAP = 2 * (BOUNCES + 1);
+/** Boxes a path may visit over all its rays. On the street (337k triangles,
+ * 311k nodes, depth 37) a path visits 476 on average, and the most of 150k
+ * paths was 2,493; a path that reaches the cap is dropped from the mean
+ * (none in that sample). With leaves of at most eight triangles this bounds
+ * any fragment's work to about nine average paths. */
+const STEP_CAP = 4096;
+/** Trace target rows per draw: each draw traces at most TILE_ROWS × 252
+ * paths, so no single draw holds the GPU for long (Windows resets a GPU
+ * that is stuck on one job for 2 s, and Chrome then blocks WebGL). */
+const TILE_ROWS = 4;
 const ladderPaths = (i: number) => SLICE * LADDER[i].slices * LADDER[i].rays;
 
 // ---- scene capture ----------------------------------------------------------
@@ -311,13 +331,16 @@ const traceShader = /* glsl */ `
   ${common}
   #define TEX_SHIFT ${TEX_SHIFT}
   #define TEX_MASK ${TEX_WIDTH - 1}
-  #define STACK ${MAX_DEPTH}
   #define BOUNCES ${BOUNCES}
   uniform sampler2D triTex;
   uniform sampler2D nodeTex;
   uniform sampler2D lightTex;
   uniform sampler2D skyTex;
   uniform int lightCount;
+  /** Loop bounds, as uniforms so that no compiler unrolls them: rays per
+   * path, and boxes visited per path over all its rays. */
+  uniform int rayCap;
+  uniform int stepCap;
   /** cos and sin of the sky's turn, its scale, and whether its rows are flipped. */
   uniform vec4 skyParams;
   uniform float probeYs[NY];
@@ -339,68 +362,54 @@ const traceShader = /* glsl */ `
 
   int hitTri;
   float hitT;
+  // Set when the walk ran out of node visits before it finished.
+  bool cut;
 
-  // Double-sided Moller-Trumbore over a leaf; keeps the nearest hit.
-  bool leaf(int first, int count, vec3 o, vec3 d, bool anyHit) {
-    for (int k = 0; k < count; k++) {
-      int t = first + k;
-      vec3 v0 = fetch(triTex, t * 4).xyz, e1 = fetch(triTex, t * 4 + 1).xyz, e2 = fetch(triTex, t * 4 + 2).xyz;
-      vec3 p = cross(d, e2);
-      float det = dot(e1, p);
-      if (abs(det) < 1e-14) continue;
-      float id = 1.0 / det;
-      vec3 s = o - v0;
-      float u = dot(s, p) * id;
-      if (u < 0.0 || u > 1.0) continue;
-      vec3 q = cross(s, e1);
-      float v = dot(d, q) * id;
-      if (v < 0.0 || u + v > 1.0) continue;
-      float tt = dot(e2, q) * id;
-      if (tt > 0.0 && tt < hitT) {
-        hitT = tt;
-        hitTri = t;
-        if (anyHit) return true;
-      }
-    }
-    return false;
-  }
-
-  // Nearest hit before tmax (or any hit, for shadow rays).
-  bool traverse(vec3 o, vec3 d, float tmax, bool anyHit) {
+  // Nearest hit before tmax (or any hit, for shadow rays). The BVH is
+  // threaded (bvh.ts): a hit box steps to the next node, a missed box or a
+  // finished leaf jumps to its escape, -1 past the end. No stack. Every box
+  // visited spends one of the path's stepCap steps, and a leaf holds at most
+  // eight triangles, so the walk is bounded whatever the data.
+  bool traverse(vec3 o, vec3 d, float tmax, bool anyHit, inout int steps) {
     vec3 safe = vec3(abs(d.x) < 1e-12 ? 1e-12 : d.x, abs(d.y) < 1e-12 ? 1e-12 : d.y, abs(d.z) < 1e-12 ? 1e-12 : d.z);
     vec3 inv = 1.0 / safe;
     hitTri = -1;
     hitT = tmax;
-    int stack[STACK];
-    int sp = 0;
     int node = 0;
-    for (;;) {
-      int b = node * 4;
-      vec4 l0 = fetch(nodeTex, b), l1 = fetch(nodeTex, b + 1), r0 = fetch(nodeTex, b + 2), r1 = fetch(nodeTex, b + 3);
-      float tl = boxEntry(l0.xyz, l1.xyz, o, inv, hitT);
-      float tr = boxEntry(r0.xyz, r1.xyz, o, inv, hitT);
-      bool goL = false, goR = false;
-      if (tl < 1e29) {
-        if (l1.w > 0.5) {
-          if (leaf(int(l0.w), int(l1.w), o, d, anyHit)) return true;
-        } else goL = true;
+    for (; node >= 0 && steps < stepCap; steps++) {
+      vec4 lo = fetch(nodeTex, node * 2), hi = fetch(nodeTex, node * 2 + 1);
+      if (boxEntry(lo.xyz, hi.xyz, o, inv, hitT) > 1e29) {
+        node = int(lo.w);
+        continue;
       }
-      if (tr < 1e29) {
-        if (r1.w > 0.5) {
-          if (leaf(int(r0.w), int(r1.w), o, d, anyHit)) return true;
-        } else goR = true;
-      }
-      if (goL && goR) {
-        bool leftFirst = tl <= tr;
-        stack[sp++] = leftFirst ? int(r0.w) : int(l0.w);
-        node = leftFirst ? int(l0.w) : int(r0.w);
-      } else if (goL) node = int(l0.w);
-      else if (goR) node = int(r0.w);
-      else {
-        if (sp == 0) break;
-        node = stack[--sp];
-      }
+      if (hi.w < 0.0) {
+        // A leaf: double-sided Moller-Trumbore, keeping the nearest hit.
+        int code = int(-hi.w) - 1;
+        int first = code >> 3, count = (code & 7) + 1;
+        for (int k = 0; k < count; k++) {
+          int t = first + k;
+          vec3 v0 = fetch(triTex, t * 4).xyz, e1 = fetch(triTex, t * 4 + 1).xyz, e2 = fetch(triTex, t * 4 + 2).xyz;
+          vec3 p = cross(d, e2);
+          float det = dot(e1, p);
+          if (abs(det) < 1e-14) continue;
+          float id = 1.0 / det;
+          vec3 s = o - v0;
+          float u = dot(s, p) * id;
+          if (u < 0.0 || u > 1.0) continue;
+          vec3 q = cross(s, e1);
+          float v = dot(d, q) * id;
+          if (v < 0.0 || u + v > 1.0) continue;
+          float tt = dot(e2, q) * id;
+          if (tt > 0.0 && tt < hitT) {
+            hitT = tt;
+            hitTri = t;
+            if (anyHit) return true;
+          }
+        }
+        node = int(lo.w);
+      } else node++;
     }
+    cut = node >= 0;
     return hitTri >= 0;
   }
 
@@ -416,9 +425,10 @@ const traceShader = /* glsl */ `
   }
 
   // Direct irradiance at a surface point from the fixtures in reach of the
-  // probe's slice: one light, picked by its unshadowed contribution, with a
-  // shadow ray, weighted by the total over the pick.
-  vec3 direct(vec3 p, vec3 n, float probeZ, inout uint rng) {
+  // probe's slice: one light, picked by its unshadowed contribution and
+  // weighted by the total over the pick. Returns false if none is in reach;
+  // else the irradiance if unshadowed, and the shadow ray to test.
+  bool pickLight(vec3 p, vec3 n, float probeZ, inout uint rng, out vec3 irradiance, out vec3 toLight, out float reach) {
     float total = 0.0, pickW = 0.0, pickD = 0.0;
     vec3 pickC = vec3(0.0), pickL = vec3(0.0);
     for (int i = 0; i < lightCount; i++) {
@@ -465,19 +475,44 @@ const traceShader = /* glsl */ `
         pickD = dist;
       }
     }
-    if (pickW <= 0.0) return vec3(0.0);
-    if (traverse(p, pickL, pickD - 0.03, true)) return vec3(0.0);
-    return pickC * (total / pickW);
+    irradiance = pickW > 0.0 ? pickC * (total / pickW) : vec3(0.0);
+    toLight = pickL;
+    reach = pickD - 0.03;
+    return pickW > 0.0;
   }
 
   // Radiance arriving at o from direction d; valid is false where the ray
-  // starts inside geometry (it meets a back face within 0.3 m).
+  // starts inside geometry (it meets a back face within 0.3 m), or where the
+  // path ran out of steps.
+  //
+  // The path's rays and the shadow ray of each bounce take turns in ONE loop,
+  // so traverse() has a single call site: Direct3D's compiler inlines every
+  // call, and a call per bounce and per shadow ray made the program eight
+  // traversals long. Rays: the path's, then (where a light is in reach) its
+  // shadow ray, then the next bounce. The random numbers are drawn in the
+  // same order as a loop that traced each shadow ray at once would.
   vec3 tracePath(vec3 o, vec3 d, float probeZ, inout uint rng, out bool valid) {
     vec3 sum = vec3(0.0), weight = vec3(1.0);
     valid = true;
     vec3 pos = o, dir = d;
-    for (int bounce = 0; bounce <= BOUNCES; bounce++) {
-      if (!traverse(pos, dir, 1e30, false)) {
+    // The pending shadow ray: its direction, length and unshadowed radiance.
+    vec3 shadowDir = vec3(0.0), shadowL = vec3(0.0);
+    float shadowT = 0.0;
+    bool shadow = false, more = true;
+    int bounce = 0, steps = 0;
+    for (int ray = 0; ray < rayCap; ray++) {
+      bool found = traverse(pos, shadow ? shadowDir : dir, shadow ? shadowT : 1e30, shadow, steps);
+      if (cut) {
+        valid = false;
+        return vec3(0.0);
+      }
+      if (shadow) {
+        if (!found) sum += shadowL;
+        shadow = false;
+        if (!more) break;
+        continue;
+      }
+      if (!found) {
         sum += weight * sky(dir);
         break;
       }
@@ -493,18 +528,23 @@ const traceShader = /* glsl */ `
         }
         n = -n;
       }
-      vec3 hit = pos + dir * dist + n * 0.002;
+      pos += dir * dist + n * 0.002;
       sum += weight * emit;
       weight *= vec3(v0.w, e1.w, e2.w);
       if (weight.r + weight.g + weight.b < 0.003) break;
-      sum += weight * direct(hit, n, probeZ, rng) / PI;
-      if (bounce == BOUNCES) break;
-      // Cosine-weighted next direction.
-      float y = rnd(rng) * 2.0 - 1.0, phi = rnd(rng) * 2.0 * PI, r = sqrt(max(0.0, 1.0 - y * y));
-      vec3 next = n + vec3(cos(phi) * r, y, sin(phi) * r);
-      float len = length(next);
-      dir = len > 1e-6 ? next / len : n;
-      pos = hit;
+      vec3 irradiance;
+      shadow = pickLight(pos, n, probeZ, rng, irradiance, shadowDir, shadowT);
+      shadowL = weight * irradiance / PI;
+      more = bounce < BOUNCES;
+      if (!shadow && !more) break;
+      bounce++;
+      if (more) {
+        // Cosine-weighted next direction.
+        float y = rnd(rng) * 2.0 - 1.0, phi = rnd(rng) * 2.0 * PI, r = sqrt(max(0.0, 1.0 - y * y));
+        vec3 next = n + vec3(cos(phi) * r, y, sin(phi) * r);
+        float len = length(next);
+        dir = len > 1e-6 ? next / len : n;
+      }
     }
     return sum;
   }
@@ -586,10 +626,12 @@ function target(width: number, height: number, type: typeof FloatType | typeof H
 }
 
 export class ProbeTracer {
-  /** The atlas probes.ts samples; valid once `firstLight` resolves. */
+  /** The atlas probes.ts samples; valid once `firstLight` resolves true. */
   readonly atlas: WebGLRenderTarget;
-  /** Resolves when every probe has its first ray (or never, if unsupported). */
-  readonly firstLight: Promise<void>;
+  /** Resolves true when every probe has its first ray, or false if the
+   * tracer's programs failed (then it has freed everything and stopped, and
+   * the page keeps its flat fill). */
+  readonly firstLight: Promise<boolean>;
   /** Whether every probe has reached the budget's sample count (then the
    * tracer has freed all but the atlas). */
   converged = false;
@@ -616,7 +658,7 @@ export class ProbeTracer {
   private cool = 0;
   private started = 0;
   private paths = -1;
-  private resolveFirst: () => void = () => {};
+  private resolveFirst: (ok: boolean) => void = () => {};
 
   constructor(renderer: WebGLRenderer, root: Object3D, options: TracerOptions) {
     this.renderer = renderer;
@@ -629,7 +671,7 @@ export class ProbeTracer {
     // The geometry arrives from the BVH build (a worker where possible).
     this.textures = [dataTexture(new Float32Array(TEX_WIDTH * 4)), dataTexture(new Float32Array(TEX_WIDTH * 4)), dataTexture(lightData)];
     const use = (packed: PackedScene) => {
-      if (this.disposed) return;
+      if (this.disposed || this.converged) return;
       this.textures[0].dispose();
       this.textures[1].dispose();
       this.textures[0] = dataTexture(packed.triData);
@@ -686,6 +728,8 @@ export class ProbeTracer {
       lightTex: { value: this.textures[2] },
       skyTex: { value: sky },
       lightCount: { value: lights.length / 16 },
+      rayCap: { value: RAY_CAP },
+      stepCap: { value: STEP_CAP },
       skyParams,
       probeYs: { value: new Float32Array(GRID.ys) },
       gridOrigin: { value: new Vector3(GRID.x0, 0, GRID.z0) },
@@ -716,13 +760,73 @@ export class ProbeTracer {
     this.timer = new GpuTimer(renderer);
     this.firstLight = new Promise((resolve) => (this.resolveFirst = resolve));
 
-    // Compile in the background (in parallel where the browser can), with a
-    // float target bound as the passes will have.
+    // Compile in the background (in parallel where the browser can, with
+    // KHR_parallel_shader_compile), with a float target bound as the passes
+    // will have; then check the programs before any real draw uses them.
     const bound = renderer.getRenderTarget();
     renderer.setRenderTarget(this.acc[0]);
     const ready = Promise.all(this.scenes.map((s) => renderer.compileAsync(s, this.camera)));
     renderer.setRenderTarget(bound);
-    void ready.then(() => (this.compiled = true)).catch((error: unknown) => console.warn("walk: light tracer failed to compile", error));
+    void ready
+      .then(() => {
+        if (this.disposed) return;
+        const problem = this.check();
+        if (problem) this.fail(problem);
+        else this.compiled = true;
+      })
+      .catch((error: unknown) => this.fail(String(error)));
+  }
+
+  /** Whether the compiled programs can draw: each must have linked, and a
+   * trivial draw of each into its real target (the trace with its loops
+   * capped at zero) must raise no error. ANGLE on Direct3D compiles a
+   * program again at its first draw when the target's format differs from
+   * the one it guessed at link time, and that compile can fail on its own
+   * ("Error compiling dynamic pixel executable"); this draw makes it happen
+   * here, on a 1x1 viewport, rather than in a full trace. Returns what went
+   * wrong, or null. */
+  private check(): string | null {
+    const r = this.renderer;
+    const gl = r.getContext();
+    for (const m of this.materials) {
+      const program = (r.properties.get(m) as { currentProgram?: { program?: WebGLProgram } }).currentProgram?.program;
+      if (!program || !gl.getProgramParameter(program, gl.LINK_STATUS)) {
+        const log = program ? (gl.getProgramInfoLog(program) ?? "").trim() : "";
+        return `the ${m === this.traceMaterial ? "trace" : "gather or resolve"} program did not link${log ? `: ${log}` : ""}`;
+      }
+    }
+    while (gl.getError() !== gl.NO_ERROR && !gl.isContextLost());
+    const tu = this.traceMaterial.uniforms;
+    tu.rayCap.value = tu.stepCap.value = 0;
+    this.gatherMaterial.uniforms.bandSlices.value = 0;
+    this.gatherMaterial.uniforms.accTex.value = this.acc[0].texture;
+    this.resolveMaterial.uniforms.accTex.value = this.acc[0].texture;
+    const bound = r.getRenderTarget(), face = r.getActiveCubeFace(), mip = r.getActiveMipmapLevel();
+    const autoClear = r.autoClear;
+    r.autoClear = false;
+    const targets = [this.trace, this.acc[1], this.atlas];
+    for (let i = 0; i < 3; i++) {
+      targets[i].viewport.set(0, 0, 1, 1);
+      r.setRenderTarget(targets[i]);
+      r.render(this.scenes[i], this.camera);
+    }
+    for (const t of targets) t.viewport.set(0, 0, t.width, t.height);
+    r.setRenderTarget(bound, face, mip);
+    r.autoClear = autoClear;
+    tu.rayCap.value = RAY_CAP;
+    tu.stepCap.value = STEP_CAP;
+    const error = gl.getError();
+    if (gl.isContextLost()) return "the context was lost";
+    return error === gl.NO_ERROR ? null : `a test draw raised GL error 0x${error.toString(16)}`;
+  }
+
+  /** Give up: free everything and keep the flat fill. */
+  private fail(problem: string): void {
+    if (this.converged) return;
+    console.warn(`walk: light tracer disabled: ${problem}`);
+    this.converged = true;
+    this.release();
+    this.resolveFirst(false);
   }
 
   /** Whether this device can run the tracer (float render targets and a tall
@@ -732,41 +836,36 @@ export class ProbeTracer {
     return (ext.has("EXT_color_buffer_float") || ext.has("EXT_color_buffer_half_float")) && renderer.capabilities.maxTextureSize >= ATLAS_HEIGHT;
   }
 
-  /** Trace one frame's share. `warming`: the page is still compiling and not
-   * drawing, so the first full sweep may run at once. */
-  step(budget: TracerBudget, warming: boolean): void {
+  /** Trace one frame's share: a step of the ladder, as tall a stack of
+   * trace target rows as the tier's budget (and the GPU timer, where there is
+   * one) allows, drawn TILE_ROWS rows at a time. */
+  step(budget: TracerBudget): void {
     if (this.converged || !this.compiled || !this.packed) return;
     const minimum = this.samplesPerProbe;
     if (minimum >= budget.samples) {
       this.finish();
       return;
     }
-    // Before the first sweep is done, every slice at once, one ray each.
-    let level: number;
-    if (minimum < 1 || warming) level = 3;
-    else {
-      if (this.paths !== budget.paths) {
-        // A new tier: start from its own step.
-        this.paths = budget.paths;
-        this.level = 0;
-        while (this.level + 1 < LADDER.length && ladderPaths(this.level + 1) <= budget.paths) this.level++;
-      }
-      // Where the GPU can be timed, climb or descend the ladder to the
-      // tier's budget; a step's effect shows a few frames later.
-      const ms = this.timer.ms;
-      if (this.cool > 0) this.cool--;
-      else if (Number.isFinite(ms)) {
-        if (ms > budget.ms * 1.4 && this.level > 0) {
-          this.level--;
-          this.cool = 8;
-        } else if (ms < budget.ms * 0.5 && this.level + 1 < LADDER.length) {
-          this.level++;
-          this.cool = 8;
-        }
-      }
-      level = this.level;
+    if (this.paths !== budget.paths) {
+      // A new tier: start from its own step.
+      this.paths = budget.paths;
+      this.level = 0;
+      while (this.level + 1 < LADDER.length && ladderPaths(this.level + 1) <= budget.paths) this.level++;
     }
-    const { slices, rays } = LADDER[level];
+    // Where the GPU can be timed, climb or descend the ladder to the tier's
+    // budget; a step's effect shows a few frames later.
+    const ms = this.timer.ms;
+    if (this.cool > 0) this.cool--;
+    else if (Number.isFinite(ms)) {
+      if (ms > budget.ms * 1.4 && this.level > 0) {
+        this.level--;
+        this.cool = 8;
+      } else if (ms < budget.ms * 0.5 && this.level + 1 < LADDER.length) {
+        this.level++;
+        this.cool = 8;
+      }
+    }
+    const { slices, rays } = LADDER[this.level];
     let start = 0;
     if (slices < GRID.nz) {
       // The band furthest behind.
@@ -784,9 +883,18 @@ export class ProbeTracer {
     const tu = this.traceMaterial.uniforms;
     tu.bandStart.value = start;
     tu.raysPerProbe.value = rays;
-    this.trace.viewport.set(0, 0, SLICE, slices * rays);
-    r.setRenderTarget(this.trace);
-    r.render(this.scenes[0], this.camera);
+    // The trace in tiles of rows: a viewport (and scissor) per draw, so
+    // gl_FragCoord still addresses the whole target.
+    const rows = slices * rays;
+    this.trace.scissorTest = true;
+    for (let y = 0; y < rows; y += TILE_ROWS) {
+      const h = Math.min(TILE_ROWS, rows - y);
+      this.trace.viewport.set(0, y, SLICE, h);
+      this.trace.scissor.set(0, y, SLICE, h);
+      r.setRenderTarget(this.trace);
+      r.render(this.scenes[0], this.camera);
+    }
+    this.trace.scissorTest = false;
     const gu = this.gatherMaterial.uniforms;
     gu.bandSlices.value = slices;
     gu.accTex.value = this.acc[this.read].texture;
@@ -801,7 +909,7 @@ export class ProbeTracer {
     r.autoClear = autoClear;
 
     for (let b = start / BAND; b < Math.min(BANDS, (start + slices) / BAND); b++) this.samples[b] += rays;
-    if (minimum < 1 && this.samplesPerProbe >= 1) this.resolveFirst();
+    if (minimum < 1 && this.samplesPerProbe >= 1) this.resolveFirst(true);
   }
 
   /** Rays per probe so far (the least of any slice). */

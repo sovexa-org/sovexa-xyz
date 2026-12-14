@@ -78,7 +78,7 @@ Asset audit (after v38):
 | Rain, clouds, signs, weathering, post | shaders | done |
 | Sky and environment | 1.3 MB HDR + JPG | done: sky.ts, verified within 3% of the photo |
 | Street surfaces | 6.1 MB photo PBR | done: surfaces.ts, all five verified; the asphalt has pooling zones, aggregate patches and the long crack (slope 0.18 vs the scan's 0.19) |
-| Props | 15 MB scanned glTF | done: plantgen.ts and propgen.ts, verified in side by sides; prop triangles 556k to 286k, draws -40; still open: the bag film is duller than the scan |
+| Props | 15 MB scanned glTF | done: plantgen.ts and propgen.ts, verified in side by sides; prop triangles 556k to 286k, draws -40; the bag film is now a physical material (a clearcoat skin on the creased normal, anisotropy round the bag's axis): crinkle glints 0.8% to 1.9% of its pixels, mean +31%, closer to the scan though still smoother in silhouette. Leaf translucency now also takes the indirect light at the leaf's back (the probe volume; the reflection capture and sky fill without GI): leaf greens +10% with GI, +7% without |
 | Indirect light | offline path tracer, shipped as light.bin | done: gi.ts and bvh.ts trace on the GPU at runtime, progressively; within 0.2% of the old bake on its own scene |
 | People | 3 MB scanned human | kept: photoreal humans were asked for, and procedural ones don't reach it yet |
 
@@ -143,8 +143,9 @@ Fixed since: #1–#3, #12, #13 (perf pass):
 - How: the nearest area lights are kept and the rest hand over to wide spot stand-ins; minor fills are dropped; small far meshes are culled from the view and the reflection.
 - Rain gets a pixel floor below a pixel ratio of 1, and Low gets SMAA.
 - High is unchanged, with identical counts.
-- Low still lacks the warm strip from the yakitori door light, and small far objects pop in and out at 14–28 m.
-#7 and #8 (backshops.ts: the laundromat and the lane-end lab are parallax room shaders behind wet glass, and the apartment doors are worn walnut-print steel; views `laundry` and `end` were added. The rebake is pending. Still open: lavender cast on the aluminium, dryer clothes look like blobs at 1 m, the tiles above the lab are plain); #9 and #10 (the FOV is fitted to the aspect: horizontal FOV is
+- Low lacked the warm strip from the yakitori door light (seen down the lane, e.g. `mid`; up close it is one of the kept area lights). Cause: the spot stand-in had a 1.4 rad cone and sat 0.15 m in front of the panel, so the pavement at the door's foot (70–85° off axis) got 0–15% of the panel's light. Now the cone is the full hemisphere (three's smoothstep profile then carries a lambertian panel's flux exactly) and the point sits 0.5 m behind the panel: ground irradiance 133–91% of the integrated panel's from 0.2 to 2.5 m. Low `mid`: the pavement strip in front of the door 38.7 to 48.6 mean, p90 58 to 81 (High about 75 and 141: the rest of High's strip is the area light's specular streak on the wet paving, which no point light makes; still open). Same light count, no extra cost. The point lights what stands right at the panel's face about 5x too hard, a warm glow on the door's jamb.
+- Small far objects pop in and out at 14–28 m.
+#7 and #8 (backshops.ts: the laundromat and the lane-end lab are parallax room shaders behind wet glass, and the apartment doors are worn walnut-print steel; views `laundry` and `end` were added. The rebake is pending. Fixed since: the lavender cast at the lane's end (the lab's spill light was still #c8bfe0 from the grey-box shop, and its bake emission bluish, though the room behind the glass is lit warm; through direct light, the bounce and the reflection capture every metal near it went lavender: letterbox B−G 22.5 to 5.7, ground 15.5 to −0.8; the laundry's sash stays cool, from its own blue-grey anodising and the fluorescent spill), and the dryer clothes (each garment is now a warped cell with its own colour and weave, folds and overlap creases, instead of two-colour mottle). Still open: the tiles above the lab are plain); #9 and #10 (the FOV is fitted to the aspect: horizontal FOV is
 clamped to 58–104°, and 16:9 is unchanged; checked at 390×844) and #15 (copy,
 phone margin, 16px text).
 
@@ -174,3 +175,26 @@ SwiftShader frames really are slow.
 
 Passed: no NaN or black areas in any tier, no shader or page errors, collision
 slides cleanly, head bob is subtle, and people keep clear of the player.
+
+### Runtime GI: bounded GPU work (gi.ts, bvh.ts)
+
+The tracer must never hold the GPU long enough for a driver reset (Windows
+TDR, about 2 s per job; Chrome then blocks WebGL for the site). (The D3D11
+context loss seen on an RTX laptop was traced to gallery.ts's ambiguous vec3
+constructor, not to GI, but the tracer's draws were unbounded too.)
+- Every loop has a cap: rays per path 8 (a ray and a shadow ray per bounce),
+  boxes per path 4096 over all its rays, lights by count, leaves at most 8
+  triangles. On the street a path visits 476 boxes on average, at most 2,493
+  in 150k CPU-replayed paths; 0 of 3.9M GPU paths hit the cap. A capped path
+  is dropped from the mean.
+- One traversal call site (path and shadow rays take turns in one loop), a
+  stackless threaded BVH (skip links, no local array), and loop bounds from
+  uniforms, so Direct3D's compiler neither inlines eight copies nor unrolls.
+- The trace is drawn in tiles of 4 rows (1,008 paths). SwiftShader: 17 ms per
+  tile, against 402 ms median and 2.2 s worst for the old one-draw sweep of
+  30,492 paths. The forced every-slice sweep while the page warmed is gone.
+- The programs are compiled in the background, then link-checked and drawn
+  once into a 1x1 viewport with zero caps; on any failure GI turns off and
+  the flat fill returns.
+- Output is unchanged: the same random sequence and the same hits, so 128 ray
+  probes match the old tracer to 0.01% (total, per lobe and per probe).

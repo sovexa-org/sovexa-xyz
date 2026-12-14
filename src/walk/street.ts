@@ -820,7 +820,12 @@ export function buildStreet(assets: Assets, scene: Scene): Street {
     });
     owl.position.set(0, 4.35, SHOP_Z);
     root.add(owl);
-    rectLight("#c8bfe0", 2.6, ROAD_W - 0.6, 2.4, new Vector3(0, 1.3, SHOP_Z + 0.25), new Vector3(0, 1.0, 0));
+    // The lab's light through its glass, down the lane: the colour of the
+    // room behind it (backshops.ts: warm pendants and track spots, a little
+    // monitor blue). It was lavender, from before the room existed, and it
+    // tinted the lane's end, its aluminium and, through the bounce and the
+    // reflection capture, every metal near it.
+    rectLight("#ffeedd", 2.6, ROAD_W - 0.6, 2.4, new Vector3(0, 1.3, SHOP_Z + 0.25), new Vector3(0, 1.0, 0));
     const wash = new SpotLight("#c8ceff", 12, 6, 0.6, 0.8, 1.5);
     wash.position.set(0, 2.4, SHOP_Z + 1.6);
     wash.target.position.set(0, 4.3, SHOP_Z);

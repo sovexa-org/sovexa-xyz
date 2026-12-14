@@ -18,7 +18,9 @@
  * object-space noise offset per placement, so no two clones wear alike and no
  * texture is fetched: painted steel that chips to bare metal and rusts and
  * streaks, scuffed plastic, weathered wood with mould, terracotta with salt
- * bloom and a damp foot, creased bag film, and soil. Albedo, roughness,
+ * bloom and a damp foot, creased bag film (a physical material: a near-mirror
+ * skin on the creases and a highlight smeared round the stretched film), and
+ * soil. Albedo, roughness,
  * metalness and how much each part ages ride on vertex attributes. The only
  * images are two small canvases drawn at load: the graffiti and the cabinet's
  * stickers. */
@@ -39,6 +41,7 @@ import {
   Matrix3,
   Matrix4,
   Mesh,
+  MeshPhysicalMaterial,
   MeshStandardMaterial,
   Path,
   PlaneGeometry,
@@ -329,6 +332,9 @@ varying vec3 vLocal;
 varying vec3 vSeed;
 varying vec3 vWN;
 varying vec2 vPUv;
+#ifdef PROP_FILM
+varying vec3 vFilmTan;
+#endif
 `;
 
 const VERTEX_MAIN = /* glsl */ `
@@ -338,6 +344,11 @@ vPUv = uv;
 // A per-placement offset into the noise, so clones age differently.
 vSeed = fract(modelMatrix[3].xyz * vec3(0.1373, 0.2713, 0.1931) + vec3(0.11, 0.37, 0.73)) * 37.0;
 vWN = normalize(mat3(modelMatrix) * objectNormal);
+#ifdef PROP_FILM
+// Round the bag's upright axis, in view space: the way the film is stretched
+// over what's inside (fragment side makes it a tangent).
+vFilmTan = mat3(modelViewMatrix) * vec3(-position.z, 0.0, position.x);
+#endif
 `;
 
 const FRAGMENT_PARS = /* glsl */ `
@@ -353,6 +364,10 @@ uniform float uPorous;
 uniform sampler2D uDecal;
 #endif
 float pRough, pMetal, pHeight;
+#ifdef PROP_FILM
+varying vec3 vFilmTan;
+float pCoatRough = 0.1, pAniso = 0.0;
+#endif
 
 float pHash(vec3 p) {
   p = fract(p * 0.3183099 + 0.1);
@@ -519,11 +534,18 @@ const FRAGMENT_SURFACE = /* glsl */ `
     float r1 = pRidge(p * 7.0, px * 7.0);
     float r2 = pRidge(p * 19.0 + 4.0, px * 19.0);
     float r3 = pRidge(p * 53.0 + 9.0, px * 53.0);
-    pHeight = 0.004 * r1 + 0.0024 * r2 + 0.0011 * r3;
+    pHeight = 0.004 * r1 + 0.0028 * r2 + 0.0016 * r3;
     float n1 = pNoise(p * 5.0);
     diffuseColor.rgb *= 0.85 + 0.3 * n1;
-    // Stretched film is glossier than the slack, scuffed folds.
+    // Stretched film is glossier than the slack, scuffed folds. Its skin is
+    // a separate, near-mirror layer (the clearcoat, on the creased normal),
+    // so every crinkle facing a lamp throws a sharp glint, and the drawn
+    // polyethylene's grain smears the broad highlight round the bag
+    // (anisotropy, strongest where the film is pulled smooth).
+    float slack = smoothstep(0.35, 0.8, r2);
     pRough = vSurf.x * (0.75 + 0.5 * r2);
+    pCoatRough = mix(0.06, 0.2, slack * 0.7 + 0.3 * pNoiseF(p * 31.0, px * 31.0));
+    pAniso = 0.6 * (1.0 - slack);
     pMetal = 0.0;
   }
   #endif
@@ -531,13 +553,43 @@ const FRAGMENT_SURFACE = /* glsl */ `
   float up = smoothstep(0.35, 0.85, (gl_FrontFacing ? 1.0 : -1.0) * normalize(vWN).y);
   pRough = mix(pRough, min(pRough, 0.12), up * 0.85);
   diffuseColor.rgb *= mix(1.0, 1.0 - 0.38 * uPorous, up);
+  #ifdef PROP_FILM
+  pCoatRough = mix(pCoatRough, 0.05, up * 0.85);
+  #endif
 }
+`;
+
+/** Bag film only (a physical material): the skin's roughness, and the
+ * anisotropy frame from the bag's own axis rather than the uv (it has none). */
+const FILM_LAYERS = /* glsl */ `
+#ifdef PROP_FILM
+{
+  // Widened by how fast the creased normal turns across the pixel, so the
+  // fine crinkle glints fade to a sheen at a distance instead of sparkling.
+  vec3 dn = max(abs(dFdx(normal)), abs(dFdy(normal)));
+  material.clearcoatRoughness = min(max(pCoatRough, 0.045) + max(max(dn.x, dn.y), dn.z), 1.0);
+  vec3 t = vFilmTan - normal * dot(normal, vFilmTan);
+  float tl = dot(t, t);
+  // At the poles of the axis there is no "round": no smear.
+  float a = tl > 1e-10 ? pAniso : 0.0;
+  t = tl > 1e-10 ? t * inversesqrt(tl) : normalize(cross(normal, abs(normal.y) < 0.9 ? vec3(0.0, 1.0, 0.0) : vec3(1.0, 0.0, 0.0)));
+  material.anisotropy = a;
+  material.alphaT = mix(pow2(material.roughness), 1.0, pow2(a));
+  material.anisotropyT = t;
+  material.anisotropyB = cross(normal, t);
+}
+#endif
 `;
 
 const POROUS: Record<Kind, number> = { paint: 0.15, plastic: 0.05, wood: 1, clay: 1, film: 0 };
 
 function propMaterial(kind: Kind, color: Color, o: MaterialOptions): MeshStandardMaterial {
-  const m = new MeshStandardMaterial({ color, vertexColors: true, roughness: 1, metalness: 0 });
+  // The bag film needs the physical model's clearcoat and anisotropy (both
+  // set per fragment in FILM_LAYERS); everything else is plain standard.
+  const m =
+    kind === "film"
+      ? new MeshPhysicalMaterial({ color, vertexColors: true, roughness: 1, metalness: 0, clearcoat: 1, clearcoatRoughness: 0.1, anisotropy: 0.5, specularIntensity: 1 })
+      : new MeshStandardMaterial({ color, vertexColors: true, roughness: 1, metalness: 0 });
   m.defines = { [`PROP_${kind.toUpperCase()}`]: "" };
   if (o.decal) m.defines.PROP_DECAL = "";
   const uniforms = {
@@ -559,7 +611,10 @@ function propMaterial(kind: Kind, color: Color, o: MaterialOptions): MeshStandar
       .replace(
         "#include <normal_fragment_maps>",
         "#include <normal_fragment_maps>\nnormal = pBump(-vViewPosition, normal, vec2(dFdx(pHeight), dFdy(pHeight)), faceDirection);",
-      );
+      )
+      // The skin follows the creases too (three gives it the unbumped normal).
+      .replace("#include <clearcoat_normal_fragment_maps>", "#include <clearcoat_normal_fragment_maps>\n#ifdef PROP_FILM\nclearcoatNormal = normal;\n#endif")
+      .replace("#include <lights_physical_fragment>", `#include <lights_physical_fragment>\n${FILM_LAYERS}`);
   };
   m.customProgramCacheKey = () => `propgen-${kind}${o.decal ? "-decal" : ""}`;
   return m;

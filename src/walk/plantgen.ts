@@ -15,7 +15,9 @@
  * browning, rain beads) drawn once with Canvas 2D: albedo with alpha for the
  * notches and pinnae, bump, and roughness. The foliage shader adds
  * translucency, a back-lit wrapped-diffuse term for point, spot and area
- * lights, so a lamp behind a leaf makes it glow yellow-green, and sways the
+ * lights and for the indirect light arriving at the leaf's back (the probe
+ * volume, or the environment and sky fill without it), so a lamp or a lit
+ * wall behind a leaf makes it glow yellow-green, and sways the
  * leaves in the lane's shared gusts plus small rain-hit bounces, all in the
  * vertex shader. Pots get a small procedural shader: wicking and salt on
  * terracotta, glaze, plastic, wet soil and pebbles. */
@@ -549,6 +551,34 @@ void RE_Direct_RectArea_Leaf(const in RectAreaLight rectAreaLight, const in vec3
 #endif
 `;
 
+// The same through the leaf for the bounce light: what arrives at its back
+// face, from the probe volume (probes.ts, installed after this material is
+// built, so its functions exist by the time this chunk compiles) or, without
+// traced light, from the reflection capture's irradiance and the sky fill. For light from the whole
+// back hemisphere, leafBack averages to about 0.75 (the wrap integrates to
+// one; the narrow through-lobe adds a little).
+const TRANSLUCENCY_INDIRECT = /* glsl */ `
+{
+  vec3 backE = vec3(0.0);
+  #ifdef PROBE_FIELD
+  if (probeOn > 0.5) {
+    backE = probeIrradiance(vProbePos, inverseTransformDirection(-geometryNormal, viewMatrix)) * probeGain;
+  } else
+  #endif
+  {
+    #if defined( USE_ENVMAP ) && defined( ENVMAP_TYPE_PMREM )
+    backE = getIBLIrradiance(-geometryNormal);
+    #endif
+  }
+  // The flat sky fill, where it stands in for the traced light (zero once
+  // the probes have light).
+  #if NUM_HEMI_LIGHTS > 0
+  for (int i = 0; i < NUM_HEMI_LIGHTS; i++) backE += getHemisphereLightIrradiance(hemisphereLights[i], -geometryNormal);
+  #endif
+  reflectedLight.indirectDiffuse += backE * leafTransmit * (0.75 * RECIPROCAL_PI);
+}
+`;
+
 let foliageMat: MeshStandardMaterial | null = null;
 
 function foliageMaterial(): MeshStandardMaterial {
@@ -594,7 +624,8 @@ function foliageMaterial(): MeshStandardMaterial {
         `#include <alphatest_fragment>
         // Thin blade tissue passes yellow-green light; veins and stems less.
         leafTransmit = pow(max(diffuseColor.rgb, 0.0), vec3(0.85)) * vec3(1.7, 2.1, 0.75);`,
-      );
+      )
+      .replace("#include <lights_fragment_end>", `#include <lights_fragment_end>\n${TRANSLUCENCY_INDIRECT}`);
   };
   m.customProgramCacheKey = () => "plant-foliage";
   foliageMat = m;
