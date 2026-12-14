@@ -13,6 +13,31 @@
 
   const player = new Player();
   const sound = new StreetSound();
+  const weather = [
+    { name: "RAIN OFF", intensity: 0 },
+    { name: "DRIZZLE", intensity: 0.3 },
+    { name: "RAIN", intensity: 1 },
+    { name: "HEAVY RAIN", intensity: 1.5 },
+  ];
+  let intensity = $state(1);
+  let muted = $state(false);
+  try {
+    const saved = localStorage.getItem("walk-rain");
+    if (saved !== null && weather.some((w) => String(w.intensity) === saved)) intensity = Number(saved);
+    muted = localStorage.getItem("walk-muted") === "true";
+  } catch {
+    // Storage can be disabled. Controls still work for this visit.
+  }
+  $effect(() => {
+    sound.setWeather(intensity);
+    sound.setMuted(muted);
+    try {
+      localStorage.setItem("walk-rain", String(intensity));
+      localStorage.setItem("walk-muted", String(muted));
+    } catch {
+      // Keep the in-memory settings.
+    }
+  });
   player.onStep = () => sound.step();
   // ?view=x,z,yaw,pitch (degrees) opens the lab at a given spot, for sharing a viewpoint.
   const view = new URLSearchParams(location.search).get("view")?.split(",").map(Number);
@@ -66,6 +91,7 @@
   }
 
   onMount(() => {
+    let noticeTimer: ReturnType<typeof setTimeout>;
     const onLock = () => {
       locked = document.pointerLockElement === surface;
       if (!locked) player.clearKeys();
@@ -76,6 +102,18 @@
     };
     const onKey = (e: KeyboardEvent) => {
       if (!locked) return;
+      if (e.type === "keydown" && !e.repeat && !e.ctrlKey && !e.metaKey && !e.altKey &&
+          (e.code === "KeyR" || e.code === "KeyM")) {
+        if (e.code === "KeyM") muted = !muted;
+        else {
+          const index = weather.findIndex((w) => w.intensity === intensity);
+          intensity = weather[(index + 1) % weather.length].intensity;
+        }
+        showSettings = true;
+        clearTimeout(noticeTimer);
+        noticeTimer = setTimeout(() => (showSettings = false), 1800);
+        return;
+      }
       if (e.type === "keydown" && e.code === "KeyE") open(focus);
       player.key(e.code, e.type === "keydown");
     };
@@ -94,6 +132,7 @@
     listen();
     return () => {
       cancelAnimationFrame(raf);
+      clearTimeout(noticeTimer);
       sound.dispose();
       document.removeEventListener("pointerlockchange", onLock);
       document.removeEventListener("mousemove", onMove);
@@ -102,6 +141,8 @@
       window.removeEventListener("blur", onBlur);
     };
   });
+
+  let showSettings = $state(false);
 
   function onClick(): void {
     if (locked) open(focus);
@@ -156,12 +197,17 @@
 >
   {#if assets}
     <Canvas renderMode="always" dpr={[1, 1.5]} toneMapping={NoToneMapping} shadows={PCFShadowMap}>
-      <World {assets} {player} {active} onFocus={(t) => (focus = t)} onReady={() => (ready = true)} />
+      <World {assets} {player} {active} {intensity} onFocus={(t) => (focus = t)} onReady={() => (ready = true)} />
     </Canvas>
   {/if}
 </div>
 
 {#if active}
+  {#if showSettings}
+    <div class="notice" role="status">
+      {weather.find((w) => w.intensity === intensity)?.name} / {muted ? "MUTED" : "SOUND ON"}
+    </div>
+  {/if}
   <div class="crosshair" class:hot={focus}></div>
   {#if focus}
     <div class="prompt">
@@ -185,7 +231,7 @@
     <div class="card">
       <p class="dim">SOVEXA // 裏路地 BACKSTREET</p>
       <h1>WALK THE STREET</h1>
-      <p>A Tokyo backstreet on a rainy night. Follow the control-flow graph painted on the road: it branches to the idamcp and modified-weights cabinets outside the Sovexa shop at the end of the lane.</p>
+      <p>Follow the painted lines down a Tokyo backstreet to the idamcp and modified-weights cabinets outside the Sovexa shop.</p>
       <dl>
         {#if touch}
           <dt>LEFT THUMB</dt><dd>MOVE</dd>
@@ -199,6 +245,20 @@
           <dt>ESC</dt><dd>PAUSE</dd>
         {/if}
       </dl>
+      <div class="settings">
+        <label>WEATHER{touch ? "" : " [R]"}
+          <select bind:value={intensity}>
+            {#each weather as option}
+              <option value={option.intensity}>{option.name}</option>
+            {/each}
+          </select>
+        </label>
+        <div>SOUND{touch ? "" : " [M]"}
+          <button type="button" aria-label="Mute all sounds" aria-pressed={muted} onclick={() => (muted = !muted)}>
+            {muted ? "MUTED" : "ON"}
+          </button>
+        </div>
+      </div>
       {#if loadError}
         <p class="error">COULD NOT LOAD THE LAB: {loadError}</p>
       {:else if !assets}
@@ -254,7 +314,10 @@
     position: fixed;
     inset: 0;
     display: grid;
-    place-items: center;
+    place-items: safe center;
+    overflow-y: auto;
+    touch-action: pan-y;
+    padding: 1rem 0;
     background: rgba(4, 5, 6, 0.55);
     backdrop-filter: blur(6px);
   }
@@ -263,7 +326,7 @@
     max-width: min(30rem, calc(100vw - 2rem));
     margin: 0 1rem;
     font-size: 16px;
-    padding: 2rem 2.2rem;
+    padding: clamp(1rem, 5vw, 2rem);
     border: 1px solid #3a3b44;
     background: rgba(8, 9, 11, 0.9);
     letter-spacing: 0.06em;
@@ -272,7 +335,7 @@
 
   h1 {
     margin: 0.2rem 0 0.8rem;
-    font-size: 2rem;
+    font-size: clamp(1.2rem, 6vw, 2rem);
     font-weight: 500;
     letter-spacing: 0.2em;
   }
@@ -307,6 +370,44 @@
     padding: 0.55rem 1.2rem;
     letter-spacing: 0.18em;
     cursor: pointer;
+  }
+
+  .settings {
+    display: grid;
+    grid-template-columns: 3fr 2fr;
+    gap: 0.8rem;
+    margin-bottom: 1.2rem;
+    font-size: 0.85rem;
+    color: var(--dim);
+  }
+
+  .settings select, .settings button, .notice {
+    font: inherit;
+    letter-spacing: inherit;
+    color: var(--ink);
+    background: var(--void);
+    border: 1px solid #555660;
+    padding: 0.5rem;
+  }
+
+  .settings select, .settings button {
+    display: block;
+    margin-top: 0.25rem;
+    width: 100%;
+    min-height: 44px;
+    cursor: pointer;
+  }
+
+  .settings :is(select, button):hover {
+    border-color: var(--ink);
+  }
+
+  .notice {
+    position: fixed;
+    top: 1rem;
+    left: 50%;
+    transform: translateX(-50%);
+    pointer-events: none;
   }
 
   .go {

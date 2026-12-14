@@ -65,6 +65,7 @@ const vertex = /* glsl */ `
   uniform vec2 wind;
   uniform float pixelAngle;
   uniform float pixelFloor;
+  uniform float dropScale;
   uniform mat4 previousView;
   uniform float smear;
   uniform vec3 ambient;
@@ -123,7 +124,7 @@ const vertex = /* glsl */ `
     vec3 side = normalize(cross(along, hv));
 
     float dist = length(hv);
-    float width = 0.0007 + 0.0011 * size;
+    float width = dropScale * (0.0007 + 0.0011 * size);
     float pixel = dist * pixelAngle;
     float shown = max(width, pixel);
     // Light is conserved: widened streaks dim by their coverage, stretched
@@ -179,6 +180,7 @@ const fragment = /* glsl */ `
 `;
 
 const SPLASHES = 1400;
+const SPLASH_BRIGHTNESS = 0.3;
 const SPLASH_RADIUS = 8;
 
 // Where a drop lands, a crown of droplets jumps up and falls back within a
@@ -287,6 +289,7 @@ export function drizzle(halos: Light[], halfStreet: number) {
       wind: { value: [0.9, 0.25] },
       pixelAngle: { value: 1 / 800 },
       pixelFloor: { value: 1 },
+      dropScale: { value: 1 },
       previousView: { value: previousView },
       smear: { value: 0 },
       // No ambient: rain is only seen where a light is behind or beside it.
@@ -361,7 +364,7 @@ export function drizzle(halos: Light[], halfStreet: number) {
       lightCount: u0.lightCount,
       lightPosition: u0.lightPosition,
       lightColor: u0.lightColor,
-      brightness: { value: 0.3 },
+      brightness: { value: SPLASH_BRIGHTNESS },
     },
     transparent: true,
     depthWrite: false,
@@ -375,13 +378,30 @@ export function drizzle(halos: Light[], halfStreet: number) {
   lines.add(splashes);
 
   let maxLights = LIGHTS;
+  let dropBudget = COUNT;
+  let splashBudget = SPLASHES;
+  let density = 1;
+  function applyCounts(): void {
+    geometry.instanceCount = Math.round(dropBudget * density);
+    splashGeometry.instanceCount = Math.round(splashBudget * density);
+  }
+  function setIntensity(intensity: number): void {
+    // Keep heavy rain within the tier's particle budget by growing the drops.
+    density = Math.min(1, Math.max(0, intensity));
+    lines.visible = density > 0;
+    if (!lines.visible) primed = false;
+    material.uniforms.dropScale.value = Math.max(1, intensity);
+    splashMaterial.uniforms.brightness.value = SPLASH_BRIGHTNESS * Math.max(1, intensity);
+    applyCounts();
+  }
   controls.set(lines, {
     setPixelFloor(on) {
       pixelFloor = on;
     },
     setCounts(drops, splashCount) {
-      geometry.instanceCount = Math.max(0, Math.min(COUNT, Math.round(drops)));
-      splashGeometry.instanceCount = Math.max(0, Math.min(SPLASHES, Math.round(splashCount)));
+      dropBudget = Math.max(0, Math.min(COUNT, drops));
+      splashBudget = Math.max(0, Math.min(SPLASHES, splashCount));
+      applyCounts();
     },
     setMaxLights(n) {
       maxLights = Math.max(0, Math.min(LIGHTS, Math.round(n)));
@@ -410,5 +430,5 @@ export function drizzle(halos: Light[], halfStreet: number) {
     u.lightCount.value = n;
   }
 
-  return { lines, update };
+  return { lines, update, setIntensity };
 }

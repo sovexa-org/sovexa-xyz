@@ -40,11 +40,12 @@
     player: Player;
     /** Whether the player has entered (pointer lock or touch). Input is ignored otherwise. */
     active: boolean;
+    intensity: number;
     onFocus: (terminal: Terminal | null) => void;
     /** Called once the scene's shaders are compiled and it can be shown. */
     onReady?: () => void;
   }
-  let { assets: assetProp, player, active, onFocus, onReady }: Props = $props();
+  let { assets: assetProp, player, active, intensity, onFocus, onReady }: Props = $props();
   // Assets are loaded once before this component mounts and never change.
   const assets = untrack(() => assetProp);
 
@@ -220,6 +221,11 @@
   // Then the wet air: drifting mist banks and the glow around each lamp.
   const contact = new ContactShadowEffect(camera);
   const mist = new MistEffect(camera, lab.halos);
+  const normalDensity = mist.density;
+  $effect(() => {
+    lab.setWeather(intensity);
+    mist.density = normalDensity * intensity;
+  });
   const halo = new HaloEffect(camera, lab.halos);
   // Left out at safe level 2 (safe.ts): the driver lost the context with them.
   if (safeLevel < 2) composer.addPass(new EffectPass(camera, contact, mist, halo));

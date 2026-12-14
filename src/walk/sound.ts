@@ -101,6 +101,9 @@ interface SideBus {
 }
 
 export class StreetSound {
+  private started = false;
+  private muted = false;
+  private intensity = 1;
   private ctx: AudioContext | null = null;
   private master: GainNode | null = null;
   private white: AudioBuffer | null = null;
@@ -154,16 +157,38 @@ export class StreetSound {
     this.humSources = options.hum ?? defaultHum();
   }
 
+  /** Rain only. Zero leaves the city and footsteps audible. */
+  setWeather(intensity: number): void {
+    this.intensity = intensity;
+    if (this.ctx && this.rainBus) {
+      this.rainBus.gain.setTargetAtTime(intensity, this.ctx.currentTime, 0.08);
+    }
+  }
+
+  /** Muting before entry defers graph creation until the first unmute. */
+  setMuted(muted: boolean): void {
+    if (muted === this.muted) return;
+    this.muted = muted;
+    if (!this.started) return;
+    if (muted) this.fadeOut();
+    else this.start();
+  }
+
   /** Create (first call) or resume the audio graph, fading in. Call from a
    * user gesture. */
   start(): void {
+    this.started = true;
+    if (this.muted) return;
     if (this.fadeTimer) {
       clearTimeout(this.fadeTimer);
       this.fadeTimer = null;
     }
     if (this.ctx) {
       const ctx = this.ctx;
-      void ctx.resume().then(() => this.fade(LEVEL, 0.25));
+      void ctx.resume().then(() => {
+        if (this.ctx === ctx && this.started && !this.muted) this.fade(LEVEL, 0.25);
+      });
+      this.startScheduler();
       return;
     }
     const ctx = new AudioContext();
@@ -191,9 +216,14 @@ export class StreetSound {
     this.nextVoice = now + rand(6, 14);
     this.nextTrain = now + rand(25, 50);
 
+    this.startScheduler();
+    this.fade(LEVEL, 0.8);
+  }
+
+  private startScheduler(): void {
+    if (this.timer !== null) return;
     this.timer = setInterval(() => this.schedule(), TICK * 1000);
     this.schedule();
-    this.fade(LEVEL, 0.8);
   }
 
   /** Walker pose, every frame: position in metres, yaw in radians as the
@@ -216,7 +246,7 @@ export class StreetSound {
    * (0..1) makes it splashier. Each call varies. */
   step(puddle = 0): void {
     const ctx = this.ctx, white = this.white, master = this.master;
-    if (!ctx || !white || !master || ctx.state !== "running") return;
+    if (this.muted || !this.started || !ctx || !white || !master || ctx.state !== "running") return;
     const t = ctx.currentTime + 0.005;
     const v = rand(0.8, 1.1);
     const wet = clamp(1 - 0.45 * this.shelterHere() + 0.9 * puddle, 0.2, 1.9);
@@ -252,6 +282,13 @@ export class StreetSound {
 
   /** Fade out, then suspend the context. `start()` resumes. */
   suspend(): void {
+    this.started = false;
+    this.fadeOut();
+  }
+
+  private fadeOut(): void {
+    if (this.timer !== null) clearInterval(this.timer);
+    this.timer = null;
     const ctx = this.ctx;
     if (!ctx) return;
     this.fade(0, 0.05);
@@ -264,6 +301,7 @@ export class StreetSound {
 
   /** Stop everything and release the audio context. */
   dispose(): void {
+    this.started = false;
     if (this.timer) clearInterval(this.timer);
     if (this.fadeTimer) clearTimeout(this.fadeTimer);
     this.timer = this.fadeTimer = null;
@@ -315,6 +353,7 @@ export class StreetSound {
   private buildRain(ctx: AudioContext, master: GainNode): void {
     const white = this.white!, brown = this.brown!;
     const rain = ctx.createGain();
+    rain.gain.value = this.intensity;
     rain.connect(master);
     this.rainBus = rain;
 
@@ -602,10 +641,14 @@ export class StreetSound {
     if (!ctx || ctx.state !== "running") return;
     const now = ctx.currentTime, until = now + AHEAD;
     this.spatial(now);
+    if (this.intensity > 0) this.scheduleRain(now, until);
+    this.scheduleCity(now, until);
+  }
 
+  private scheduleRain(now: number, until: number): void {
     // Rain ticks: a steady random stream, sparser under an awning.
     const shelter = this.shelterHere();
-    const tickRate = 30 * (1 - 0.5 * shelter);
+    const tickRate = 30 * this.intensity * (1 - 0.5 * shelter);
     if (this.nextTick < now - 0.2) this.nextTick = now;
     while (this.nextTick < until) {
       this.oneShot(pick(this.ticks), this.nextTick, rand(0.012, 0.07), pick(this.tickPans), rand(0.85, 1.15));
@@ -617,14 +660,14 @@ export class StreetSound {
       if (bus.next < now - 0.2) bus.next = now;
       while (bus.next < until) {
         if (bus.level > 0.03) this.oneShot(pick(this.drums), bus.next, rand(0.04, 0.16), bus.gain, rand(0.9, 1.1));
-        bus.next += bus.level > 0.03 ? arrival(8 + 55 * bus.level) : 0.1;
+        bus.next += bus.level > 0.03 ? arrival(this.intensity * (8 + 55 * bus.level)) : 0.1;
       }
     }
     for (const bus of this.gutterSides) {
       if (bus.next < now - 0.2) bus.next = now;
       while (bus.next < until) {
         if (bus.level > 0.03) this.oneShot(pick(this.bubbles), bus.next, rand(0.03, 0.1), bus.gain, rand(0.8, 1.25));
-        bus.next += bus.level > 0.03 ? arrival(5 + 16 * bus.level) : 0.1;
+        bus.next += bus.level > 0.03 ? arrival(this.intensity * (5 + 16 * bus.level)) : 0.1;
       }
     }
 
@@ -636,10 +679,12 @@ export class StreetSound {
         const { d, pan } = this.rel(p.x, p.z, 1.2);
         const g = (p.gain * 0.22) / (1 + 0.3 * (d * d + 1.5));
         if (g > 0.003) this.spatialShot(this.plops[p.buffer], p.next, g, pan, rand(0.97, 1.03), this.rainBus!);
-        p.next += p.period * rand(0.85, 1.15);
+        p.next += p.period * rand(0.85, 1.15) / this.intensity;
       }
     }
+  }
 
+  private scheduleCity(now: number, until: number): void {
     // Traffic swells, and now and then a heavier vehicle.
     if (now >= this.nextSwell) {
       const heavy = Math.random() < 0.15;

@@ -99,6 +99,7 @@ export interface Street {
   /** The flat sky fill used when no baked light is available. */
   fill: HemisphereLight;
   screens: Map<Mesh, Terminal>;
+  setWeather(intensity: number): void;
   update(dt: number, px: number, pz: number, focused: Terminal | null): void;
 }
 
@@ -205,10 +206,12 @@ export function buildStreet(assets: Assets, scene: Scene): Street {
   reflector.position.set(0, 0.0005, ROAD_CZ);
   root.add(reflector);
   const rainTime = { value: 0 };
+  const rainIntensity = { value: 1 };
   const wetMap = puddles();
   const roadRect = new Vector4(-STREET.half, STREET.minZ, ROAD_W, ROAD_L);
   reflective(roadMat, reflector, 0.75, {
     time: rainTime,
+    intensity: rainIntensity,
     puddles: wetMap,
     rect: roadRect,
     damp: 0.45,
@@ -945,6 +948,13 @@ export function buildStreet(assets: Assets, scene: Scene): Street {
   const drip = drips(dripEdges, halos, landing);
   root.add(drip.mesh);
 
+  function setWeather(intensity: number): void {
+    rainIntensity.value = intensity;
+    rain.setIntensity(intensity);
+    drip.mesh.visible = intensity > 0;
+    drip.mesh.material.uniforms.rate.value = intensity;
+  }
+
   let time = 0;
   function update(dt: number, px: number, pz: number, focused: Terminal | null): void {
     time += dt;
@@ -955,9 +965,11 @@ export function buildStreet(assets: Assets, scene: Scene): Street {
     curtains.tick(time);
     signage.tick(time);
     tickUpperFloorLife(time);
-    rain.update(dt, px, pz);
+    if (rainIntensity.value > 0) {
+      rain.update(dt, px, pz);
+      drip.update(time, dt, px, pz);
+    }
     plume.update(time);
-    drip.update(time, dt, px, pz);
     for (const fn of animated) fn(time, dt);
     for (const p of painters) {
       const near = Math.hypot(px - p.terminal.x, pz - p.terminal.z) < 10;
@@ -966,5 +978,5 @@ export function buildStreet(assets: Assets, scene: Scene): Street {
     }
   }
 
-  return { root, screens, update, transient: [rain.lines, plume.mesh, drip.mesh, reflector], fill, halos };
+  return { root, screens, update, setWeather, transient: [rain.lines, plume.mesh, drip.mesh, reflector], fill, halos };
 }

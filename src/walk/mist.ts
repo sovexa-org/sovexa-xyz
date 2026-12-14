@@ -222,6 +222,7 @@ export class MistEffect extends Effect {
   }
 
   override update(_renderer: unknown, _input: unknown, delta?: number): void {
+    if (this.density === 0) return;
     const dt = Math.min(Math.max(delta ?? 1 / 60, 0), 0.25);
     // Wrap well before float precision in the noise suffers.
     this.time = (this.time + dt * this.speed) % 4096;

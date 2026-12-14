@@ -480,6 +480,7 @@ export interface Wetness {
   damp: number;
   /** Seconds, advanced by the caller each frame so raindrops ring the puddles. */
   time: { value: number };
+  intensity: { value: number };
 }
 
 /** Teach a standard material to blend in the reflector's target and to pool water. */
@@ -508,6 +509,7 @@ export function reflective(material: MeshStandardMaterial, reflector: Reflector,
     shader.uniforms.puddleRect = { value: wet.rect };
     shader.uniforms.damp = { value: wet.damp };
     shader.uniforms.rainTime = wet.time;
+    shader.uniforms.rainIntensity = wet.intensity;
     shader.vertexShader = shader.vertexShader
       .replace("#include <common>", "#include <common>\nuniform mat4 reflMatrix;\nvarying vec4 vReflUv;\nvarying vec2 vWorldXZ;")
       .replace(
@@ -526,6 +528,7 @@ export function reflective(material: MeshStandardMaterial, reflector: Reflector,
         uniform vec4 puddleRect;
         uniform float damp;
         uniform float rainTime;
+        uniform float rainIntensity;
         varying vec4 vReflUv;
         ${RAIN_GLSL}
         ${ROAD_GLSL}
@@ -700,7 +703,7 @@ export function reflective(material: MeshStandardMaterial, reflector: Reflector,
         float rainFade = 1.0 - smoothstep(${glsl(FADE[0])}, ${glsl(FADE[1])}, rainFootprint / ${glsl(RING_WAVELENGTH)});
         float pitFade = 1.0 - smoothstep(${glsl(FADE[0])}, ${glsl(FADE[1])}, rainFootprint / ${glsl(PIT_WAVELENGTH)});
         // Rings too small to resolve still scatter the reflection a little.
-        roughnessFactor += puddle * ${glsl(FAR_ROUGHEN)} * (1.0 - rainFade);
+        roughnessFactor += rainIntensity * puddle * ${glsl(FAR_ROUGHEN)} * (1.0 - rainFade);
         // What blurs the mirrored image: on tarmac the macro roughness (the film
         // follows the stones, so it is not a flat mirror), in water and on the tar
         // the surface's own.
@@ -723,8 +726,9 @@ export function reflective(material: MeshStandardMaterial, reflector: Reflector,
         {
           // World-space slope (dh/dx, dh/dz) of the rain-disturbed surface.
           vec2 slope = flowNoise.yz * (${glsl(FLOW_SLOPE)} * gutter * flowFade);
-          if (rainFade * puddle > 0.001) slope += rainRings(vWorldXZ) * (puddle * rainFade);
-          float pitWeight = damp * mix(1.0, ${glsl(PIT_IN_PUDDLE)}, puddle) * pitFade;
+          float ringWeight = rainIntensity * puddle * rainFade;
+          if (ringWeight > 0.001) slope += rainRings(vWorldXZ) * ringWeight;
+          float pitWeight = rainIntensity * damp * mix(1.0, ${glsl(PIT_IN_PUDDLE)}, puddle) * pitFade;
           if (pitWeight > 0.001) slope += rainPits(vWorldXZ) * pitWeight;
           // Height field normal is (-dh/dx, 1, -dh/dz); the road faces straight up.
           rainNormalDelta = mat3(viewMatrix) * vec3(-slope.x, 0.0, -slope.y);
