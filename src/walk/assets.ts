@@ -53,7 +53,7 @@ export async function loadAssets(onProgress: (fraction: number) => void): Promis
     const result = await gltf.loadAsync(`${BASE}models/${id}/model.gltf`);
     return [id, result.scene] as const;
   });
-  // Empty until World calls generateSurfaces() with its renderer.
+  // Filled on the GPU before the street clones them.
   const surfaces = Object.fromEntries(SURFACE_IDS.map((id) => [id, surfaceSet(id)])) as Record<SurfaceId, Surface>;
 
   const models = await Promise.all(modelEntries);

@@ -533,15 +533,13 @@ const bytesPerTexel = (t: Texture) => (t.format === RGFormat ? 2 : 4);
  * the GPU memory the sets occupy (with mipmaps). Each map's mean colour
  * (linear RGB, 0..1) is left in map.userData.average for anything that needs
  * a flat albedo; tiled() clones copy it. */
-export function generateSurfaces(renderer: WebGLRenderer, surfaces: Record<SurfaceId, Surface>): { ms: number; bytes: number; perSet: Partial<Record<SurfaceId, number>> } {
+export async function generateSurfaces(renderer: WebGLRenderer, surfaces: Record<SurfaceId, Surface>, signal: AbortSignal): Promise<{ ms: number; bytes: number }> {
   const start = performance.now();
   const ids = (Object.keys(surfaces) as SurfaceId[]).filter((id) => !surfaces[id].map.userData.generated);
-  const perSet: Partial<Record<SurfaceId, number>> = {};
-  if (!ids.length) return { ms: 0, bytes: 0, perSet };
+  if (!ids.length) return { ms: 0, bytes: 0 };
   const quad = new Mesh(new PlaneGeometry(2, 2));
   quad.frustumCulled = false;
   const camera = new OrthographicCamera();
-  const previous = renderer.getRenderTarget();
   const targets = new Map<string, WebGLRenderTarget>();
   const target = (size: number, kind: "fields" | "color" | "data" | "rough") => {
     const key = `${kind}${size}`;
@@ -572,18 +570,23 @@ export function generateSurfaces(renderer: WebGLRenderer, surfaces: Record<Surfa
   const normalPass = pass(NORMAL, { uHeight: { value: null }, uTexel: { value: new Vector2() } });
   const unpackPass = pass(UNPACK, { uSurface: { value: null }, uRough: { value: 0 } });
   const meanPass = pass(MEAN, { uMap: { value: null } });
-  const pixel = new Uint8Array(4);
-  let bytes = 0;
-  for (const id of ids) {
+  // Pack one mean per column. Scissoring keeps each automatic clear local.
+  const means = new WebGLRenderTarget(ids.length, 1, { depthBuffer: false });
+  means.scissorTest = true;
+  const fields = ids.map((id) => {
+    const spec = SPECS[id];
+    const material = pass(NOISE + MATERIALS, { uSize: { value: new Vector2(...spec.metres) } });
+    material.defines = { MATERIAL: spec.material };
+    return material;
+  });
+  const materials = [...fields, normalPass, unpackPass, meanPass];
+  const generate = (id: SurfaceId, index: number) => {
     const spec = SPECS[id];
     const set = surfaces[id];
     const size = spec.size;
     for (const t of [set.map, set.normalMap, set.roughnessMap]) renderer.initTexture(t);
-    const fields = pass(NOISE + MATERIALS, { uSize: { value: new Vector2(...spec.metres) } });
-    fields.defines = { MATERIAL: spec.material };
     const rt = target(size, "fields");
-    draw(fields, rt);
-    fields.dispose();
+    draw(fields[index], rt);
     unpackPass.uniforms.uSurface.value = rt.textures[0];
     unpackPass.uniforms.uRough.value = 0;
     draw(unpackPass, target(size, "color"));
@@ -597,19 +600,40 @@ export function generateSurfaces(renderer: WebGLRenderer, surfaces: Record<Surfa
     renderer.copyTextureToTexture(target(size, "data").texture, set.normalMap);
     // Mean albedo from the top mip.
     meanPass.uniforms.uMap.value = set.map;
-    const mean = target(1, "data");
-    draw(meanPass, mean);
-    renderer.readRenderTargetPixels(mean, 0, 0, 1, 1, pixel);
-    set.map.userData.average = [pixel[0] / 255, pixel[1] / 255, pixel[2] / 255];
-    set.map.userData.generated = true;
-    perSet[id] = performance.now() - start - Object.values(perSet).reduce((a, b) => a + b, 0); // the read above waited for the GPU
-    for (const t of [set.map, set.normalMap, set.roughnessMap]) bytes += Math.round((size * size * bytesPerTexel(t) * 4) / 3);
+    means.scissor.set(index, 0, 1, 1);
+    draw(meanPass, means);
+  };
+  try {
+    // Submit every shader before the first draw would wait for a link.
+    const first = renderer.info.programs?.length ?? 0;
+    await renderer.compileAsync(new Mesh(quad.geometry, materials), camera);
+    signal.throwIfAborted();
+    // First-use uniform queries between draws can serialize the GPU queue.
+    for (const program of renderer.info.programs?.slice(first) ?? []) program.getUniforms();
+    const previous = renderer.getRenderTarget();
+    try {
+      ids.forEach(generate);
+    } finally {
+      renderer.setRenderTarget(previous);
+    }
+    const pixels = new Uint8Array(ids.length * 4);
+    await renderer.readRenderTargetPixelsAsync(means, 0, 0, ids.length, 1, pixels);
+    signal.throwIfAborted();
+    let bytes = 0;
+    for (const [i, id] of ids.entries()) {
+      const set = surfaces[id];
+      const pixel = pixels.subarray(i * 4, i * 4 + 4);
+      if (pixel[3] !== 255) throw new Error(`Missing mean albedo for ${id}`);
+      set.map.userData.average = [pixel[0] / 255, pixel[1] / 255, pixel[2] / 255];
+      set.map.userData.generated = true;
+      const size = SPECS[id].size;
+      for (const t of [set.map, set.normalMap, set.roughnessMap]) bytes += Math.round((size * size * bytesPerTexel(t) * 4) / 3);
+    }
+    return { ms: performance.now() - start, bytes };
+  } finally {
+    means.dispose();
+    for (const rt of targets.values()) rt.dispose();
+    for (const material of materials) material.dispose();
+    quad.geometry.dispose();
   }
-  renderer.setRenderTarget(previous);
-  for (const rt of targets.values()) rt.dispose();
-  normalPass.dispose();
-  unpackPass.dispose();
-  meanPass.dispose();
-  quad.geometry.dispose();
-  return { ms: performance.now() - start, bytes, perSet };
 }

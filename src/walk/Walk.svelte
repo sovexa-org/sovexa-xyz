@@ -8,6 +8,7 @@
   import { Player } from "./player.svelte";
   import { StreetSound } from "./sound";
   import World from "./World.svelte";
+  import StreetSurfaces from "./StreetSurfaces.svelte";
   import { PathTracer } from "./gpt";
   import { giEnabled } from "./safe";
 
@@ -196,8 +197,10 @@
   onpointercancel={up}
 >
   {#if assets}
-    <Canvas renderMode="always" dpr={[1, 1.5]} toneMapping={NoToneMapping} shadows={PCFShadowMap}>
-      <World {assets} {player} {active} {intensity} onFocus={(t) => (focus = t)} onReady={() => (ready = true)} />
+    <Canvas renderMode="always" autoRender={false} dpr={[1, 1.5]} toneMapping={NoToneMapping} shadows={PCFShadowMap}>
+      <StreetSurfaces surfaces={assets.surfaces} onError={(message) => (loadError = message)}>
+        <World {assets} {player} {active} {intensity} onFocus={(t) => (focus = t)} onReady={() => (ready = true)} />
+      </StreetSurfaces>
     </Canvas>
   {/if}
 </div>

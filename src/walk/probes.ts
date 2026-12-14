@@ -20,7 +20,7 @@
  * of nx side by side) and `ny * nz` tall (each z slice is ny rows). The
  * shader filters x and y in hardware and blends two slices for z.
  */
-import type { Material, Mesh, Object3D, Texture } from "three";
+import { ShaderChunk, type Material, type Mesh, type Object3D, type Texture } from "three";
 
 /** The grid, in world metres. y levels are uneven: fine near the ground. */
 export const GRID = {
@@ -108,11 +108,19 @@ export function installProbes(root: Object3D): void {
   });
 }
 
+// Keep the area-light integral in one loop per material. Shadow samplers in
+// the other light loops still require Three's constant-index expansion.
+const directLights = ShaderChunk.lights_fragment_begin.replace(
+  /#pragma unroll_loop_start\s+(for\s*\([^)]*NUM_RECT_AREA_LIGHTS[^)]*\)\s*\{[^}]*\})\s*#pragma unroll_loop_end/,
+  "$1",
+);
+
 function patch(material: Material): void {
   const previous = material.onBeforeCompile.bind(material);
   const previousKey = material.customProgramCacheKey.bind(material);
   material.onBeforeCompile = (shader, renderer) => {
     previous(shader, renderer);
+    shader.fragmentShader = shader.fragmentShader.replace("#include <lights_fragment_begin>", directLights);
     Object.assign(shader.uniforms, probeUniforms);
     shader.vertexShader = shader.vertexShader
       .replace("#include <common>", "#include <common>\nvarying vec3 vProbePos;")

@@ -25,7 +25,6 @@
   import { lanePeople } from "./pedestrians";
   import { SanitizeEffect } from "./sanitize";
   import { buildStreet } from "./street";
-  import { generateSurfaces } from "./surfaces";
   import { rainControl } from "./rain";
   import { setDripLights } from "./drips";
   import { reflectionControl } from "./reflector";
@@ -49,7 +48,7 @@
   // Assets are loaded once before this component mounts and never change.
   const assets = untrack(() => assetProp);
 
-  const { renderer: raw, scene, size, renderStage, autoRender } = useThrelte();
+  const { renderer: raw, scene, size, renderStage } = useThrelte();
   const renderer = raw as WebGLRenderer;
   // What the page is doing, for the log if the driver loses the context
   // (safe.ts reloads one step safer then).
@@ -90,10 +89,6 @@
   // Rain haze: distant lamps and signs soften into the blue-hour air.
   scene.fog = new FogExp2("#141a25", 0.011);
 
-  // The street's PBR surface sets are rendered on the GPU (surfaces.ts),
-  // before the street clones them.
-  const surfaceGen = generateSurfaces(renderer, assets.surfaces);
-  console.info(`walk: surfaces generated in ${surfaceGen.ms.toFixed(0)} ms, ${(surfaceGen.bytes / 2 ** 20).toFixed(1)} MB`);
   const lab = buildStreet(assets, scene);
   scene.add(lab.root);
 
@@ -131,6 +126,19 @@
     });
   }
 
+  // Only the camera changes between views. Traverse the street once for a
+  // main/reflection pair or the six faces of a single environment capture.
+  function renderViews(draw: () => void): void {
+    const auto = scene.matrixWorldAutoUpdate;
+    if (auto) scene.updateMatrixWorld();
+    scene.matrixWorldAutoUpdate = false;
+    try {
+      draw();
+    } finally {
+      scene.matrixWorldAutoUpdate = auto;
+    }
+  }
+
   // Reflections of the street itself: once everything is on the GPU, render
   // the lit lane into cube maps at three points along it and prefilter them.
   // Glass, metal and wet paint then mirror the signs and lamps around them
@@ -159,11 +167,14 @@
       const autoClear = renderer.autoClear;
       renderer.autoClear = true;
       eye.position.set(0, 1.7, z);
-      eye.update(renderer, scene);
-      done.push({ z, texture: pmrem.fromCubemap(cube.texture).texture });
-      renderer.autoClear = autoClear;
-      hidden.forEach((o, i) => (o.visible = shown[i]));
-      scene.remove(eye);
+      try {
+        renderViews(() => eye.update(renderer, scene));
+        done.push({ z, texture: pmrem.fromCubemap(cube.texture).texture });
+      } finally {
+        renderer.autoClear = autoClear;
+        hidden.forEach((o, i) => (o.visible = shown[i]));
+        scene.remove(eye);
+      }
       if (done.length < spots.length) return void requestAnimationFrame(next);
       cube.dispose();
       // A retake (once the light has converged) swaps the set in place. The
@@ -291,7 +302,7 @@
     const lit = tierSettings(next);
     lights.configure(lit.rectLights, lit.rectStandIns, lit.minorLights);
     lights.update(camera.position, camera.getWorldDirection(look));
-    const compiled = renderer.compileAsync(scene, camera);
+    const compiled = warm(scene);
     lights.configure(settings.rectLights, settings.rectStandIns, settings.minorLights);
     lights.update(camera.position, camera.getWorldDirection(look));
     void compiled
@@ -317,17 +328,33 @@
   // captures), which take linear colour, so compile with one bound. With
   // none bound (the canvas, sRGB) every program compiled here went unused
   // and the first frame compiled them all again.
-  const warm = (object: Object3D) => {
+  async function warm(object: Object3D): Promise<void> {
     const bound = renderer.getRenderTarget();
     const target = new WebGLRenderTarget(1, 1);
+    const first = renderer.info.programs?.length ?? 0;
     renderer.setRenderTarget(target);
+    let compiled;
     try {
-      return renderer.compileAsync(object, camera, scene);
+      compiled = renderer.compileAsync(object, camera, scene);
     } finally {
       renderer.setRenderTarget(bound);
       target.dispose();
     }
-  };
+    // Three defers link diagnostics and uniform discovery until first use.
+    // Resolve only this batch's new programs, yielding between expensive links.
+    const programs = renderer.info.programs?.slice(first) ?? [];
+    await compiled;
+    let start = performance.now();
+    for (const program of programs) {
+      if (disposed || contextLost()) return;
+      if (!program.program) continue;
+      program.getUniforms();
+      if (performance.now() - start > 6) {
+        await new Promise(requestAnimationFrame);
+        start = performance.now();
+      }
+    }
+  }
   let warming = true;
   {
     // The street shows once its programs are compiled and the light tracer
@@ -335,7 +362,12 @@
     // few seconds at most.
     stage = gi ? "shader compile and light transport" : "shader compile";
     const firstLight = gi ? Promise.race([gi.firstLight, new Promise((r) => setTimeout(r, 5000))]) : null;
-    warm(scene)
+    // Even after its fence signals, getBufferSubData waits behind commands
+    // already queued on WebGL. Finish that copy before queuing shader links.
+    const skyRead = gi?.skyRead ?? Promise.resolve();
+    skyRead.then(() => {
+      if (!disposed && !contextLost()) return warm(scene);
+    })
       .catch((error: unknown) => console.warn(error))
       .then(() => firstLight)
       .finally(() => {
@@ -349,13 +381,23 @@
     // clothes, hair, eyes...) would otherwise compile in the frame the first
     // of them fades in. Compile them as soon as it loads. compile() walks
     // hidden objects too, so the bodies need not be shown for it.
-    void (people.group.userData.ready as Promise<void> | undefined)?.then(() => {
-      if (!disposed) warm(people.group).catch((error: unknown) => console.warn(error));
+    void Promise.all([skyRead, people.group.userData.ready as Promise<void>]).then(() => {
+      if (!disposed && !contextLost()) warm(people.group).catch((error: unknown) => console.warn(error));
     });
   }
 
+  let previewElapsed = 0;
+  let frameDelta = 0;
+  let refresh = true;
+  $effect(() => {
+    // Never leave a resized drawing buffer blank or delay a menu change.
+    void intensity;
+    void active;
+    refresh = true;
+  });
   $effect(() => {
     const { width, height } = $size;
+    refresh = true;
     camera.aspect = width / height;
     camera.fov = fitFov(camera.aspect);
     camera.updateProjectionMatrix();
@@ -364,11 +406,9 @@
   });
 
   onMount(() => {
-    autoRender.set(false);
     return () => {
       disposed = true;
       gpuTimer.dispose();
-      autoRender.set(true);
       scene.remove(lab.root);
       composer.dispose();
       sky.dispose();
@@ -387,7 +427,17 @@
   let focused: Terminal | null = null;
 
   useTask((delta) => {
-    const dt = Math.min(delta, 0.05);
+    // The blurred menu preview needs neither full-rate simulation nor post.
+    // Keep the tracer running in the render stage even on skipped frames.
+    previewElapsed += delta;
+    if (!active && !refresh && previewElapsed < 1 / 15 - 0.001) {
+      frameDelta = 0;
+      return;
+    }
+    frameDelta = active ? delta : previewElapsed;
+    previewElapsed = 0;
+    refresh = false;
+    const dt = Math.min(frameDelta, active ? 0.05 : 0.1);
     if (active) player.update(dt);
     camera.position.set(player.eyeX, player.eyeY, player.eyeZ);
     camera.rotation.set(player.viewPitch, player.viewYaw, player.roll);
@@ -429,6 +479,10 @@
   let gpuFrames = 0;
   let steady = 0;
   let ceiling = Number.POSITIVE_INFINITY;
+  function drawStreet(): void {
+    reflection?.tick(frameDelta);
+    composer.render(frameDelta);
+  }
   useTask(
     (delta) => {
       // Light transport first, outside the frame's GPU timing: step() only
@@ -451,18 +505,16 @@
           if (captures.length) captureStreet();
         }
       }
-      if (warming) return;
+      if (warming || !frameDelta) return;
       gpuTimer.begin();
-      // Draws the floor reflection now, ahead of the main render (timed with it).
-      reflection?.tick();
-      composer.render(delta);
+      renderViews(drawStreet);
       gpuTimer.end();
       const gpuMs = gpuTimer.ms;
       if (Number.isFinite(gpuMs)) {
         gpuSpent += gpuMs;
         gpuFrames++;
       }
-      if (tracing) {
+      if (tracing || !active) {
         spent = frames = gpuSpent = gpuFrames = 0;
         return;
       }

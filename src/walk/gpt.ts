@@ -632,6 +632,9 @@ export class PathTracer {
    * or pipeline error, a lost device): then it has freed everything and
    * stopped, and the page keeps its flat fill. */
   readonly firstLight: Promise<boolean>;
+  /** WebGL has finished copying the sky. A failed read still releases the
+   * shader queue while start() reports the error and restores flat lighting. */
+  readonly skyRead: Promise<void>;
   /** Whether the tracer is done: every probe has the budget's sample count
    * (or it stopped). Then it has freed all but the atlas. */
   converged = false;
@@ -681,17 +684,23 @@ export class PathTracer {
     atlas.generateMipmaps = false;
     atlas.name = "probe atlas";
     this.firstLight = new Promise((resolve) => (this.resolveFirst = resolve));
-    this.start(scene, lights, collectMs, options.sky).catch((error: unknown) => this.fail(error instanceof Error ? error.message : String(error)));
+    const texels = this.readSky();
+    this.skyRead = texels.then(() => undefined, () => undefined);
+    this.start(scene, lights, collectMs, options.sky, texels).catch((error: unknown) => this.fail(error instanceof Error ? error.message : String(error)));
   }
 
   /** Set the device up: adapter, pipelines, then the scene's buffers once
    * the BVH and the sky's texels are in. */
-  private async start(scene: ReturnType<typeof collect>, lights: Float32Array, collectMs: number, sky: TracerOptions["sky"]): Promise<void> {
+  private async start(
+    scene: ReturnType<typeof collect>,
+    lights: Float32Array,
+    collectMs: number,
+    sky: TracerOptions["sky"],
+    texels: ReturnType<PathTracer["readSky"]>,
+  ): Promise<void> {
     const packed = this.pack(scene);
-    const texels = this.readSky();
-    // Neither may reject unobserved while the device is set up.
+    // The worker may reject while the device is being set up.
     packed.catch(() => {});
-    texels.catch(() => {});
     const opened = early ?? open();
     early = null;
     const { adapter, device, timestamps, bindLayout, pipelines } = await opened;

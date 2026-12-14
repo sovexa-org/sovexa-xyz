@@ -5,9 +5,10 @@
 import { Color, Quaternion, Vector3, type BufferGeometry, type Material, type Mesh, type MeshStandardMaterial, type Object3D, type PointLight, type RectAreaLight, type SpotLight, type Texture } from "three";
 
 /** One average colour per texture, sampled through a 1x1 canvas. */
-const averages = new Map<unknown, Color>();
+const averages = new WeakMap<CanvasImageSource, Color>();
+const white = new Color(1, 1, 1);
+let sampler: CanvasRenderingContext2D | undefined;
 function averageColor(t: Texture | null | undefined): Color {
-  const white = new Color(1, 1, 1);
   // Maps generated on the GPU (surfaces.ts) carry their mean (linear RGB).
   const mean = t?.userData?.average as number[] | undefined;
   if (mean) return new Color(mean[0], mean[1], mean[2]);
@@ -15,11 +16,15 @@ function averageColor(t: Texture | null | undefined): Color {
   if (!image || !(image instanceof HTMLImageElement || image instanceof HTMLCanvasElement || image instanceof ImageBitmap)) return white;
   const hit = averages.get(image);
   if (hit) return hit;
-  const c = document.createElement("canvas");
-  c.width = c.height = 1;
-  const ctx = c.getContext("2d", { willReadFrequently: true })!;
-  ctx.drawImage(image, 0, 0, 1, 1);
-  const d = ctx.getImageData(0, 0, 1, 1).data;
+  if (!sampler) {
+    const c = document.createElement("canvas");
+    c.width = c.height = 1;
+    sampler = c.getContext("2d", { willReadFrequently: true })!;
+  }
+  // Transparent decals must not pick up the previous texture's colour.
+  sampler.clearRect(0, 0, 1, 1);
+  sampler.drawImage(image, 0, 0, 1, 1);
+  const d = sampler.getImageData(0, 0, 1, 1).data;
   const col = new Color().setRGB(d[0] / 255, d[1] / 255, d[2] / 255, "srgb");
   averages.set(image, col);
   return col;

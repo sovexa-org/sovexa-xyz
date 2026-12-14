@@ -48,7 +48,7 @@ export const giEnabled: boolean = safeLevel < 1;
 
 /** On a lost context, log the stage and reload one level safer (once per
  * level; at the last level the page stays as it is). */
-export function watchContext(canvas: HTMLCanvasElement, stage: () => string): void {
+export function watchContext(canvas: HTMLCanvasElement, stage: () => string, signal?: AbortSignal): void {
   canvas.addEventListener(
     "webglcontextlost",
     (e) => {
@@ -64,6 +64,6 @@ export function watchContext(canvas: HTMLCanvasElement, stage: () => string): vo
       console.warn(`walk: reloading at safe level ${next}`);
       setTimeout(() => location.reload(), 250);
     },
-    { once: true },
+    { once: true, signal },
   );
 }

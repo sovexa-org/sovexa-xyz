@@ -31,9 +31,11 @@ import {
   LinearMipmapLinearFilter,
   NoColorSpace,
   PlaneGeometry,
+  Quaternion,
+  Vector3,
   type Object3D,
   Vector4,
-  type Matrix4,
+  Matrix4,
   type MeshStandardMaterial,
   type Texture,
 } from "three";
@@ -363,7 +365,7 @@ export interface ReflectionControl {
   hideInReflection(objects: Object3D[]): void;
   /** Call once per frame before rendering (after the camera has moved): drives
    * the interval and draws the main view's reflection ahead of the main render. */
-  tick(): void;
+  tick(delta: number): void;
 }
 
 const reflectionControls = new WeakMap<Reflector, ReflectionControl>();
@@ -415,11 +417,29 @@ export function floorReflection(width: number, depth: number, resolution: number
   let view: Args | null = null;
   /** Frame on which the main view last drew the reflector (so it is in view). */
   let seen = -1;
-  /** Frame on which tick() already drew the mirrored view. */
+  /** Frame on which tick() already drew the mirror or chose to reuse it. */
   let early = -1;
   let direct = false;
-  const throttled = () => every > 1 && rendered >= 0 && frame - rendered < every && !reflector.forceUpdate;
+  const lastEye = new Vector3();
+  const lastRotation = new Quaternion();
+  const lastProjection = new Matrix4();
+  let elapsed = 0;
+  // The old texture and its projection stay paired. Refresh animated lights
+  // at rest, but don't let a fast turn expose the edge of the old view.
+  function throttled(camera: Args[2]): boolean {
+    if (rendered < 0 || reflector.forceUpdate || !lastProjection.equals(camera.projectionMatrix)) return false;
+    const distanceSq = lastEye.distanceToSquared(camera.position);
+    const alignment = Math.abs(lastRotation.dot(camera.quaternion));
+    if (distanceSq > 0.15 ** 2 || alignment < Math.cos(0.05 / 2)) return false;
+    if (frame - rendered < every) return true;
+    const moving = distanceSq > 0.005 ** 2 || alignment < Math.cos(0.002 / 2);
+    return elapsed < 1 / (moving ? 30 : 12) - 0.001;
+  }
   const draw = (self: Reflector, args: Args) => {
+    elapsed = 0;
+    lastEye.copy(args[2].position);
+    lastRotation.copy(args[2].quaternion);
+    lastProjection.copy(args[2].projectionMatrix);
     for (let i = 0; i < hidden.length; i++) {
       shown[i] = hidden[i].visible;
       hidden[i].visible = false;
@@ -439,14 +459,16 @@ export function floorReflection(width: number, depth: number, resolution: number
       seen = frame;
       if (early === frame) return;
     }
-    if (throttled()) return;
     rendered = frame;
     draw(this, args);
   };
   reflectionControls.set(reflector, {
     setResolution(size) {
       const n = Math.max(16, Math.round(size));
-      if (target.width !== n || target.height !== n) target.setSize(n, n);
+      if (target.width !== n || target.height !== n) {
+        target.setSize(n, n);
+        rendered = -1;
+      }
     },
     setInterval(n) {
       every = Math.max(1, Math.round(n));
@@ -454,12 +476,15 @@ export function floorReflection(width: number, depth: number, resolution: number
     hideInReflection(objects) {
       hidden = objects.filter((o) => o !== reflector);
     },
-    tick() {
+    tick(delta) {
       frame++;
+      elapsed += delta;
       // Only while the reflector was in the main view last frame; if it comes
       // back into view, the main render draws it nested for that one frame.
-      if (!view || seen !== frame - 1 || throttled()) return;
-      rendered = early = frame;
+      if (!view || seen !== frame - 1) return;
+      early = frame;
+      if (throttled(view[2])) return;
+      rendered = frame;
       direct = true;
       try {
         reflector.onBeforeRender(...view);
