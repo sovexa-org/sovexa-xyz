@@ -1,0 +1,176 @@
+# /walk/ quality targets: the shared source of truth
+
+This file is what every change to the night lane is judged against. The rule
+of thumb: a change is done when the evaluation views look better side by side
+than they did before it. A change that only builds is not done.
+
+## References and what they teach
+
+| Reference | The essential quality (not the implementation detail) |
+| --- | --- |
+| norio/tokyo-platform (Kōenji Station at sunset, 2026 and a flooded 2126). Not a night or rain scene; a benchmark for craft | One key light plus a baked path-traced irradiance volume, with no fill lights, so the darks stay dark. Restrained post: bloom weight about 0.1, saturation below neutral (0.87), exposure about 1.08. Water optics: distance-damped ripples, fresnel, a darkened wet film. Scanned materials, world-space grime, heavy batching. |
+| Rain and night rendering: Lagarde "Water drop" (Remember Me), Tatarchuk ToyShop (SIGGRAPH 2006), Garg & Nayar rain streaks, Wronski AC IV, Cyberpunk 2077 GDC 2022 lighting | Rain is visible only where a light is behind it. Wet reflections are stretched vertically into coloured streaks. Porous surfaces darken when wet; sealed ones gloss. A clear brightness hierarchy: a few hot spots, a lot of true black. |
+| Night photos of Tokyo backstreets (yokochō, shōtengai side lanes) | Clutter is functional: meters, pipes, AC units, mailboxes, crates, bikes. Signage is layered, mostly hand-made and partly unlit. Wires cut the sky. |
+| Rain cinematography | Rain shows only where it is backlit. Streaks are thin and faint; the ground (ripples, mirror-like puddles, reflected neon) sells the rain more than the drops do. |
+| Retail at night | A shop window is lit by spots: pools on the product, walls falling off, the glass visible through reflections and droplets. |
+| Real pedestrians | Natural gait, weight and silhouette matter more than face detail. Clothing type must read at 5 to 15 m. |
+
+## Quality targets
+
+1. **Light:** no area looks evenly flat-lit. Every lit surface has a source you
+   can point to, and the GI bake is current with the geometry.
+2. **Wet:** the road, the pavements and the tops of horizontal edges read as
+   wet. Reflections are sharp near and blurred far, with no flicker or
+   feedback artefacts.
+3. **Rain:** thin streaks, visible against lights and invisible against dark
+   areas, with no large blobs near the camera.
+4. **Detail:** within 3 m of the camera there are no untextured or bare
+   surfaces. Surface wear follows the materials (rust, efflorescence, stains)
+   and never forms a uniform haze.
+5. **People:** a natural gait with no sliding feet or popping, and clothing
+   that reads correctly.
+6. **Coherence:** one palette, one time of day, original content only (no real
+   brands, no recreation of an existing game).
+7. **Performance:** High tier stays above 60 fps on a mid-range discrete GPU,
+   and Low stays usable on integrated graphics. No per-frame allocations in
+   tick paths.
+
+## Evaluation views
+
+The views are `?quality=high&view=x,z,yawDeg,pitchDeg`, rendered with
+`node scripts/walk-shots.cjs [names]`. Each view tests specific targets:
+
+| Name | View | Tests |
+| --- | --- | --- |
+| start | 0.3,4.2,0,4 | First impression, composition, depth |
+| mid | 0.5,-10,5,6 | Lane density, gallery from an angle |
+| ramen | 1.2,-15.5,30,10 | Shopfront warmth, steam |
+| ground | 0.2,-6,-25,-38 | Wet road, puddles, paint, manholes |
+| poles | 0,-3,0,25 | Wires, lanterns, sky, rain against light |
+| vend | -0.7,-0.5,-55,-6 | Vending machines close up |
+| wall | 0.8,-9,75,8 | Gallery window, facade wear |
+| balc | -1.6,-20,-60,28 | Upper floors, balconies |
+| back | 0,0,180,2 | Lane end, skyline |
+| yaki | 0.6,-17,-65,4 | Yakitori shopfront |
+| izak | 0.9,-0.5,70,2 | Izakaya shopfront |
+| laundry | 0.6,-27,38,4 | Coin laundry: interior depth through wet glass, fluorescent spill on the road |
+| end | 0.6,-40,18,5 | Lane end: the lab storefront, the cabinets, the residential door |
+
+People move very slowly under SwiftShader (dt is clamped), so to shoot them use
+a temporary pre-tick and revert it.
+
+## Implementation principle: native, first-principles, real time
+
+Core systems are written as code, not shipped as pre-made media. That covers
+rendering, light transport, materials, geometry, simulation and audio. Use the
+GPU where it pays off. Prefer real-time procedural generation and physically
+grounded algorithms over pre-rendered assets, recorded media and dependencies
+we don't need. Choose techniques for efficiency, fidelity and responsiveness,
+not attachment to a library. Keep the systems small, modular and under our
+control. Validate every replacement in the running page, against the asset it
+replaces (same view, side by side), with measured cost.
+
+Asset audit (after v38):
+
+| System | Now | Target |
+|---|---|---|
+| Audio | Web Audio synthesis (sound.ts) | done |
+| Rain, clouds, signs, weathering, post | shaders | done |
+| Sky and environment | 1.3 MB HDR + JPG | done: sky.ts, verified within 3% of the photo |
+| Street surfaces | 6.1 MB photo PBR | done: surfaces.ts, all five verified; the asphalt has pooling zones, aggregate patches and the long crack (slope 0.18 vs the scan's 0.19) |
+| Props | 15 MB scanned glTF | done: plantgen.ts and propgen.ts, verified in side by sides; prop triangles 556k to 286k, draws -40; still open: the bag film is duller than the scan |
+| Indirect light | offline path tracer, shipped as light.bin | done: gi.ts and bvh.ts trace on the GPU at runtime, progressively; within 0.2% of the old bake on its own scene |
+| People | 3 MB scanned human | kept: photoreal humans were asked for, and procedural ones don't reach it yet |
+
+## Open deficiencies (update after every review)
+
+Last full review: v38 (all eleven views, after the rain, tone, wet, weathering,
+signs, gallery and people passes and a fresh GI bake).
+
+Resolved in that round: fat near-camera rain, the flat gallery box, the
+bow-legged people and sweater-like outerwear, murky mid-tones and glowy post,
+white reflection sheets, pristine uniform signs, the stale bake, and the black
+specks on the gallery glass (bead normals bending the reflection onto dark
+texels; now softened). Later: corrugated walls far from lamps no longer sit at a
+flat mid-tone (cause: normal-blind indirect light, no cavity occlusion, specular
+blurred by roughness, pale albedo; fixed with a ridge profile, trench occlusion
+and wet-paint gloss).
+
+Still open:
+- Rain is faint where no lamp is ahead (by design). Watch it on a real GPU.
+- With only one free model, every person is male. (The trench clipping and
+  wavy hem are fixed: smooth skin-weight falloff, a level oval hem, and
+  clearance driven by leg capsules. Hem RMS 34 to 14 mm.)
+- Ground-floor rust on corrugated walls starts with a hard edge at the white floor band.
+- Check the corrugation glints for shimmer in motion on a real GPU.
+- The far cross street overlaps the gallery volume around z -46…-55. It can't
+  be seen from inside the lane.
+- The "push rbp" road text is a placeholder.
+
+### Validation sweep (after v38: tiers, phone, ultrawide, motion, CPU profile)
+
+SwiftShader in a container, so CPU-side counts only. Ranked:
+1. Shader compile hitch when the first person appears (7 programs compile
+   mid-walk). Cause: the warm-up compile runs before the people model loads.
+2. Transparent double-sided aircon, umbrella and vinyl materials bump their
+   version twice per draw, so their programs are re-resolved every draw.
+3. Every material's program is re-resolved about once per frame
+   (3–4 MB of garbage per frame). Suspected cause: the light state flips
+   between the reflection pass and the main pass.
+4. Low keeps High's draws (about 1,900), lights (30) and full-scene
+   reflection. Low only changes resolution, MSAA, post and rain counts.
+5. Rain nearly vanishes at Low (pixel ratio 0.5–0.75 and no MSAA).
+6. No anti-aliasing at Low.
+7. The coin laundry (z -28…-35) is a flat, blown-out canvas. No view covers it.
+8. The lane-end shop is a grey box, and the door at (-2.4, -44) is near-white.
+9. Portrait phones see a ~35° horizontal tunnel (vertical FOV fixed at 68°).
+10. Ultrawide stretches at 116° horizontal FOV.
+11. One blank High frame at 2560×1080 that didn't reproduce. Retest on a real GPU.
+12. Per-frame allocations in `junction.ts` `tick()` and the skin path.
+13. Warning on every load: "PCFSoftShadowMap removed".
+14. Pedestrian LOD at 12 m switches hard, with no hysteresis.
+15. Intro: dots in the font vanish at 1× DPR, the phone card has no margin,
+    and the copy says "blue hour" at full night.
+
+Fixed since: #1–#3, #12, #13 (perf pass):
+- The reflection now renders at the top level before the main pass, so both share one light state. Program re-resolves went from 337–612 per frame to 0.
+- The aircon materials are opaque, and the transparent double-sided meshes use a front-face child instead of three's two passes. Version bumps went from 95–126 per frame to 0.
+- The warm-up compiles people when they load, into a linear render target. That means 0 compiles during the walk, and about half the startup programs.
+- No more junction tick allocations. Heap per frame went from 4.6–5.7 MB to 1.7–2.0 MB; the rest is three's uniform upload.
+- The shadow warning is gone.
+#4–#6 (budget.ts):
+- Low now issues 54–64% of High's draws and shades 21 lights per fragment instead of 30.
+- How: the nearest area lights are kept and the rest hand over to wide spot stand-ins; minor fills are dropped; small far meshes are culled from the view and the reflection.
+- Rain gets a pixel floor below a pixel ratio of 1, and Low gets SMAA.
+- High is unchanged, with identical counts.
+- Low still lacks the warm strip from the yakitori door light, and small far objects pop in and out at 14–28 m.
+#7 and #8 (backshops.ts: the laundromat and the lane-end lab are parallax room shaders behind wet glass, and the apartment doors are worn walnut-print steel; views `laundry` and `end` were added. The rebake is pending. Still open: lavender cast on the aluminium, dryer clothes look like blobs at 1 m, the tiles above the lab are plain); #9 and #10 (the FOV is fitted to the aspect: horizontal FOV is
+clamped to 58–104°, and 16:9 is unchanged; checked at 390×844) and #15 (copy,
+phone margin, 16px text).
+
+Integration regression (after the asset replacements): the current start view
+shows a milky veil over the whole frame, with lifted blacks and lower contrast,
+even in the sky and far buildings. No single pass's side by side shows it.
+Resolved: not caused by any procedural system. Rendered in the same state at
+the same resolution, 2f74cfa, the sky-only commit and the GI commit all measure
+within 1% on start (mean 0.161 / 0.162 / 0.163). Two faults in World.svelte
+made the comparison misleading:
+- The reference shots were a one-frame glitch. captureStreet() set
+  environmentIntensity 0.7 one frame before the map switched, so the sky map
+  rendered 4.4x too bright, and under SwiftShader the 9 s shot wait landed on
+  that frame. The map and its intensity now change together.
+- The "veiled" shot was rendered at 768x432. The GI tracer's frames read as a
+  slow GPU, so the scaler stepped down to ratioMin (local contrast -18%,
+  darkest bin 0.017 -> 0.028). The scaler and tier monitor now sit out until GI
+  has converged.
+After the fix, start, poles and mid match the reference within 5% at every
+percentile, with equal local contrast (0.0510 vs 0.0508).
+Also fixed: without a GPU timer, a 60 Hz vsync display never reports frames
+under 13 ms, so a resolution drop was permanent. Holding the refresh rate for
+three windows now counts as headroom, capped just below the last ratio that ran
+slow; the cap lifts after 30 s of steady frames.
+Shot harness note: long-wait comparisons must pin the pixel ratio, because
+SwiftShader frames really are slow.
+
+Passed: no NaN or black areas in any tier, no shader or page errors, collision
+slides cleanly, head bob is subtle, and people keep clear of the player.

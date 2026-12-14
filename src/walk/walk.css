@@ -1,0 +1,31 @@
+@font-face {
+  font-family: "Terminal";
+  src: url("../assets/sovexa-terminal.woff2") format("woff2");
+  font-weight: 500;
+  font-display: block;
+}
+
+:root {
+  --ink: #e7e7eb;
+  --dim: #8a8a94;
+  --void: #08090b;
+}
+
+* {
+  box-sizing: border-box;
+}
+
+html,
+body,
+#walk {
+  margin: 0;
+  width: 100%;
+  height: 100%;
+  overflow: hidden;
+  background: var(--void);
+  color: var(--ink);
+  font-family: "Terminal", ui-monospace, monospace;
+  overscroll-behavior: none;
+  touch-action: none;
+  user-select: none;
+}
