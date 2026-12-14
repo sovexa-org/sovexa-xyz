@@ -811,16 +811,12 @@ export class PathTracer {
     if (!target || target.texture.type !== HalfFloatType) throw new Error("the sky is not a half-float render target");
     const { width, height } = target;
     const half = new Uint16Array(width * height * 4);
-    const gl = this.renderer.getContext();
-    while (gl.getError() !== gl.NO_ERROR && !gl.isContextLost());
-    // The read is issued synchronously; only the wait for it is async.
-    const read = this.renderer.readRenderTargetPixelsAsync(target, 0, 0, width, height, half);
-    const error = gl.getError();
-    if (error !== gl.NO_ERROR) {
-      read.catch(() => {});
-      throw new Error(`the sky could not be read back (GL error 0x${error.toString(16)})`);
+    await this.renderer.readRenderTargetPixelsAsync(target, 0, 0, width, height, half);
+    // The sky shader writes opaque alpha (binary16 1.0). Check the transfer
+    // after its fence instead of blocking on getError() around the GPU work.
+    if (half[3] !== 0x3c00 || half[half.length - 1] !== 0x3c00) {
+      throw new Error("the sky readback did not return opaque RGBA16F pixels");
     }
-    await read;
     this.sky.dispose();
     return { texels: new Uint32Array(half.buffer), width, height };
   }
