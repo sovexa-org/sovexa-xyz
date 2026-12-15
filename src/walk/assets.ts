@@ -37,6 +37,9 @@ export interface Assets {
 export function tiled(surface: Surface, x: number, y: number): Surface {
   const copy = (t: Texture) => {
     const c = t.clone();
+    // Surface generation publishes mean albedo after construction has begun.
+    // Tiled copies share the source pixels and their metadata.
+    c.userData = t.userData;
     c.repeat.set(x, y);
     c.needsUpdate = true;
     return c;

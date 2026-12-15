@@ -1,6 +1,7 @@
 import { createServer, defineConfig } from "vite";
 import { svelte } from "@sveltejs/vite-plugin-svelte";
 import { render } from "svelte/server";
+import { walkLightKey } from "./scripts/walk-light-key";
 
 // Render the real menu at build time. No server or 3D modules are needed
 // to display the first screen on the static host.
@@ -20,6 +21,7 @@ async function renderWalkMenu(): Promise<string> {
 }
 
 export default defineConfig({
+  define: { "import.meta.env.WALK_LIGHT_KEY": JSON.stringify(walkLightKey()) },
   plugins: [
     svelte(),
     {

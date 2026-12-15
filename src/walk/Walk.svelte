@@ -13,7 +13,7 @@
     { name: "RAIN", intensity: 1 },
     { name: "HEAVY RAIN", intensity: 1.5 },
   ];
-  let intensity = $state(1);
+  let intensity = $state(0);
   let muted = $state(false);
   if (!import.meta.env.SSR) {
     try {
@@ -34,7 +34,7 @@
       // Keep the in-memory settings.
     }
   });
-  player.onStep = () => sound.step();
+  player.onStep = (water) => sound.step(water);
   // ?view=x,z,yaw,pitch (degrees) opens the lab at a given spot, for sharing a viewpoint.
   const view = new URLSearchParams(import.meta.env.SSR ? "" : location.search).get("view")?.split(",").map(Number);
   if (view && view.length >= 2 && view.every(Number.isFinite)) {

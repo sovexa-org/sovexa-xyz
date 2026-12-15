@@ -119,13 +119,16 @@ export const BLOCKS: GraphBlock[] = [
   { address: "140001018", instruction: "jz fail", x: 0, z: -36 },
 ];
 
-/** Painted runs between blocks, as polylines. */
+/** Connect the borders of the painted blocks without running over their text. */
+export const BLOCK_DEPTH = 0.82;
+const [entry, test, branch] = BLOCKS;
+const half = BLOCK_DEPTH / 2;
 export const EDGES: { points: [number, number][] }[] = [
-  { points: [[0, 5.5], [0, 0.5]] },
-  { points: [[0, 0.5], [0, -18]] },
-  { points: [[0, -18], [0, -36]] },
-  { points: [[0, -36], [-0.6, -36], [-0.6, -41], [-1.4, -41], [-1.4, -44.2]] },
-  { points: [[0, -36], [0.6, -36], [0.6, -41], [1.4, -41], [1.4, -44.2]] },
+  { points: [[0, BOUNDS.maxZ], [0, entry.z + half]] },
+  { points: [[0, entry.z - half], [0, test.z + half]] },
+  { points: [[0, test.z - half], [0, branch.z + half]] },
+  { points: [[-0.6, branch.z - half], [-0.6, -41], [-1.4, -41], [-1.4, -44.2]] },
+  { points: [[0.6, branch.z - half], [0.6, -41], [1.4, -41], [1.4, -44.2]] },
 ];
 
 /** Clusters of potted plants against the walls: x (wall side), z centre.

@@ -8,7 +8,6 @@
  * hundreds. Coordinates are in a lot's local frame: x along the facade,
  * y up, z out of the wall (the wall face is z = 0). */
 import {
-  BoxGeometry,
   BufferGeometry,
   CanvasTexture,
   CylinderGeometry,
@@ -26,6 +25,7 @@ import {
   Vector3,
 } from "three";
 import { mergeGeometries } from "three/examples/jsm/utils/BufferGeometryUtils.js";
+import { boxPart, planePart, rodPart } from "./batchParts";
 import { steelDoor } from "./backshops";
 
 export class Kit {
@@ -39,17 +39,17 @@ export class Kit {
   }
 
   box(mat: Material, w: number, h: number, d: number, x: number, y: number, z: number, ry = 0): void {
-    this.add(mat, new BoxGeometry(w, h, d), x, y, z, 0, ry, 0);
+    this.add(mat, boxPart(w, h, d), x, y, z, 0, ry, 0);
   }
 
   /** A round bar along an axis, centred on (x, y, z). */
   rod(mat: Material, r: number, len: number, x: number, y: number, z: number, axis: "x" | "y" | "z" = "y"): void {
-    const g = new CylinderGeometry(r, r, len, 6, 1, true);
+    const g = rodPart(r, len, 6, true);
     this.add(mat, g, x, y, z, axis === "z" ? Math.PI / 2 : 0, 0, axis === "x" ? Math.PI / 2 : 0);
   }
 
   plane(mat: Material, w: number, h: number, x: number, y: number, z: number, ry = 0): void {
-    this.add(mat, new PlaneGeometry(w, h), x, y, z, 0, ry, 0);
+    this.add(mat, planePart(w, h), x, y, z, 0, ry, 0);
   }
 
   /** Merge everything collected into `parent`, one mesh per material. */
@@ -198,7 +198,7 @@ export function balcony(kit: Kit, M: FacadeMats, L: number, y0: number, units: n
       const cw = 0.28 + rand() * 0.28, ch = 0.35 + rand() * 0.4;
       const cx = ux - span / 2 + 0.2 + rand() * (span - 0.4);
       const mat = M.cloth[Math.floor(rand() * M.cloth.length)];
-      kit.add(mat, new PlaneGeometry(cw, ch), cx, py - ch / 2 - 0.02, pz, 0.04, (rand() - 0.5) * 0.4, 0);
+      kit.add(mat, planePart(cw, ch), cx, py - ch / 2 - 0.02, pz, 0.04, (rand() - 0.5) * 0.4, 0);
       kit.box(M.aluminium, cw * 0.9, 0.012, 0.012, cx, py - 0.02, pz);
     }
   }
@@ -259,7 +259,7 @@ export function acBracket(kit: Kit, M: FacadeMats, x: number, y: number, depth: 
     kit.box(M.darkMetal, 0.035, 0.035, depth, bx, y - 0.018, depth / 2);
     kit.box(M.darkMetal, 0.04, drop + 0.04, 0.012, bx, y - drop / 2, 0.006);
     const run = depth - 0.05, len = Math.hypot(run, drop - 0.03);
-    kit.add(M.darkMetal, new BoxGeometry(0.03, len, 0.03), bx, y - 0.03 - (drop - 0.03) / 2, 0.02 + run / 2, -Math.atan2(run, drop - 0.03), 0, 0);
+    kit.add(M.darkMetal, boxPart(0.03, len, 0.03), bx, y - 0.03 - (drop - 0.03) / 2, 0.02 + run / 2, -Math.atan2(run, drop - 0.03), 0, 0);
   }
   // Refrigerant duct: out of the unit's side, along, then into the wall.
   const dx = x + side * 0.36, dy = y + 0.16;

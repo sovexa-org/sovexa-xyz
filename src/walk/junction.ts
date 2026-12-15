@@ -398,13 +398,19 @@ function fakeLit(
             float inWin = step(0.0, fy) * step(vFac.y, vFac2.y)
               * smoothstep(0.12, 0.14, f.x) * (1.0 - smoothstep(0.86, 0.88, f.x))
               * smoothstep(0.22, 0.24, f.y) * (1.0 - smoothstep(0.84, 0.86, f.y));
-            float h = jHash(cell + vFac.z * 17.0);
+            // Interpolation can perturb a constant by a few ulps. Quantize
+            // before hashing so occupancy stays uniform across a window.
+            float building = floor(vFac.z * 16.0 + 0.5);
+            float h = jHash(cell + building * 17.0);
             float lit = step(h, vFac2.z);
-            float h2 = jHash(cell + vFac.z * 5.0 + 9.0);
-            vec3 tone = h2 < 0.55 ? vec3(1.0, 0.72, 0.42) : h2 < 0.85 ? vec3(0.82, 0.9, 1.0) : vec3(0.45, 0.55, 1.0);
+            float h2 = jHash(cell + building * 5.0 + 9.0);
+            vec3 tone = h2 < 0.75 ? vec3(1.0, 0.57, 0.24) : h2 < 0.9 ? vec3(0.82, 0.9, 1.0) : vec3(0.45, 0.55, 1.0);
             // Curtains and room depth: brighter at the top, a dark sill line.
             float shade = (0.55 + 0.45 * smoothstep(0.25, 0.8, f.y)) * (0.6 + 0.8 * jHash(cell + 3.0));
-            float tv = h2 >= 0.85 ? 0.75 + 0.25 * sin(jTime * 7.0 + h * 40.0) * sin(jTime * 2.3 + h * 13.0) : 1.0;
+            // Sliding sash and a shallow curtain fold behind the glass.
+            shade *= mix(0.14, 1.0, smoothstep(0.009, 0.022, abs(f.x - 0.5)));
+            shade *= 0.92 + 0.08 * sin(f.x * 43.0 + 12.0 * h);
+            float tv = h2 >= 0.9 ? 0.75 + 0.25 * sin(jTime * 7.0 + h * 40.0) * sin(jTime * 2.3 + h * 13.0) : 1.0;
             jWin = inWin;
             jWinLight = inWin * lit * tone * shade * tv * 1.1;
             // Slab lines between floors.
@@ -539,6 +545,7 @@ const R = {
   pedRed: [1800, 528, 112, 128],
   pedGreen: [1920, 528, 112, 128],
   white: [1664, 680, 64, 64],
+  foliage: [1744, 688, 288, 288],
 } as const;
 type Cell = keyof typeof R;
 function cellUV(c: Cell): [number, number, number, number] {
@@ -850,6 +857,25 @@ function drawAtlas(ctx: CanvasRenderingContext2D, rand: Rng): void {
     ctx.fillStyle = "#ffffff";
     ctx.fillRect(0, 0, w, h);
   });
+  // Break up each crown into sprays with pinholes of sky between the leaves.
+  inCell("foliage", (w, h) => {
+    ctx.clearRect(0, 0, w, h);
+    for (let i = 0; i < 52; i++) {
+      const angle = rand() * Math.PI * 2;
+      const radius = Math.sqrt(rand()) * 98;
+      const x = w / 2 + radius * Math.cos(angle);
+      const y = h / 2 + radius * Math.sin(angle);
+      ctx.fillStyle = pick(rand, ["#243333", "#162124", "#1a292b", "#303b36"]);
+      ctx.beginPath();
+      for (let j = 0; j < 48; j++) {
+        const lx = x + range(rand, -23, 23);
+        const ly = y + range(rand, -23, 23);
+        ctx.moveTo(lx, ly);
+        ctx.ellipse(lx, ly, 7, 3, range(rand, -1.5, 1.5), 0, 2 * Math.PI);
+      }
+      ctx.fill();
+    }
+  });
 }
 
 /** Soft sprites: left half a round blob, right half a headlight cone (along u, across v). */
@@ -934,7 +960,7 @@ const NEAR_ROW: Row = {
     { x0: -26, x1: -16.2, depth: 10, floors: 4, tint: "#8a8780", balconies: true, fronts: [{ x0: -24.5, x1: -19.5, kind: "shutter" }, { x0: -18.2, x1: -16.9, kind: "vending" }] },
     { x0: -14.2, x1: -9, depth: 12, floors: 6, tint: "#9a9284", balconies: true, fronts: [{ x0: -13.4, x1: -11.2, kind: "lobby" }, { x0: -10.6, x1: -9.5, kind: "stair" }] },
     { x0: -9, x1: -4.7, depth: 9, floors: 3, tint: "#5f6266", fronts: [{ x0: -8.5, x1: -5.1, kind: "shutter" }], tate: "tate0" },
-    { x0: -4.7, x1: 3.6, depth: 11, floors: 4, tint: "#b3ada2", balconies: true, fronts: [{ x0: -4.4, x1: 3.3, kind: "konbini" }] },
+    { x0: -4.7, x1: 3.6, depth: 11, floors: 2, tint: "#b3ada2", balconies: true, fronts: [{ x0: -4.4, x1: 3.3, kind: "konbini" }] },
     { x0: 3.6, x1: 7.4, depth: 10, floors: 5, tint: "#77726b", fronts: [{ x0: 3.85, x1: 5.0, kind: "stair" }, { x0: 5.2, x1: 7.2, kind: "izakaya" }], tate: "tate1" },
     { x0: 9.0, x1: 15, depth: 9, floors: 3, tint: "#666a6e", fronts: [{ x0: 9.4, x1: 12.1, kind: "shutter" }, { x0: 12.4, x1: 14.6, kind: "shutter" }] },
     { x0: 15, x1: 24, depth: 9, floors: 2, tint: "#4f4a45", fronts: [{ x0: 15.6, x1: 18.6, kind: "izakaya" }, { x0: 19.2, x1: 23, kind: "dark" }], tate: "tate2" },
@@ -949,8 +975,8 @@ const NEAR_BACK: Row = {
   list: [
     { x0: -48, x1: -30, depth: 12, floors: 8, tint: "#4a4b4f" },
     { x0: -30, x1: -15, depth: 10, floors: 6, tint: "#55524d" },
-    { x0: -15, x1: -2, depth: 12, floors: 10, tint: "#4c4f55", balconies: true },
-    { x0: -2, x1: 12, depth: 10, floors: 7, tint: "#5a5650" },
+    { x0: -15, x1: -2, depth: 12, floors: 3, tint: "#4c4f55", balconies: true },
+    { x0: -2, x1: 12, depth: 10, floors: 3, tint: "#5a5650" },
     { x0: 12, x1: 26, depth: 12, floors: 9, tint: "#4b4d50" },
     { x0: 26, x1: 48, depth: 10, floors: 6, tint: "#57544f" },
   ],
@@ -976,7 +1002,7 @@ const FAR_ROW: Row = {
     { x0: -36, x1: -22, depth: 12, floors: 8, tint: "#6d6c68", fronts: [{ x0: -34, x1: -26, kind: "dark" }] },
     { x0: -22, x1: -12, depth: 10, floors: 5, tint: "#8a857c", balconies: true, fronts: [{ x0: -20, x1: -14, kind: "shutter" }] },
     { x0: -12, x1: -5.2, depth: 10, floors: 4, tint: "#4e4944", fronts: [{ x0: -11, x1: -7.5, kind: "izakaya" }, { x0: -7.2, x1: -5.8, kind: "vending" }], tate: "tate3" },
-    { x0: -5.2, x1: 5.2, depth: 13, floors: 7, tint: "#9b958a", balconies: true, fronts: [{ x0: -4.9, x1: 0.6, kind: "drug" }, { x0: 0.9, x1: 2.1, kind: "stair" }, { x0: 2.4, x1: 4.9, kind: "shutter" }] },
+    { x0: -5.2, x1: 5.2, depth: 13, floors: 2, tint: "#9b958a", balconies: true, fronts: [{ x0: -4.9, x1: 0.6, kind: "drug" }, { x0: 0.9, x1: 2.1, kind: "stair" }, { x0: 2.4, x1: 4.9, kind: "shutter" }] },
     { x0: 5.2, x1: 12, depth: 11, floors: 5, tint: "#6e6a64", fronts: [{ x0: 5.6, x1: 8.0, kind: "lobby" }, { x0: 8.4, x1: 11.5, kind: "shutter" }], tate: "tate2" },
     { x0: 12, x1: 24, depth: 14, floors: 9, tint: "#5a5d62", fronts: [{ x0: 13, x1: 22, kind: "dark" }] },
     { x0: 24, x1: 58, depth: 12, floors: 6, tint: "#625f5a", balconies: true },
@@ -989,7 +1015,7 @@ const FAR_BACK: Row = {
   list: [
     { x0: -58, x1: -30, depth: 14, floors: 9, tint: "#47484c" },
     { x0: -30, x1: -10, depth: 12, floors: 12, tint: "#4f5156" },
-    { x0: -10, x1: 8, depth: 14, floors: 10, tint: "#4a4a4d", balconies: true },
+    { x0: -10, x1: 8, depth: 14, floors: 3, tint: "#4a4a4d", balconies: true },
     { x0: 8, x1: 28, depth: 12, floors: 13, tint: "#505359" },
     { x0: 28, x1: 58, depth: 14, floors: 8, tint: "#4b4945" },
   ],
@@ -1018,8 +1044,8 @@ const FRONT_CELL: Record<FrontKind, Cell> = {
 };
 /** Brightness of each front (vertex colour on the emissive atlas). */
 const FRONT_GAIN: Record<FrontKind, number> = {
-  konbini: 2.6,
-  drug: 2.1,
+  konbini: 1.15,
+  drug: 1.25,
   shutter: 0.13,
   stair: 1.1,
   izakaya: 1.25,
@@ -1416,6 +1442,35 @@ export function junctions(seed = 13): Junctions {
   lamp(-24, FAR.walkA + 0.6, -1, fk);
   lamp(26, FAR.walkA + 0.6, -1, fk);
 
+  // Zelkova trunks sit between the guard rail and footpath, or in the gap
+  // between the near shops. Forks lean over the road above vehicle height.
+  const trees = mulberry(seed + 37);
+  const bark = { color: rgb("#392f2b") };
+  function zelkova(x: number, z: number, y: number, toward: number, height: number): void {
+    const fork = new Vector3(x, y + 4.6, z + toward * 0.16);
+    rod(propB, new Vector3(x, y, z), fork, 0.2, bark);
+    for (let i = -3; i <= 3; i++) {
+      const spread = i / 3;
+      const rise = (height - fork.y - 1.3) * (1 - 0.32 * spread ** 2);
+      const elbow = fork.clone().add(new Vector3(spread * 1.8, rise * range(trees, 0.38, 0.65), toward * range(trees, 0.55, 1.7)));
+      rod(propB, fork, elbow, 0.105, bark, 6);
+      for (const side of [-1, 0, 1]) {
+        const tip = new Vector3(x + spread * 3.6 + side, fork.y + rise + range(trees, -1, 0.6), z + toward * range(trees, 1.2, 3.5));
+        rod(propB, elbow, tip, 0.045, bark, 5);
+        for (const yaw of [-0.75, 0.75]) {
+          const angle = yaw + range(trees, -0.4, 0.4);
+          const size = range(trees, 2.6, 4.1);
+          const base = tip.clone().setY(tip.y - size * 0.44);
+          const light = range(trees, 0.42, 0.88);
+          wall(frontB, base, new Vector3(Math.sin(angle), 0, Math.cos(angle)), size, size * 0.88, cellUV("foliage"), { color: [light, light, light] });
+        }
+      }
+    }
+  }
+  zelkova(-5.4, FAR.walkB - 0.5, fk, 1, 15);
+  zelkova(6.4, FAR.walkB - 0.5, fk, 1, 13.5);
+  zelkova(5.1, NEAR.front - 0.65, 0, -1, 15.5);
+
   /** A double カーブミラー on an orange pole, its mirrors turned ±yaw about `face`. */
   const convex = new CircleGeometry(0.4, 20);
   {
@@ -1512,7 +1567,7 @@ export function junctions(seed = 13): Junctions {
   add(new Mesh(mirrorB.build(), new MeshStandardMaterial({ color: "#dfe3e8", metalness: 1, roughness: 0.04, envMapIntensity: 1.4 })), "junction-mirrors");
 
   const atlas = canvasTexture(AW, AH, (ctx) => drawAtlas(ctx, mulberry(seed + 1)));
-  const frontMat = new MeshBasicMaterial({ map: atlas, vertexColors: true, side: DoubleSide });
+  const frontMat = new MeshBasicMaterial({ map: atlas, vertexColors: true, side: DoubleSide, alphaTest: 0.36 });
   add(new Mesh(frontB.build(), frontMat), "junction-fronts");
   const signalGeo = signalB.build();
   const signalColor = signalGeo.attributes.color as BufferAttribute;
@@ -1807,11 +1862,11 @@ export function junctions(seed = 13): Junctions {
   const byMouth = (a: Car, b: Car) => Math.abs(a.x) - Math.abs(b.x);
   const signalLit: Lit = { p: new Vector3(), color: new Color(), power: 2.5 };
   const carLit: Lit[] = Array.from({ length: DYN_SLOTS }, () => ({ p: new Vector3(), color: new Color(1, 0.96, 0.88), power: 30, dir: new Vector3(), cone: 0.8 }));
-  const HEAD = [6, 5.8, 5.2];
+  const HEAD = [8, 6.7, 4.8];
   const TAIL_BRAKE = [7, 0.25, 0.12];
   const TAIL = [2.2, 0.08, 0.04];
   const TAXI = [2.4, 2.1, 1.1];
-  const CAR_SIDES = [-0.62, 0.62];
+  const CAR_SIDES = [-0.69, 0.69];
   const SCOOTER_SIDES = [0];
   const LEGS = [
     [-0.1, 1],
@@ -1951,8 +2006,9 @@ export function junctions(seed = 13): Junctions {
         carLamp(tmpM, rx, 0.72, 0, 0.04, 0.06, 0.12, tail);
       } else {
         for (const z of CAR_SIDES) {
-          carLamp(tmpM, hx, 0.72, z, 0.04, 0.11, 0.3, head);
-          carLamp(tmpM, rx, 0.8, z, 0.04, 0.12, 0.26, tail);
+          // Wrap the lenses around the corners: the lane sees cars side-on.
+          carLamp(tmpM, hx - 0.11, 0.72, z, 0.26, 0.14, 0.35, head);
+          carLamp(tmpM, rx + 0.09, 0.8, z, 0.22, 0.13, 0.35, tail);
         }
         if (car.kind === "taxi") carLamp(tmpM, -0.4, 1.55, 0, 0.36, 0.16, 0.12, TAXI);
       }
@@ -1965,10 +2021,10 @@ export function junctions(seed = 13): Junctions {
       const sides = scooter ? SCOOTER_SIDES : CAR_SIDES;
       const towardLane = lane.z > 0 ? -1 : 1;
       for (const z of sides) {
-        pushGlow(frontX + fwd * 0.05, ground + (scooter ? 0.98 : 0.72), lane.z + z, 1.1, 1.05, 0.95, scooter ? 0.9 : 1.1);
+        pushGlow(frontX + fwd * 0.05, ground + (scooter ? 0.98 : 0.72), lane.z + z, 1.5, 1.25, 0.9, scooter ? 0.9 : 1.25);
         if (car.braking) pushGlow(rearX - fwd * 0.05, ground + (scooter ? 0.72 : 0.8), lane.z + z, 0.9, 0.05, 0.02, 1.0);
         else pushGlow(rearX - fwd * 0.05, ground + (scooter ? 0.72 : 0.8), lane.z + z, 0.35, 0.02, 0.01, 0.7);
-        if (fxCount < MAX_FX) writeQuad(frontX, lane.z + z + towardLane * 2.4, 0.16, 2.4, 0.42, 0.4, 0.36, 0);
+        if (fxCount < MAX_FX) writeQuad(frontX, lane.z + z + towardLane * 2.8, 0.16, 2.8, 0.62, 0.51, 0.37, 0);
         if (fxCount < MAX_FX) {
           if (car.braking) writeQuad(rearX, lane.z + z + towardLane * 1.8, 0.13, 1.8, 0.5, 0.03, 0.01, 0);
           else writeQuad(rearX, lane.z + z + towardLane * 1.8, 0.13, 1.8, 0.2, 0.012, 0.005, 0);

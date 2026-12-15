@@ -51,7 +51,6 @@
  * generated atlas). Seven draw calls, no lights, no textures but the atlas. */
 import {
   Box3,
-  BoxGeometry,
   BufferGeometry,
   Color,
   type ColorRepresentation,
@@ -74,6 +73,7 @@ import {
   Vector3,
 } from "three";
 import { mergeGeometries } from "three/examples/jsm/utils/BufferGeometryUtils.js";
+import { boxPart, rodPart } from "./batchParts";
 import { upperFloorSurvey, type LotSite, type WindowSite } from "./balconies";
 import { LOTS, POLES, STREET } from "./layout";
 
@@ -102,7 +102,7 @@ const pick = <T>(rng: Rng, list: readonly T[]): T => list[Math.floor(rng() * lis
 const V = (x: number, y: number, z: number) => new Vector3(x, y, z);
 
 function boxGeo(w: number, h: number, d: number, x: number, y: number, z: number, rx = 0, ry = 0, rz = 0): BufferGeometry {
-  const g = new BoxGeometry(w, h, d);
+  const g = boxPart(w, h, d);
   if (rx || ry || rz) g.applyMatrix4(new Matrix4().makeRotationFromEuler(new Euler(rx, ry, rz)));
   return g.translate(x, y, z);
 }
@@ -112,7 +112,7 @@ function rodGeo(a: Vector3, b: Vector3, r: number, seg = 8): BufferGeometry | nu
   const dir = b.clone().sub(a);
   const len = dir.length();
   if (len < 1e-4) return null;
-  const g = new CylinderGeometry(r, r, len, seg, 1, false);
+  const g = rodPart(r, len, seg, false);
   g.applyQuaternion(new Quaternion().setFromUnitVectors(V(0, 1, 0), dir.divideScalar(len)));
   return g.translate((a.x + b.x) / 2, (a.y + b.y) / 2, (a.z + b.z) / 2);
 }
@@ -122,7 +122,7 @@ function barGeo(a: Vector3, b: Vector3, w: number, t: number): BufferGeometry | 
   const dir = b.clone().sub(a);
   const len = dir.length();
   if (len < 1e-4) return null;
-  const g = new BoxGeometry(w, len, t);
+  const g = boxPart(w, len, t);
   g.applyQuaternion(new Quaternion().setFromUnitVectors(V(0, 1, 0), dir.divideScalar(len)));
   return g.translate((a.x + b.x) / 2, (a.y + b.y) / 2, (a.z + b.z) / 2);
 }
@@ -297,7 +297,7 @@ class Batch {
     const start = this.counts.get(bucket)!;
     this.counts.set(bucket, start + n);
     if (this.cur) {
-      g.computeBoundingBox();
+      // applyMatrix4 refreshes the existing local box in world space.
       this.cur.world.union(g.boundingBox!);
       this.cur.ranges.push([bucket, start, n]);
     }

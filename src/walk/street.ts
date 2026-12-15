@@ -38,6 +38,7 @@ import { EMBLEM_CELLS } from "../lib/emblem";
 import { tiled, type Assets, type ModelId } from "./assets";
 import {
   BLOCKS,
+  BLOCK_DEPTH,
   EDGES,
   GARLANDS,
   LOTS,
@@ -102,6 +103,7 @@ export interface Street {
   fill: HemisphereLight;
   screens: Map<Mesh, Terminal>;
   obstacles: readonly Box[];
+  footfall(x: number, z: number): number;
   setWeather(intensity: number): void;
   update(dt: number, px: number, pz: number, focused: Terminal | null): void;
 }
@@ -134,7 +136,7 @@ export async function buildStreet(assets: Assets, scene: Scene, signal: AbortSig
   }
 
   RectAreaLightUniformsLib.init();
-  scene.fog = new FogExp2("#2a3144", 0.016);
+  scene.fog = new FogExp2("#857eaa", 0.012);
   const root = new Group();
   const halos: Light[] = [];
   const vents: Vector3[] = [];
@@ -222,7 +224,7 @@ export async function buildStreet(assets: Assets, scene: Scene, signal: AbortSig
   const rainIntensity = { value: 1 };
   const wetMap = puddles();
   const roadRect = new Vector4(-STREET.half, STREET.minZ, ROAD_W, ROAD_L);
-  reflective(roadMat, reflector, 0.75, {
+  const footfall = reflective(roadMat, reflector, 0.75, {
     time: rainTime,
     intensity: rainIntensity,
     puddles: wetMap,
@@ -250,7 +252,7 @@ export async function buildStreet(assets: Assets, scene: Scene, signal: AbortSig
   }
   const decalMat = (map: Texture) => paintMaterial(map, { wet: { puddles: wetMap, rect: roadRect } });
   root.add(stopMarking({ z: -44.4, facing: -1, span: [-2.4, 2.4], textX: -1.95 }));
-  for (const b of BLOCKS) flat(decalMat(blockDecal(b.address, b.instruction)), 2.2, 0.82, b.x, b.z, 0.003);
+  for (const b of BLOCKS) flat(decalMat(blockDecal(b.address, b.instruction)), 2.2, BLOCK_DEPTH, b.x, b.z, 0.003);
   flat(decalMat(stencil("T")), 0.4, 0.4, -1.0, -39, 0.003);
   flat(decalMat(stencil("F")), 0.4, 0.4, 1.0, -39, 0.003);
   // 止まれ, stretched long the way road lettering is.
@@ -279,7 +281,7 @@ export async function buildStreet(assets: Assets, scene: Scene, signal: AbortSig
   }
 
   // ---- lights shared by everything ---------------------------------------
-  const fill = new HemisphereLight("#6f82bd", "#221e1c", 0.16);
+  const fill = new HemisphereLight("#96baff", "#221e1c", 0.45);
   root.add(fill);
   const rectLight = (color: string, intensity: number, w: number, h: number, pos: Vector3, look: Vector3) => {
     const l = new RectAreaLight(color, intensity, w, h);
@@ -619,17 +621,19 @@ export async function buildStreet(assets: Assets, scene: Scene, signal: AbortSig
       lip(dx - 0.92, dx + 0.92, 2.47, 0.99, 1.1);
       shelf(dx - 0.975, dx + 0.975, 0, 1.0, 2.71);
       group.add(plate);
-      const bulb = new Mesh(new BoxGeometry(0.24, 0.06, 0.24), emissive(lanternSkin(" ", "#fff2d6"), 2.2));
+      const bulb = new Mesh(new BoxGeometry(0.24, 0.06, 0.24), emissive(lanternSkin(" ", "#ffdb9e"), 2.5));
       bulb.position.copy(lamp);
       group.add(bulb);
       for (let x = -L / 2 + 2.9; x < dx - 2.6; x += 2.1) {
-        const pane = new Mesh(new PlaneGeometry(1.0, 0.8), darkGlass);
+        // Keep the ground-floor rooms independent of the building layout seed.
+        const room = roomWindow(Math.round((zc - STREET.minZ + s * x) * 100), 1.0, 0.8, 1.2);
+        const pane = new Mesh(new PlaneGeometry(1.0, 0.8), room ?? darkGlass);
         pane.position.set(x, 1.6, 0.02);
         group.add(pane);
         slidingWindow(kit, FM, { x, y: 1.6, w: 1.06, h: 0.86, surround: lot.facade !== "iron", grille: true, hood: true });
         hoodDrips(x, 1.6, 1.06, 0.86, lot.facade !== "iron");
       }
-      const glow = new PointLight("#ffe2b0", 1.4, 4, 2);
+      const glow = new PointLight("#ffce8c", 2.2, 4, 2);
       glow.position.copy(local(dx, 2.3, 0.7));
       // A fill for the portal only: the lower tiers drop it (budget.ts).
       glow.userData.minor = true;
@@ -668,21 +672,32 @@ export async function buildStreet(assets: Assets, scene: Scene, signal: AbortSig
   // Concrete 電柱 with their arms, insulators, transformers and the overhead
   // wiring and service drops, merged per material (poles.ts).
   root.add(utilityPoles({ normalMap: sf.grey_plaster_02.normalMap }));
+  // Enamel shade with a rolled lip and an opal diffuser below it. Both
+  // profiles share the pole arm's axis and stay clear of the spotlight.
+  const shade = new LatheGeometry([
+    new Vector2(0, -0.14), new Vector2(0.21, -0.14), new Vector2(0.22, -0.13),
+    new Vector2(0.22, -0.115), new Vector2(0.18, -0.105), new Vector2(0.085, -0.06),
+    new Vector2(0.045, -0.045), new Vector2(0.045, 0.03), new Vector2(0, 0.03),
+  ], 20);
+  const diffuser = new LatheGeometry([
+    new Vector2(0, -0.25), new Vector2(0.07, -0.24), new Vector2(0.12, -0.21),
+    new Vector2(0.145, -0.17), new Vector2(0.145, -0.135),
+  ], 20);
+  const lampColor = new Color("#ffd19a");
+  const opal = new MeshBasicMaterial({ color: lampColor.clone().multiplyScalar(5.6) });
   for (const [x, z] of POLES) {
     // A street lamp on an arm, reaching over the lane from the pole's bracket.
     const arm = new Mesh(new CylinderGeometry(0.025, 0.025, 1.1), darkMetal);
     arm.rotation.z = Math.PI / 2;
     arm.position.set(x - Math.sign(x) * 0.55, LAMP_Y, z);
     root.add(shadowed(arm));
-    const head = new Mesh(new BoxGeometry(0.42, 0.08, 0.2), darkMetal);
-    head.position.set(x - Math.sign(x) * 1.1, LAMP_Y - 0.04, z);
-    root.add(head);
-    const lens = new Mesh(new PlaneGeometry(0.36, 0.14), new MeshBasicMaterial({ color: new Color(4, 4.2, 4.6) }));
-    lens.rotation.x = Math.PI / 2;
-    lens.position.set(head.position.x, 4.015, z);
-    root.add(lens);
-    const lamp = new SpotLight("#dfe8ff", 32, 16, 1.0, 0.75, 1.6);
-    lamp.position.set(head.position.x, 3.98, z);
+    const head = new Mesh(shade, darkMetal);
+    head.position.set(x - Math.sign(x) * 1.1, LAMP_Y, z);
+    const lens = new Mesh(diffuser, opal);
+    lens.position.copy(head.position);
+    root.add(head, lens);
+    const lamp = new SpotLight(lampColor, 43, 16, 1.0, 0.75, 1.6);
+    lamp.position.set(head.position.x, LAMP_Y - 0.27, z);
     lamp.target.position.set(head.position.x * 0.2, 0, z);
     halos.push(lamp);
     lamp.castShadow = true;
@@ -1011,5 +1026,5 @@ export async function buildStreet(assets: Assets, scene: Scene, signal: AbortSig
   }
 
   await checkpoint();
-  return { root, screens, obstacles, update, setWeather, transient: [rain.lines, plume.mesh, drip.mesh, reflector], fill, halos };
+  return { root, screens, obstacles, update, footfall, setWeather, transient: [rain.lines, plume.mesh, drip.mesh, reflector], fill, halos };
 }

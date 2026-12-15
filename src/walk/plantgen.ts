@@ -520,6 +520,7 @@ float plantGust(float t, vec3 p) {
 `;
 
 const TRANSLUCENCY = /* glsl */ `
+#define STREET_TRANSMISSION
 vec3 leafTransmit = vec3(0.0);
 // Light through the leaf: a wrapped diffuse lobe from behind (the normal is
 // already flipped toward the eye), stronger when the light is right behind it.

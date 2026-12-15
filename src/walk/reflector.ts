@@ -37,6 +37,7 @@ import {
   Vector4,
   Matrix4,
   type MeshStandardMaterial,
+  type CanvasTexture,
   type Texture,
 } from "three";
 import { Reflector } from "three/examples/jsm/objects/Reflector.js";
@@ -152,6 +153,9 @@ const CROWN = 0.035;
 const CROWN_HALF = 2.7;
 /** Puddle-mask gain on the crown and near the gutters. */
 const CROWN_WATER = [0.82, 1.1];
+const CROWN_RANGE = [0.6, 2.4];
+const POOL_RANGE = [0.35, 0.6];
+const STEP_LIFE = 1.1;
 /** Wheel tracks: |x| of their centre and their Gaussian half-width, metres. */
 const TRACK_X = 0.78;
 const TRACK_W = 0.24;
@@ -498,7 +502,7 @@ export function floorReflection(width: number, depth: number, resolution: number
 
 export interface Wetness {
   /** Mask over the whole road, white where water stands. */
-  puddles: Texture;
+  puddles: CanvasTexture;
   /** World rectangle the mask covers: minX, minZ, sizeX, sizeZ. */
   rect: Vector4;
   /** How damp the dry parts are, 0..1. */
@@ -508,8 +512,32 @@ export interface Wetness {
   intensity: { value: number };
 }
 
-/** Teach a standard material to blend in the reflector's target and to pool water. */
-export function reflective(material: MeshStandardMaterial, reflector: Reflector, strength: number, wet: Wetness): void {
+/** Sample the same road mask as the shader, without reading pixels during play.
+ * The sole spans several stones, so ignore the fragment-scale height variation. */
+function waterUnderfoot({ puddles, rect }: Wetness) {
+  const canvas = puddles.image as HTMLCanvasElement;
+  const { width, height } = canvas;
+  const pixels = canvas.getContext("2d")!.getImageData(0, 0, width, height).data;
+  function smooth(value: number, range: number[]) {
+    const t = Math.max(0, Math.min(1, (value - range[0]) / (range[1] - range[0])));
+    return t * t * (3 - 2 * t);
+  }
+  return (x: number, z: number) => {
+    const u = (x - rect.x) / rect.z;
+    const v = (z - rect.y) / rect.w;
+    if (u < 0 || u >= 1 || v < 0 || v >= 1) return 0;
+    const row = puddles.flipY ? height - 1 - Math.floor(v * height) : Math.floor(v * height);
+    const mask = pixels[4 * (row * width + Math.floor(u * width))] / 255;
+    const edge = smooth(Math.abs(x), CROWN_RANGE);
+    return smooth(mask * (CROWN_WATER[0] + edge * (CROWN_WATER[1] - CROWN_WATER[0])), POOL_RANGE);
+  };
+}
+
+/** Install the road shader and return the footfall handler for this surface. */
+export function reflective(material: MeshStandardMaterial, reflector: Reflector, strength: number, wet: Wetness) {
+  const depth = waterUnderfoot(wet);
+  // World XZ, impact time and strength. Reuse slots even at running pace.
+  const steps = Array.from({ length: 4 }, () => new Vector4(0, 0, -STEP_LIFE, 0));
   const uniforms = (reflector.material as unknown as { uniforms: { textureMatrix: { value: Matrix4 } } }).uniforms;
   const texture: Texture = reflector.getRenderTarget().texture;
   wet.puddles.colorSpace = NoColorSpace;
@@ -535,6 +563,7 @@ export function reflective(material: MeshStandardMaterial, reflector: Reflector,
     shader.uniforms.damp = { value: wet.damp };
     shader.uniforms.rainTime = wet.time;
     shader.uniforms.rainIntensity = wet.intensity;
+    shader.uniforms.footfalls = { value: steps };
     shader.vertexShader = shader.vertexShader
       .replace("#include <common>", "#include <common>\nuniform mat4 reflMatrix;\nvarying vec4 vReflUv;\nvarying vec2 vWorldXZ;")
       .replace(
@@ -554,6 +583,7 @@ export function reflective(material: MeshStandardMaterial, reflector: Reflector,
         uniform float damp;
         uniform float rainTime;
         uniform float rainIntensity;
+        uniform vec4 footfalls[${steps.length}];
         varying vec4 vReflUv;
         ${RAIN_GLSL}
         ${ROAD_GLSL}
@@ -567,7 +597,7 @@ export function reflective(material: MeshStandardMaterial, reflector: Reflector,
         float roadFoot = length(fwidth(vWorldXZ));
         float roadX = abs(vWorldXZ.x);
         // 0 on the crown, 1 down by the gutters.
-        float crownEdge = smoothstep(0.6, 2.4, roadX);
+        float crownEdge = smoothstep(${glsl(CROWN_RANGE[0])}, ${glsl(CROWN_RANGE[1])}, roadX);
         float track = (roadX - ${glsl(TRACK_X)}) / ${glsl(TRACK_W)};
         track = exp(-track * track);
         // Water runs off the crown and gathers low; the ruts hold a little too.
@@ -670,7 +700,7 @@ export function reflective(material: MeshStandardMaterial, reflector: Reflector,
         // surface, low points hold water just past the edge.
         float wetShallow = 1.0 - smoothstep(0.4, 0.85, wetMask);
         float wetLevel = wetMask - ${glsl(MARGIN_POKE)} * wetHeight * wetShallow;
-        float puddle = smoothstep(0.35, 0.6, wetLevel);
+        float puddle = smoothstep(${glsl(POOL_RANGE[0])}, ${glsl(POOL_RANGE[1])}, wetLevel);
         // Water soaked into the asphalt just outside the waterline.
         float wetRim = smoothstep(${glsl(RIM_START)}, 0.38, wetLevel) * (1.0 - puddle);
         // Run-off streaming along the foot of each wall, toward -z.
@@ -736,6 +766,7 @@ export function reflective(material: MeshStandardMaterial, reflector: Reflector,
         // Flow ripples are ~1/FLOW_SCALE across; fade them as they go sub-pixel.
         float flowFade = 1.0 - smoothstep(0.3, 0.9, rainFootprint * ${glsl(FLOW_SCALE[0])});
         vec3 rainNormalDelta = vec3(0.0);
+        vec2 stepSlope = vec2(0.0);
         // Waterline: a line a pixel or two wide (a few mm up close) where the water
         // level crosses the puddle threshold, faded out once pixels get coarse.
         float meniscus = 1.0 - smoothstep(0.0, max(fwidth(wetLevel) * 1.2, 0.004), abs(wetLevel - 0.43));
@@ -753,9 +784,23 @@ export function reflective(material: MeshStandardMaterial, reflector: Reflector,
           vec2 slope = flowNoise.yz * (${glsl(FLOW_SLOPE)} * gutter * flowFade);
           float ringWeight = rainIntensity * puddle * rainFade;
           if (ringWeight > 0.001) slope += rainRings(vWorldXZ) * ringWeight;
+          // Footfalls can disturb standing water long after rain stops.
+          if (rainTime - footfalls[0].z < ${glsl(STEP_LIFE)} && puddle > 0.0 && roadFoot < 0.06) {
+            for (int i = 0; i < ${steps.length}; ++i) {
+              vec4 hit = footfalls[i];
+              float age = rainTime - hit.z;
+              if (age >= ${glsl(STEP_LIFE)}) break;
+              vec2 offset = vWorldXZ - hit.xy;
+              if (dot(offset, offset) < 1.44) {
+                stepSlope += rainRing(offset, age, ${glsl(STEP_LIFE)}, 0.95, 48.0, 0.21, 420.0, 42.0, 0.12)
+                  * hit.w * puddle * (1.0 - smoothstep(0.018, 0.06, roadFoot));
+              }
+            }
+          }
           float pitWeight = rainIntensity * damp * mix(1.0, ${glsl(PIT_IN_PUDDLE)}, puddle) * pitFade;
           if (pitWeight > 0.001) slope += rainPits(vWorldXZ) * pitWeight;
           // Height field normal is (-dh/dx, 1, -dh/dz); the road faces straight up.
+          slope += stepSlope;
           rainNormalDelta = mat3(viewMatrix) * vec3(-slope.x, 0.0, -slope.y);
           normal = normalize(normal + rainNormalDelta);
         }`,
@@ -820,6 +865,9 @@ export function reflective(material: MeshStandardMaterial, reflector: Reflector,
           float gloss = pow(1.0 - saturate(roughnessFactor), 2.0);
           // Tilted water on the ring slopes catches more of the mirrored lights.
           float glint = 1.0 + clamp(length(rainNormalDelta) * ${glsl(RING_GLINT)}, 0.0, 0.6);
+          // At steep viewing angles the sky reflection is weak. Let the
+          // displaced water concentrate that light along the wave fronts.
+          glint += (1.0 - grazing) * min(1.6, 14.0 * length(stepSlope));
           // Oil: a thin film on a few puddles, mostly near the gutters, tinting the
           // reflection with interference colours that show at grazing angles.
           if (puddle > 0.01) {
@@ -849,4 +897,13 @@ export function reflective(material: MeshStandardMaterial, reflector: Reflector,
       );
   };
   material.customProgramCacheKey = () => "wet-asphalt-rain";
+  return (x: number, z: number) => {
+    const water = depth(x, z);
+    if (water > 0) {
+      // Newest first lets every fragment stop at the first expired ring.
+      for (let i = steps.length - 1; i > 0; i--) steps[i].copy(steps[i - 1]);
+      steps[0].set(x, z, wet.time.value, water);
+    }
+    return water;
+  };
 }

@@ -11,7 +11,7 @@
   } from "postprocessing";
   import { onMount, untrack } from "svelte";
   import { CubeCamera, HalfFloatType, PerspectiveCamera, PMREMGenerator, Raycaster, Vector3, WebGLCubeRenderTarget, WebGLRenderTarget, type Mesh, type Object3D, type Texture, type WebGLRenderer } from "three";
-  import { installProbes, probeUniforms, useProbeTexture } from "./probes";
+  import { installDirectLights, installProbes, probeTexture, probeUniforms, useProbeTexture } from "./probes";
   import { PathTracer } from "./gpt";
   import { galleryDetail } from "./gallery";
   import { FilmEffect } from "./film";
@@ -35,6 +35,7 @@
 
   interface Props {
     street: Street;
+    light: Uint16Array | null;
     player: Player;
     /** Whether the player has entered (pointer lock or touch). Input is ignored otherwise. */
     active: boolean;
@@ -43,7 +44,7 @@
     /** Called once the scene's shaders are compiled and it can be shown. */
     onReady?: () => void;
   }
-  let { street, player, active, intensity, onFocus, onReady }: Props = $props();
+  let { street, light, player, active, intensity, onFocus, onReady }: Props = $props();
   const lab = untrack(() => street);
 
   const { renderer: raw, scene, size, renderStage } = useThrelte();
@@ -65,22 +66,12 @@
   };
   camera.rotation.order = "YXZ";
 
-  // The night sky (sky.ts): a rain-cloud deck lit from below by the city.
-  // Its dome is the visible backdrop (it covers every pixel, so the scene
-  // needs no background texture). Rendered once into a cube map and
-  // prefiltered, the same sky is the ambient light and reflections until the
-  // street captures land; rendered to an equirect, it is the GI tracer's sky.
-  const sky = cloudSky();
-  // The sky's ambient weight relative to the dome's own radiance. Chosen so
-  // the fill keeps the luminance the former dusk HDR gave (0.16 and 0.2
-  // times that map), so exposure and the bounce light's balance are unchanged
-  // (checked with a full offline bake: mean probe radiance within 1%).
-  const SKY_ENV = 14;
-  const SKY_BAKE = 17.5;
+  // The visible sky, initial reflections and traced bounce share HDR radiance.
+  const sky = cloudSky(renderer);
+  const SKY_ENV = 1.0;
+  const SKY_BAKE = 1.45;
   const pmrem = new PMREMGenerator(renderer);
-  const skyCube = sky.renderCube(renderer);
-  const envTarget = pmrem.fromCubemap(skyCube.texture);
-  skyCube.dispose();
+  const envTarget = pmrem.fromCubemap(sky.cube);
   scene.environment = envTarget.texture;
   scene.environmentIntensity = SKY_ENV;
 
@@ -95,23 +86,26 @@
   scene.add(sky.mesh, skyline.group, junction.group, people.group);
   let skyClock = 0;
 
-  // Bounce light, path-traced into the probes with WebGPU over the first
-  // seconds (gpt.ts), replaces the flat sky fill wherever it can run; a
-  // browser without WebGPU (or without an adapter) keeps the fill. The
-  // tracer reads the scene and its lights now, as designed, before the light
-  // and detail budgets below change them.
+  // Both paths use the same half-float field. The fallback must collect
+  // geometry before the light and detail budgets change its visibility.
   installProbes(lab.root);
-  const gi = giEnabled && PathTracer.available()
-    ? new PathTracer(renderer, lab.root, { skip: lab.transient, sky: { texture: sky.renderEquirect(renderer), turn: 0, scale: SKY_BAKE } })
+  installDirectLights(junction.group);
+  installDirectLights(people.group);
+  const baked = untrack(() => light && probeTexture(light));
+  const gi = !baked && giEnabled && PathTracer.available()
+    ? new PathTracer(renderer, lab.root, { skip: lab.transient, sky: { texture: sky.renderEquirect(), turn: 0, scale: SKY_BAKE } })
     : null;
-  if (gi) {
+  if (baked || gi) {
     // Kept for a tracer that cannot run (then the flat fill returns).
     const fill = lab.fill.intensity;
     lab.fill.intensity = 0;
     // A little under unity: the traced light is the only ambient, and the
     // lane should fall to near black away from its lamps and signs.
     probeUniforms.probeGain.value = 0.75;
-    void gi.firstLight.then((ok) => {
+    if (baked) {
+      useProbeTexture(baked);
+      console.info("walk: baked indirect lighting");
+    } else if (gi) void gi.firstLight.then((ok) => {
       if (ok) useProbeTexture(gi.atlas);
       else {
         lab.fill.intensity = fill;
@@ -239,7 +233,7 @@
     // Restrained, as tokyo-platform's ~0.1 weight: only HDR sources bloom.
     new BloomEffect({ intensity: 0.22, luminanceThreshold: 1.0, luminanceSmoothing: 0.25, mipmapBlur: true, radius: 0.6 }),
     // Tone curve, grade, lens and grain, after tokyo-platform's film pass.
-    new FilmEffect({ exposure: 1.0, saturation: 0.88 }),
+    new FilmEffect({ exposure: 1.0, saturation: 0.98 }),
   );
   composer.addPass(filmPass);
   // Anti-aliasing for the tiers without MSAA, on the tone-mapped image (the
@@ -410,6 +404,10 @@
       skyline.dispose();
       envTarget.dispose();
       gi?.dispose();
+      baked?.dispose();
+      probeUniforms.probeField.value = null;
+      probeUniforms.probeOn.value = 0;
+      probeUniforms.probeGain.value = 1;
       for (const c of captures) c.texture.dispose();
       pmrem.dispose();
     };
@@ -432,7 +430,7 @@
     previewElapsed = 0;
     refresh = false;
     const dt = Math.min(frameDelta, active ? 0.05 : 0.1);
-    if (active) player.update(dt, lab.obstacles);
+    if (active) player.update(dt, lab.obstacles, lab.footfall);
     camera.position.set(player.eyeX, player.eyeY, player.eyeZ);
     camera.rotation.set(player.viewPitch, player.viewYaw, player.roll);
     camera.updateMatrixWorld();

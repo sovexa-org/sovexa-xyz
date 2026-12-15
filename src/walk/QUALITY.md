@@ -1,6 +1,6 @@
 # /walk/ quality targets: the shared source of truth
 
-This file is what every change to the night lane is judged against. The rule
+This file is what every change to the dusk lane is judged against. The rule
 of thumb: a change is done when the evaluation views look better side by side
 than they did before it. A change that only builds is not done.
 
@@ -16,6 +16,11 @@ than they did before it. A change that only builds is not done.
 | Real pedestrians | Natural gait, weight and silhouette matter more than face detail. Clothing type must read at 5 to 15 m. |
 
 ## Quality targets
+
+The default is just after rain. Check the warm cloud edges above the wires,
+cool skylight in the puddles and warm lamps at the doors. Turn around to
+inspect the tree canopy and passing headlights. Test active rain separately
+using the weather control, which remembers the previous selection.
 
 1. **Light:** no area looks evenly flat-lit. Every lit surface has a source you
    can point to, and the GI bake is current with the geometry.
@@ -96,7 +101,7 @@ Asset audit (after v38):
 | Sky and environment | 1.3 MB HDR + JPG | done: sky.ts, verified within 3% of the photo |
 | Street surfaces | 6.1 MB photo PBR | done: surfaces.ts, all five verified; the asphalt has pooling zones, aggregate patches and the long crack (slope 0.18 vs the scan's 0.19) |
 | Props | 15 MB scanned glTF | done: plantgen.ts and propgen.ts, verified in side by sides; prop triangles 556k to 286k, draws -40; the bag film is now a physical material (a clearcoat skin on the creased normal, anisotropy round the bag's axis): crinkle glints 0.8% to 1.9% of its pixels, mean +31%, closer to the scan though still smoother in silhouette. Leaf translucency now also takes the indirect light at the leaf's back (the probe volume; the reflection capture and sky fill without GI): leaf greens +10% with GI, +7% without |
-| Indirect light | offline path tracer, shipped as light.bin | done: gpt.ts and bvh.ts trace with WebGPU compute at runtime, progressively (flat fill without WebGPU); the WebGL tracer before it was within 0.2% of the old bake, and this matches that tracer to float rounding |
+| Indirect light | offline path tracer, shipped as light.bin | High-quality WebGPU bake shipped as probes.bin, with progressive tracing as a fallback |
 | People | 3 MB scanned human | kept: photoreal humans were asked for, and procedural ones don't reach it yet |
 
 ## Open deficiencies (update after every review)
@@ -192,6 +197,21 @@ SwiftShader frames really are slow.
 
 Passed: no NaN or black areas in any tier, no shader or page errors, collision
 slides cleanly, head bob is subtle, and people keep clear of the player.
+
+### Baked indirect light
+
+Run `npm run bake:walk` after changing street sources and before building
+for release. Use a WebGPU-capable Chromium with Playwright, setting
+`CHROMIUM_PATH` to the browser executable if needed. Keep the resulting
+`public/walk/probes.bin` with the scene. The first 64 bytes are a hex
+SHA-256 fingerprint of the walk TypeScript and Svelte sources. The rest
+is the converged High atlas in RGBA16F, with six lobes per probe.
+
+Production fetches the atlas while generating surfaces and building the
+street. A matching atlas skips sky readback, BVH construction and tracing,
+including on devices without WebGPU. A missing, stale, truncated or late
+atlas uses the live path below, as do development and baking. Safe levels
+1 and 2 and `?gi=0` skip both paths.
 
 ### Runtime GI: the WebGPU path tracer (gpt.ts, bvh.ts, lightscene.ts)
 

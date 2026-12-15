@@ -78,10 +78,11 @@ export function blockDecal(address: string, instruction: string): CanvasTexture 
   ctx.fillStyle = "#ecebe4";
   ctx.font = `500 64px ${FONT}`;
   ctx.globalAlpha = 0.7;
-  ctx.fillText(address, 70, 140);
+  const innerWidth = canvas.width - 140;
+  ctx.fillText(address, 70, 140, innerWidth);
   ctx.globalAlpha = 1;
   ctx.font = `500 120px ${FONT}`;
-  ctx.fillText(instruction, 70, 290);
+  ctx.fillText(instruction, 70, 290, innerWidth);
   wear(ctx, canvas.width, canvas.height, 0.012);
   texture.needsUpdate = true;
   return texture;

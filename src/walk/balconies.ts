@@ -31,7 +31,6 @@
  * balcony volumes (0..1 m out from the wall) or within 0.5 m of the wall
  * under hoods, and above y = 3 m. */
 import {
-  BoxGeometry,
   BufferGeometry,
   CatmullRomCurve3,
   Color,
@@ -53,6 +52,8 @@ import {
   Vector3,
 } from "three";
 import { mergeGeometries, mergeVertices } from "three/examples/jsm/utils/BufferGeometryUtils.js";
+import { boxPart, rodPart } from "./batchParts";
+import { roomLighting } from "./interior";
 import { LOTS, STREET, type Lot } from "./layout";
 import { wet } from "./wetFilm";
 
@@ -114,22 +115,6 @@ function stream(seed: number) {
   return () => ((s = (s * 9301 + 49297) % 233280) / 233280);
 }
 
-const WARM = ["#ffbf73", "#ffbf73", "#ffcb8a"];
-const COOL = ["#dbe8ff", "#eef0f2", "#f3efe6", "#e2f1e4"];
-
-/** interior.ts roomWindow's choices for a seed: dark, or mode and lamp. */
-function room(seed: number): { mode: number; lamp: string } | null {
-  const rand = stream(seed * 7919 + 104729);
-  const kind = rand();
-  if (kind < 0.32) return null;
-  const mode = kind < 0.55 ? 0 : kind < 0.8 ? 1 : 2;
-  for (let k = 0; k < 5; k++) rand(); // shader seed, depth, wall, curtain, wall tint
-  const cool = mode === 1 || (mode === 0 && rand() < 0.2);
-  const pick = rand();
-  const lamp = mode === 2 ? "#dbe8ff" : cool ? COOL[Math.floor(pick * COOL.length)] : WARM[Math.floor(pick * WARM.length)];
-  return { mode, lamp };
-}
-
 /** Where street.ts put its balconies, windows and AC units: a replay of
  * buildStreet's seeded stream through the LOTS loop. */
 export function upperFloorSurvey(): LotSite[] {
@@ -175,7 +160,7 @@ export function upperFloorSurvey(): LotSite[] {
         const x = -L / 2 + (L / count) * (i + 0.5);
         const w = balc ? 1.5 : 1.2, h = balc ? 2.05 : 1.1;
         const y = balc ? f * FLOOR + 0.16 + h / 2 + 0.02 : f * FLOOR + 1.45;
-        const r = room(Math.floor(rand() * 100000));
+        const r = roomLighting(Math.floor(rand() * 100000));
         const grille = !balc && (f === 1 ? rand() < 0.6 : rand() < 0.2);
         const hood = !balc && masonry && rand() < 0.45;
         if (r && rand() < 0.25) rand();
@@ -251,7 +236,7 @@ const V = (x: number, y: number, z: number) => new Vector3(x, y, z);
 /** A cylinder from a to b. */
 function rod(a: Vector3, b: Vector3, r: number, seg = 6): BufferGeometry {
   const d = new Vector3().subVectors(b, a);
-  const g = new CylinderGeometry(r, r, d.length(), seg, 1, true);
+  const g = rodPart(r, d.length(), seg, true);
   const q = new Quaternion().setFromUnitVectors(new Vector3(0, 1, 0), d.clone().normalize());
   g.applyMatrix4(new Matrix4().compose(a.clone().addScaledVector(d, 0.5), q, new Vector3(1, 1, 1)));
   return g;
@@ -260,7 +245,7 @@ function rod(a: Vector3, b: Vector3, r: number, seg = 6): BufferGeometry {
 /** A box whose local y axis runs from a to b. */
 function strut(a: Vector3, b: Vector3, w: number, d: number): BufferGeometry {
   const dir = new Vector3().subVectors(b, a);
-  const g = new BoxGeometry(w, dir.length(), d);
+  const g = boxPart(w, dir.length(), d);
   const q = new Quaternion().setFromUnitVectors(new Vector3(0, 1, 0), dir.clone().normalize());
   g.applyMatrix4(new Matrix4().compose(a.clone().addScaledVector(dir, 0.5), q, new Vector3(1, 1, 1)));
   return g;
@@ -415,7 +400,7 @@ function overBar(b: Batch, c: ClothCtx, cx: number, py: number, pz: number, w: n
   );
   b.add("cloth", g, undefined, undefined, { top: py, phase: rng() * 6.28, back: c.back });
   // Two pegs.
-  for (const s of [-1, 1]) b.add("plastic", new BoxGeometry(0.012, 0.055, 0.03), pickOf(rng, PEGS), T(cx + s * w * 0.34, py + 0.005, pz));
+  for (const s of [-1, 1]) b.add("plastic", boxPart(0.012, 0.055, 0.03), pickOf(rng, PEGS), T(cx + s * w * 0.34, py + 0.005, pz));
 }
 
 /** A wire hanger hooked over a bar along x at (py, pz), its shoulders
@@ -472,17 +457,17 @@ function pinchHanger(b: Batch, c: ClothCtx, cx: number, py: number, pz: number, 
   b.add("plastic", rod(V(cx, py - 0.02, pz), V(cx, fy + 0.02, zc), 0.0045, 4), frame);
   b.add("plastic", new CylinderGeometry(0.01, 0.01, 0.03, 6), frame, T(cx, fy + 0.012, zc));
   for (const s of [-1, 1]) {
-    b.add("plastic", new BoxGeometry(fw, 0.012, 0.012), frame, T(cx, fy, zc + s * fd / 2));
-    b.add("plastic", new BoxGeometry(0.012, 0.012, fd), frame, T(cx + s * fw / 2, fy, zc));
+    b.add("plastic", boxPart(fw, 0.012, 0.012), frame, T(cx, fy, zc + s * fd / 2));
+    b.add("plastic", boxPart(0.012, 0.012, fd), frame, T(cx + s * fw / 2, fy, zc));
   }
-  b.add("plastic", new BoxGeometry(fw, 0.01, 0.01), frame, T(cx, fy, zc));
-  b.add("plastic", new BoxGeometry(0.01, 0.01, fd), frame, T(cx, fy, zc));
+  b.add("plastic", boxPart(fw, 0.01, 0.01), frame, T(cx, fy, zc));
+  b.add("plastic", boxPart(0.01, 0.01, fd), frame, T(cx, fy, zc));
   const pegs = 6;
   for (const s of [-1, 1]) {
     const pz2 = zc + s * fd / 2;
     for (let k = 0; k < pegs; k++) {
       const px = cx - fw / 2 + 0.035 + k * ((fw - 0.07) / (pegs - 1));
-      b.add("plastic", new BoxGeometry(0.01, 0.04, 0.016), frame, T(px, fy - 0.026, pz2));
+      b.add("plastic", boxPart(0.01, 0.04, 0.016), frame, T(px, fy - 0.026, pz2));
       if (rng() > fill) continue;
       const kind = rng();
       const col = new Color(pickOf(rng, SMALLS));
@@ -577,7 +562,7 @@ function rolledSudare(b: Batch, cx: number, w: number, y: number, z: number, hoo
   for (const s of [-1, 1]) {
     const x = cx + s * (w / 2 - 0.15);
     b.add("matte", bent([V(x, hookY, z), V(x, y + r + 0.01, z + r + 0.004), V(x, y, z + r + 0.006), V(x, y - r - 0.006, z), V(x, y, z - r - 0.006), V(x, y + r + 0.01, z - r - 0.004), V(x, hookY, z)], 0.0035, 20, 4), "#d8cfb8");
-    b.add("metal", new BoxGeometry(0.02, 0.025, 0.02), "#6d7076", T(x, hookY - 0.012, z));
+    b.add("metal", boxPart(0.02, 0.025, 0.02), "#6d7076", T(x, hookY - 0.012, z));
   }
 }
 
@@ -593,9 +578,9 @@ function loweredSudare(b: Batch, cx: number, w: number, top: number, drop: numbe
     (u, v) => col.clone().multiplyScalar(0.55 + 0.2 * noise(u * 2, v * slats * 0.5, seed) + 0.08 * ((Math.round(v * slats) & 1) ? 1 : -1)),
   );
   b.add("matte", g);
-  b.add("matte", new BoxGeometry(w + 0.04, 0.03, 0.025), col.clone().multiplyScalar(0.45), T(cx, top, z));
+  b.add("matte", boxPart(w + 0.04, 0.03, 0.025), col.clone().multiplyScalar(0.45), T(cx, top, z));
   b.add("matte", new CylinderGeometry(0.012, 0.012, w, 8, 1, true), col.clone().multiplyScalar(0.5), T(cx, top - drop, z + 0.025, 0, 0, Math.PI / 2));
-  for (const s of [-1, 1]) b.add("metal", new BoxGeometry(0.02, 0.03, 0.02), "#6d7076", T(cx + s * (w / 2 - 0.08), top + 0.025, z));
+  for (const s of [-1, 1]) b.add("metal", boxPart(0.02, 0.03, 0.02), "#6d7076", T(cx + s * (w / 2 - 0.08), top + 0.025, z));
 }
 
 const POT = new LatheGeometry([new Vector2(0, 0), new Vector2(0.78, 0), new Vector2(0.86, 0.06), new Vector2(1, 0.88), new Vector2(1.06, 0.9), new Vector2(1.06, 1), new Vector2(0.96, 1)], 12);
@@ -609,12 +594,14 @@ function pot(b: Batch, x: number, y: number, z: number, r: number, h: number, rn
   return y + h * 0.93;
 }
 
+// Weld once before the per-plant displacement and normal calculation.
+const FOLIAGE = mergeVertices(new IcosahedronGeometry(1, 1).deleteAttribute("normal").deleteAttribute("uv"));
+
 /** A lumpy ball of foliage. */
 function blob(b: Batch, x: number, y: number, z: number, r: number, rng: Rng, color?: string): void {
-  let g: BufferGeometry = new IcosahedronGeometry(1, 1);
-  g.deleteAttribute("normal");
-  g.deleteAttribute("uv");
-  g = mergeVertices(g);
+  const g = new BufferGeometry();
+  g.setIndex(FOLIAGE.index);
+  g.setAttribute("position", FOLIAGE.attributes.position.clone());
   const pos = g.attributes.position, seed = rng() * 100;
   const base = new Color(color ?? pickOf(rng, GREENS));
   const col = new Float32Array(pos.count * 3);
@@ -717,34 +704,34 @@ function broom(b: Batch, x: number, floor: number, rng: Rng): void {
   b.add("plastic", new CylinderGeometry(0.016, 0.016, 0.03, 6), "#e8e3d6", new Matrix4().compose(top, new Quaternion().setFromUnitVectors(V(0, 1, 0), dir), V(1, 1, 1)));
   const q = new Quaternion().setFromUnitVectors(V(0, 1, 0), dir);
   const head = new Matrix4().compose(base.clone().addScaledVector(dir, 0.06), q, V(1, 1, 1));
-  b.add("plastic", new BoxGeometry(0.26, 0.04, 0.05), "#d9d2c3", head);
-  b.add("matte", new BoxGeometry(0.25, 0.09, 0.04).translate(0, -0.06, 0), "#8b6f4a", head);
+  b.add("plastic", boxPart(0.26, 0.04, 0.05), "#d9d2c3", head);
+  b.add("matte", boxPart(0.25, 0.09, 0.04).translate(0, -0.06, 0), "#8b6f4a", head);
 }
 
 /** A twin-tub-sized washing machine on its tray, under a grey cover. */
 function washer(b: Batch, x: number, floor: number, tapX: number, rng: Rng): void {
   const z = 0.4;
-  b.add("plastic", new BoxGeometry(0.66, 0.06, 0.62), "#e4e2dc", T(x, floor + 0.03, z));
-  b.add("plastic", new BoxGeometry(0.56, 0.5, 0.54), "#ecebe6", T(x, floor + 0.31, z));
+  b.add("plastic", boxPart(0.66, 0.06, 0.62), "#e4e2dc", T(x, floor + 0.03, z));
+  b.add("plastic", boxPart(0.56, 0.5, 0.54), "#ecebe6", T(x, floor + 0.31, z));
   // The cover: a little loose, draped over the top two-thirds.
-  b.add("matte", new BoxGeometry(0.59, 0.58, 0.57), pickOf(rng, ["#8f959a", "#b0b4b6", "#6f7b86"]), T(x, floor + 0.82, z, 0, (rng() - 0.5) * 0.04, 0));
-  b.add("matte", new BoxGeometry(0.6, 0.06, 0.58), "#5e6468", T(x, floor + 0.56, z));
+  b.add("matte", boxPart(0.59, 0.58, 0.57), pickOf(rng, ["#8f959a", "#b0b4b6", "#6f7b86"]), T(x, floor + 0.82, z, 0, (rng() - 0.5) * 0.04, 0));
+  b.add("matte", boxPart(0.6, 0.06, 0.58), "#5e6468", T(x, floor + 0.56, z));
   // Supply hose from a tap on the wall.
-  b.add("metal", new BoxGeometry(0.05, 0.08, 0.08), "#c9ccd0", T(tapX, floor + 1.25, 0.04));
+  b.add("metal", boxPart(0.05, 0.08, 0.08), "#c9ccd0", T(tapX, floor + 1.25, 0.04));
   b.add("matte", bent([V(tapX, floor + 1.21, 0.08), V(tapX, floor + 1.12, 0.14), V((tapX + x) / 2, floor + 1.0, 0.2), V(x, floor + 0.9, 0.22)], 0.01, 10, 5), "#c9ccd0");
 }
 
 function storageBox(b: Batch, x: number, floor: number, rng: Rng): void {
   const lid = pickOf(rng, ["#6c8fb0", "#d9d6cf", "#7f9a77"]);
-  b.add("plastic", new BoxGeometry(0.62, 0.34, 0.36), "#c9c7c0", T(x, floor + 0.17, 0.7));
-  b.add("plastic", new BoxGeometry(0.64, 0.04, 0.38), lid, T(x, floor + 0.36, 0.7));
+  b.add("plastic", boxPart(0.62, 0.34, 0.36), "#c9c7c0", T(x, floor + 0.17, 0.7));
+  b.add("plastic", boxPart(0.64, 0.04, 0.38), lid, T(x, floor + 0.36, 0.7));
 }
 
 /** A long planter hooked on the inside of the railing. */
 function railPlanter(b: Batch, x: number, top: number, rng: Rng): void {
   const w = range(rng, 0.5, 0.65);
-  b.add("plastic", new BoxGeometry(w, 0.15, 0.17), pickOf(rng, ["#8a4a32", "#e6e3da", "#4a4f55"]), T(x, top - 0.1, 0.83));
-  for (const s of [-1, 1]) b.add("metal", new BoxGeometry(0.03, 0.05, 0.16), "#3b3e44", T(x + s * w * 0.35, top + 0.01, 0.9));
+  b.add("plastic", boxPart(w, 0.15, 0.17), pickOf(rng, ["#8a4a32", "#e6e3da", "#4a4f55"]), T(x, top - 0.1, 0.83));
+  for (const s of [-1, 1]) b.add("metal", boxPart(0.03, 0.05, 0.16), "#3b3e44", T(x + s * w * 0.35, top + 0.01, 0.9));
   const n = Math.max(2, Math.round(w / 0.16));
   for (let k = 0; k < n; k++) {
     const bx = x - w / 2 + (k + 0.5) * (w / n);
@@ -768,7 +755,7 @@ function dish(b: Batch, c: Vector3, yaw: number, rng: Rng): void {
   const down = new Vector3(0, -1, 0).projectOnPlane(dir).normalize();
   const rim = c.clone().addScaledVector(down, 0.19);
   b.add("metal", rod(rim, focus, 0.007, 5), "#bfc2c6");
-  b.add("plastic", new BoxGeometry(0.05, 0.05, 0.09), "#d8d6cf", new Matrix4().compose(focus, q.clone().multiply(new Quaternion().setFromEuler(new Euler(Math.PI / 2, 0, 0))), V(1, 1, 1)));
+  b.add("plastic", boxPart(0.05, 0.05, 0.09), "#d8d6cf", new Matrix4().compose(focus, q.clone().multiply(new Quaternion().setFromEuler(new Euler(Math.PI / 2, 0, 0))), V(1, 1, 1)));
   b.add("matte", rod(focus, rim.clone().addScaledVector(down, 0.05), 0.004, 4), "#141414");
 }
 
@@ -778,23 +765,23 @@ function hungAircon(b: Batch, x: number, ceil: number, floor: number, toward: 1 
   const bw = 0.66, bh = 0.46, bd = 0.25, z = 0.5;
   const top = ceil - 0.12, cy = top - bh / 2;
   const body = pickOf(rng, ["#e8e4d8", "#dcd9cf", "#d2d0c6"]);
-  b.add("plastic", new BoxGeometry(bw, bh, bd), body, T(x, cy, z));
+  b.add("plastic", boxPart(bw, bh, bd), body, T(x, cy, z));
   // Fan grille on the street side.
   b.add("plastic", new CylinderGeometry(0.17, 0.17, 0.01, 18), "#2a2c30", T(x - 0.07, cy, z + bd / 2 + 0.002, Math.PI / 2, 0, 0));
-  for (let k = -3; k <= 3; k++) b.add("metal", new BoxGeometry(0.36, 0.006, 0.008), "#c3c5c8", T(x - 0.07, cy + k * 0.045, z + bd / 2 + 0.01));
-  b.add("plastic", new BoxGeometry(0.1, 0.16, 0.006), "#bcb8ac", T(x + 0.24, cy - 0.06, z + bd / 2 + 0.004));
+  for (let k = -3; k <= 3; k++) b.add("metal", boxPart(0.36, 0.006, 0.008), "#c3c5c8", T(x - 0.07, cy + k * 0.045, z + bd / 2 + 0.01));
+  b.add("plastic", boxPart(0.1, 0.16, 0.006), "#bcb8ac", T(x + 0.24, cy - 0.06, z + bd / 2 + 0.004));
   // Hanger frame.
   for (const s of [-1, 1]) {
     for (const dz of [-bd / 2 - 0.03, bd / 2 + 0.03]) b.add("metal", rod(V(x + s * (bw / 2 - 0.05), ceil, z + dz), V(x + s * (bw / 2 - 0.05), top - bh - 0.04, z + dz), 0.006, 5), "#4a4d52");
-    b.add("metal", new BoxGeometry(0.035, 0.035, bd + 0.1), "#2d2f33", T(x + s * (bw / 2 - 0.05), top - bh - 0.02, z));
+    b.add("metal", boxPart(0.035, 0.035, bd + 0.1), "#2d2f33", T(x + s * (bw / 2 - 0.05), top - bh - 0.02, z));
   }
-  b.add("metal", new BoxGeometry(bw + 0.04, 0.03, 0.04), "#2d2f33", T(x, top - bh - 0.04, z - bd / 2 - 0.03));
-  b.add("metal", new BoxGeometry(bw + 0.04, 0.03, 0.04), "#2d2f33", T(x, top - bh - 0.04, z + bd / 2 + 0.03));
+  b.add("metal", boxPart(bw + 0.04, 0.03, 0.04), "#2d2f33", T(x, top - bh - 0.04, z - bd / 2 - 0.03));
+  b.add("metal", boxPart(bw + 0.04, 0.03, 0.04), "#2d2f33", T(x, top - bh - 0.04, z + bd / 2 + 0.03));
   // Refrigerant duct from the side, back to the wall and in.
   const dx = x + toward * (bw / 2 + 0.06), dy = cy + 0.08;
-  b.add("plastic", new BoxGeometry(0.1, 0.08, 0.08), "#e4ddc8", T(x + toward * (bw / 2 + 0.02), dy, z));
-  b.add("plastic", new BoxGeometry(0.08, 0.08, z), "#e4ddc8", T(dx, dy, z / 2));
-  b.add("plastic", new BoxGeometry(0.12, 0.12, 0.03), "#e4ddc8", T(dx, dy, 0.015));
+  b.add("plastic", boxPart(0.1, 0.08, 0.08), "#e4ddc8", T(x + toward * (bw / 2 + 0.02), dy, z));
+  b.add("plastic", boxPart(0.08, 0.08, z), "#e4ddc8", T(dx, dy, z / 2));
+  b.add("plastic", boxPart(0.12, 0.12, 0.03), "#e4ddc8", T(dx, dy, 0.015));
   // Condensate hose: out of the base, down to the drain in the corner.
   const start = V(x + toward * 0.22, top - bh - 0.01, z + 0.05);
   const end = V(hoseX, floor + 0.02, 0.84);
@@ -857,7 +844,7 @@ function balconyLife(b: Batch, rng: Rng, site: LotSite, bal: BalconySite, budget
           const py = ceil - 0.42, pz = 0.6;
           for (const x of [x0 + 0.1, x1 - 0.1]) {
             b.add("metal", rod(V(x, ceil, pz), V(x, py - 0.01, pz), 0.008, 6), "#c9ccd0");
-            b.add("metal", new BoxGeometry(0.05, 0.012, 0.05), "#c9ccd0", T(x, ceil - 0.006, pz));
+            b.add("metal", boxPart(0.05, 0.012, 0.05), "#c9ccd0", T(x, ceil - 0.006, pz));
           }
           pole(b, x0, x1, py, pz, rng);
           laundryLine(b, cloth, x0, x1, py, pz);
@@ -877,7 +864,7 @@ function balconyLife(b: Batch, rng: Rng, site: LotSite, bal: BalconySite, budget
           rail.push(x);
           b.add("metal", rod(V(x, top + 0.02, 0.94), V(x, top + 0.52, 0.94), 0.011, 6), "#b7bcc2");
           b.add("metal", rod(V(x, top + 0.52, 0.94), V(x, py - 0.005, pz), 0.009, 6), "#b7bcc2");
-          b.add("metal", new BoxGeometry(0.05, 0.06, 0.1), "#8b9096", T(x, top + 0.01, 0.95));
+          b.add("metal", boxPart(0.05, 0.06, 0.1), "#8b9096", T(x, top + 0.01, 0.95));
         }
         pole(b, x0, x1, py, pz, rng);
         const n = Math.floor(rng() * 4);
@@ -897,7 +884,7 @@ function balconyLife(b: Batch, rng: Rng, site: LotSite, bal: BalconySite, budget
         budget.dishes--;
         rail.push(dx);
         b.add("metal", rod(V(dx, top - 0.3, 0.86), V(dx, top + 0.34, 0.86), 0.016, 8), "#9a9ea4");
-        for (const y of [top - 0.02, top - 0.25]) b.add("metal", new BoxGeometry(0.06, 0.04, 0.12), "#5a5e64", T(dx, y, 0.9));
+        for (const y of [top - 0.02, top - 0.25]) b.add("metal", boxPart(0.06, 0.04, 0.12), "#5a5e64", T(dx, y, 0.9));
         dish(b, V(dx + (u === 0 ? 0.05 : -0.05), top + 0.4, 0.8), (u === 0 ? 1 : -1) * range(rng, 0.25, 0.5), rng);
       }
     }
@@ -1010,7 +997,7 @@ function windowLife(b: Batch, rng: Rng, site: LotSite, win: WindowSite, budget: 
     const dx = x + s * (w / 2 + 0.4);
     if (dx < -L / 2 + 0.8 || dx > edge - 0.2) return;
     budget.dishes--;
-    b.add("metal", new BoxGeometry(0.12, 0.2, 0.02), "#5a5e64", T(dx, y, 0.01));
+    b.add("metal", boxPart(0.12, 0.2, 0.02), "#5a5e64", T(dx, y, 0.01));
     b.add("metal", rod(V(dx, y, 0.02), V(dx, y, 0.3), 0.016, 8), "#9a9ea4");
     b.add("metal", rod(V(dx, y - 0.12, 0.02), V(dx, y - 0.01, 0.25), 0.008, 5), "#9a9ea4");
     dish(b, V(dx, y + 0.08, 0.36), s * range(rng, 0.2, 0.45), rng);

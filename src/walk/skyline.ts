@@ -180,6 +180,10 @@ function layout(rand: () => number): Block[] {
       }
     }
   }
+  // Step down distant roofs along the two sight lines to the evening sky.
+  for (const b of blocks) {
+    if (Math.abs(b.x) - b.hw < 14) b.h = Math.min(b.h, 12 + b.r * 0.14);
+  }
   return blocks;
 }
 

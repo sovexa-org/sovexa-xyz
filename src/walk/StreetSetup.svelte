@@ -3,41 +3,55 @@
   import { onMount, type Snippet } from "svelte";
   import type { WebGLRenderer } from "three";
   import type { Assets } from "./assets";
-  import { watchContext } from "./safe";
+  import { PathTracer } from "./gpt";
+  import { bakedLight } from "./probes";
+  import { giEnabled, watchContext } from "./safe";
   import { buildStreet, type Street } from "./street";
   import { generateSurfaces } from "./surfaces";
 
   let { assets, children, onError }: {
     assets: Assets;
-    children: Snippet<[Street]>;
+    children: Snippet<[Street, Uint16Array | null]>;
     onError: (message: string) => void;
   } = $props();
   const { renderer, scene } = useThrelte();
-  let street = $state.raw<Street>();
+  let ready = $state.raw<{ street: Street; light: Uint16Array | null }>();
 
-  // Street construction clones the maps and reads their mean colours.
   onMount(() => {
     const setup = new AbortController();
     const { signal } = setup;
-    let stage = "surface generation";
+    const stage = "surface generation and street construction";
     watchContext(renderer.domElement, () => stage, signal);
     async function prepare(): Promise<void> {
-      const { ms, bytes } = await generateSurfaces(renderer as WebGLRenderer, assets.surfaces, signal);
+      // The scene only needs the maps' storage while the driver compiles
+      // their generators. Wait for the pixels before tracing or drawing.
+      let light: Uint16Array | null = null;
+      if (giEnabled) void bakedLight(signal).then((atlas) => {
+        if (!signal.aborted) {
+          light = atlas;
+          if (!atlas) PathTracer.prepare();
+        }
+      });
+      const [{ ms, bytes }, built] = await Promise.all([
+        generateSurfaces(renderer as WebGLRenderer, assets.surfaces, signal),
+        buildStreet(assets, scene, signal),
+      ]);
       signal.throwIfAborted();
       console.info(`walk: surfaces generated in ${ms.toFixed(0)} ms, ${(bytes / 2 ** 20).toFixed(1)} MB`);
-      stage = "street construction";
-      const built = await buildStreet(assets, scene, signal);
-      signal.throwIfAborted();
+      // A slow download must not delay scene compilation. Fall back to
+      // the existing live tracer when the bake missed this window.
       setup.abort();
-      street = built;
+      ready = { street: built, light };
     }
     void prepare().catch((error: unknown) => {
-      if (!signal.aborted) onError(error instanceof Error ? error.message : String(error));
+      if (signal.aborted) return;
+      setup.abort();
+      onError(error instanceof Error ? error.message : String(error));
     });
     return () => setup.abort();
   });
 </script>
 
-{#if street}
-  {@render children(street)}
+{#if ready}
+  {@render children(ready.street, ready.light)}
 {/if}

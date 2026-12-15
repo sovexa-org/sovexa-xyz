@@ -8,6 +8,7 @@
     "build": "tsx scripts/check-copy.ts && tsx scripts/build-embeds.ts && vite build",
     "preview": "vite preview --host 0.0.0.0",
     "bench:walk": "vite build && node scripts/walk-startup.cjs",
+    "bake:walk": "tsx scripts/bake-walk.ts",
     "check": "svelte-check --tsconfig ./tsconfig.json",
     "lint": "oxlint && stylelint \"src/**/*.css\"",
     "lint:fix": "oxlint --fix && stylelint --fix \"src/**/*.css\""
@@ -21,6 +22,7 @@
   },
   "devDependencies": {
     "@sveltejs/vite-plugin-svelte": "^5.0.0",
+    "@types/node": "^24.19.5",
     "@types/three": "^0.187.0",
     "oxlint": "^1.97.0",
     "pixelmatch": "^8.0.0",

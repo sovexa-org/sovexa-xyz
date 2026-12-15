@@ -941,14 +941,26 @@ export function tickInteriors(t: number): void {
 const WARM = ["#ffbf73", "#ffbf73", "#ffcb8a"];
 const COOL = ["#dbe8ff", "#eef0f2", "#f3efe6", "#e2f1e4"];
 
-/** A room behind a window of size w x h, or null for a dark window. Uses the
- * same seed space as the old painted windows, so the mix stays the same. */
-export function roomWindow(seed: number, w: number, h: number, floorBelow: number): ShaderMaterial | null {
+/** The balcony's borrowed light follows the same room as the glass. Keep
+ * the dark threshold fixed: the building layout consumes an extra draw
+ * for occupied windows. */
+export function roomLighting(seed: number) {
   let s = seed * 7919 + 104729;
   const rand = () => ((s = (s * 9301 + 49297) % 233280) / 233280);
   const kind = rand();
   if (kind < 0.32) return null;
-  const mode = kind < 0.55 ? 0 : kind < 0.8 ? 1 : 2;
+  const mode = kind < 0.74 ? 0 : kind < 0.88 ? 1 : 2;
+  const cool = mode === 1 || (mode === 0 && rand() < 0.1);
+  const palette = cool ? COOL : WARM;
+  const lamp = mode === 2 ? "#dbe8ff" : palette[Math.floor(rand() * palette.length)];
+  return { mode, cool, lamp, rand };
+}
+
+/** A room behind a window of size w x h, or null for a dark window. */
+export function roomWindow(seed: number, w: number, h: number, floorBelow: number): ShaderMaterial | null {
+  const room = roomLighting(seed);
+  if (!room) return null;
+  const { mode, cool, rand } = room;
   const walls = ["#d8d0bf", "#c9c4b8", "#e2ddd2", "#bfb6a3", "#e6dfcb", "#d3d8cc", "#ddd2c2", "#cdd3d8"];
   const curtains = ["#c9a06a", "#8a9c7a", "#b98b7a", "#d9cfb8", "#6f7f99"];
   const shaderSeed = rand() * 100;
@@ -957,11 +969,8 @@ export function roomWindow(seed: number, w: number, h: number, floorBelow: numbe
   const curtain = new Color(curtains[Math.floor(rand() * curtains.length)]);
   wall.multiplyScalar(0.9 + rand() * 0.15);
 
-  // A warm room is now and then lit by a neutral tube; a blind room is
-  // always fluorescent.
-  const cool = mode === 1 || (mode === 0 && rand() < 0.2);
-  const pick = rand();
-  const lamp = mode === 2 ? new Color("#dbe8ff") : new Color(cool ? COOL[Math.floor(pick * COOL.length)] : WARM[Math.floor(pick * WARM.length)]);
+  const lamp = new Color(room.lamp);
+  if (!cool && mode === 0) lamp.multiplyScalar(1.5);
   const fogAmt = mode === 0 ? (rand() < 0.7 ? 0.25 + rand() * 0.55 : 0) : rand() * (mode === 1 ? 0.15 : 0.1);
   const frosted = mode === 1 && rand() < 0.22 ? 1 : 0;
   const wet = 0.55 + rand() * 0.45;

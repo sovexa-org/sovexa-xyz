@@ -1,6 +1,5 @@
 /** Indirect light for the street: a dense irradiance volume down the lane,
- * after tokyo-platform's daylight.bin (which it bakes offline; this one is
- * traced at runtime).
+ * after tokyo-platform's daylight.bin.
  *
  * Every half metre across and along the lane (and up the facades, coarser
  * above the shopfronts) the volume records an "ambient cube": the light
@@ -11,16 +10,15 @@
  *
  * The values come from a path tracer in WebGPU compute shaders (gpt.ts)
  * that follows rays through the real geometry with bounces of lamp, sign,
- * window and sky light, progressively, in the first seconds after load. Its
- * results are read back and uploaded into the atlas texture the materials
- * sample here (WebGL cannot read WebGPU memory directly). A browser without
- * WebGPU keeps the flat sky fill and never turns the probes on.
+ * window and sky light. Production loads the converged atlas directly.
+ * Without a matching bake, WebGPU traces progressively at runtime or
+ * the scene retains its sky fill if compute is unavailable.
  *
  * Atlas layout: one RGBA half-float texel per lobe, `nx * 6` wide (six slabs
  * of nx side by side) and `ny * nz` tall (each z slice is ny rows). The
  * shader filters x and y in hardware and blends two slices for z.
  */
-import { ShaderChunk, type Material, type Mesh, type Object3D, type Texture } from "three";
+import { DataTexture, HalfFloatType, LinearFilter, RGBAFormat, ShaderChunk, type Material, type Mesh, type Object3D, type Texture } from "three";
 
 /** The grid, in world metres. y levels are uneven: fine near the ground. */
 export const GRID = {
@@ -34,6 +32,33 @@ export const GRID = {
 /** The atlas, in texels. */
 export const ATLAS_WIDTH = GRID.nx * 6;
 export const ATLAS_HEIGHT = GRID.ys.length * GRID.nz;
+
+export function probeTexture(data: Uint16Array) {
+  const atlas = new DataTexture(data, ATLAS_WIDTH, ATLAS_HEIGHT, RGBAFormat, HalfFloatType);
+  atlas.minFilter = atlas.magFilter = LinearFilter;
+  atlas.generateMipmaps = false;
+  atlas.name = "probe atlas";
+  atlas.needsUpdate = true;
+  return atlas;
+}
+
+export async function bakedLight(signal: AbortSignal): Promise<Uint16Array | null> {
+  const key = import.meta.env.WALK_LIGHT_KEY;
+  if (import.meta.env.DEV || import.meta.env.MODE === "bake-walk" || !key) return null;
+  try {
+    const response = await fetch(`/walk/probes.bin?v=${key}`, { signal });
+    if (!response.ok) throw new Error(`HTTP ${response.status}`);
+    const bytes = await response.arrayBuffer();
+    if (bytes.byteLength !== key.length + ATLAS_WIDTH * ATLAS_HEIGHT * 8 ||
+        new TextDecoder().decode(new Uint8Array(bytes, 0, key.length)) !== key) {
+      throw new Error("stale or incomplete probe atlas");
+    }
+    return new Uint16Array(bytes, key.length);
+  } catch (error) {
+    if (!signal.aborted) console.warn("walk: falling back to live lighting", error);
+    return null;
+  }
+}
 
 export interface ProbeUniforms {
   probeOn: { value: number };
@@ -51,8 +76,13 @@ export const probeUniforms: ProbeUniforms = {
 const yGLSL = (() => {
   const ys = GRID.ys;
   let s = "float probeY(float y) {\n";
-  for (let i = 0; i < ys.length - 1; i++) {
-    s += `  if (y < ${ys[i + 1].toFixed(3)}) return ${i}.0 + clamp((y - ${ys[i].toFixed(3)}) / ${(ys[i + 1] - ys[i]).toFixed(3)}, 0.0, 1.0);\n`;
+  // Collapse equally spaced runs into one interpolation per height band.
+  for (let i = 0; i < ys.length - 1;) {
+    const step = ys[i + 1] - ys[i];
+    let end = i + 1;
+    while (end + 1 < ys.length && ys[end + 1] - ys[end] === step) end++;
+    s += `  if (y < ${ys[end].toFixed(3)}) return ${i}.0 + max(0.0, (y - ${ys[i].toFixed(3)}) / ${step.toFixed(3)});\n`;
+    i = end;
   }
   s += `  return ${ys.length - 1}.0;\n}\n`;
   return s;
@@ -92,20 +122,29 @@ const fieldGLSL = /* glsl */ `
   }
 `;
 
-/** Make every standard material in the graph sample the probes. */
+/** Use the compact direct-light loop outside the volume as well. */
+export function installDirectLights(root: Object3D): void {
+  installLighting(root, false);
+}
+
 export function installProbes(root: Object3D): void {
-  const seen = new Set<Material>();
+  installLighting(root, true);
+}
+
+function installLighting(root: Object3D, probes: boolean): void {
+  // A shared material needs shadow code if any of its meshes receives it.
+  // Shadow reception is fixed when the graph is built.
+  const receivers = new Map<Material, boolean>();
   root.traverse((o) => {
     const mesh = o as Mesh;
     if (!mesh.isMesh) return;
     const mats = Array.isArray(mesh.material) ? mesh.material : [mesh.material];
     for (const m of mats) {
       const std = m as Material & { isMeshStandardMaterial?: boolean };
-      if (!std.isMeshStandardMaterial || seen.has(m)) continue;
-      seen.add(m);
-      patch(m);
+      if (std.isMeshStandardMaterial) receivers.set(m, mesh.receiveShadow || !!receivers.get(m));
     }
   });
+  for (const [material, shadows] of receivers) patch(material, probes, shadows);
 }
 
 // Keep the area-light integral in one loop per material. Shadow samplers in
@@ -115,12 +154,60 @@ const directLights = ShaderChunk.lights_fragment_begin.replace(
   "$1",
 );
 
-function patch(material: Material): void {
+// Keep Three's point-then-spot order, but compile the physical BRDF once.
+// Only sampler indices need constant expansion in WebGL 2.
+const streetLights = directLights.replace(
+  /#if \( NUM_POINT_LIGHTS > 0 \) && defined\( RE_Direct \)[\s\S]*?(?=#if \( NUM_SUN_LIGHTS > 0 \))/,
+  `
+  #if defined( RE_Direct )
+    for (int light = 0; light < NUM_POINT_LIGHTS + NUM_SPOT_LIGHTS; ++light) {
+      int spot = light - NUM_POINT_LIGHTS;
+      if (spot < 0) {
+        getPointLightInfo(pointLights[light], geometryPosition, directLight);
+      } else {
+        getSpotLightInfo(spotLights[spot], geometryPosition, directLight);
+      }
+      if (!directLight.visible) continue;
+      // Leaves transmit backlight and clearcoat has its own normal.
+      #if !defined( USE_CLEARCOAT ) && !defined( STREET_TRANSMISSION )
+        if (dot(geometryNormal, directLight.direction) <= 0.0) continue;
+      #endif
+      #if defined( USE_SHADOWMAP ) && NUM_SPOT_LIGHT_SHADOWS > 0 && !defined( STREET_UNSHADOWED )
+        if (spot >= 0 && spot < NUM_SPOT_LIGHT_SHADOWS && receiveShadow) {
+          #pragma unroll_loop_start
+          for ( int i = 0; i < NUM_SPOT_LIGHT_SHADOWS; i ++ ) {
+            if (spot == UNROLLED_LOOP_INDEX) {
+              SpotLightShadow s = spotLightShadows[i];
+              directLight.color *= getShadow(spotShadowMap[i], s.shadowMapSize, s.shadowIntensity,
+                s.shadowBias, s.shadowRadius, vSpotLightCoord[i]);
+            }
+          }
+          #pragma unroll_loop_end
+        }
+      #endif
+      RE_Direct(directLight, geometryPosition, geometryNormal, geometryViewDir, geometryClearcoatNormal, material, reflectedLight);
+    }
+  #endif
+  `,
+);
+
+// PCF depth maps have one level. Explicit LOD avoids implicit derivatives
+// under the per-fragment visibility branch in the shared loop.
+const streetShadows = ShaderChunk.shadowmap_pars_fragment.replace(
+  /texture\( shadowMap, (vec3\( shadowCoord\.xy [^\n]+?shadowCoord\.z \)) \)/g,
+  "textureLod( shadowMap, $1, 0.0 )",
+);
+
+function patch(material: Material, probes: boolean, shadows: boolean): void {
   const previous = material.onBeforeCompile.bind(material);
   const previousKey = material.customProgramCacheKey.bind(material);
   material.onBeforeCompile = (shader, renderer) => {
     previous(shader, renderer);
-    shader.fragmentShader = shader.fragmentShader.replace("#include <lights_fragment_begin>", directLights);
+    const street = shader.numPointLights && shader.numSpotLights && !shader.numPointLightShadows && !shader.numSpotLightMaps;
+    if (street && !shadows) shader.fragmentShader = "#define STREET_UNSHADOWED\n" + shader.fragmentShader;
+    if (street && shadows) shader.fragmentShader = shader.fragmentShader.replace("#include <shadowmap_pars_fragment>", streetShadows);
+    shader.fragmentShader = shader.fragmentShader.replace("#include <lights_fragment_begin>", street ? streetLights : directLights);
+    if (!probes) return;
     Object.assign(shader.uniforms, probeUniforms);
     shader.vertexShader = shader.vertexShader
       .replace("#include <common>", "#include <common>\nvarying vec3 vProbePos;")
@@ -154,7 +241,7 @@ function patch(material: Material): void {
         #endif`,
     );
   };
-  material.customProgramCacheKey = () => `${previousKey()}|probes`;
+  material.customProgramCacheKey = () => `${previousKey()}|street:${+probes}:${+shadows}`;
   material.needsUpdate = true;
 }
 

@@ -45,8 +45,8 @@
  * the tracer frees everything; before the first light the page keeps its
  * flat fill, after it the light traced so far. A browser without WebGPU
  * gets the flat fill. */
-import { DataTexture, HalfFloatType, LinearFilter, RGBAFormat, type Object3D, type Texture, type WebGLRenderer, type WebGLRenderTarget } from "three";
-import { ATLAS_HEIGHT, ATLAS_WIDTH, GRID } from "./probes";
+import { HalfFloatType, type DataTexture, type Object3D, type Texture, type WebGLRenderer, type WebGLRenderTarget } from "three";
+import { ATLAS_HEIGHT, ATLAS_WIDTH, GRID, probeTexture } from "./probes";
 import { packScene, type PackedScene } from "./bvh";
 import { collect, gatherLights } from "./lightscene";
 import { BufferUsage, MAP_READ, STAGE_COMPUTE, type WAdapter, type WBindGroup, type WBindGroupLayout, type WBuffer, type WComputePipeline, type WDevice, type WDeviceLostInfo, type WGpu, type WQuerySet } from "./webgpu";
@@ -679,10 +679,7 @@ export class PathTracer {
     const lights = gatherLights(root);
     const collectMs = performance.now() - t0;
     this.sky = options.sky.texture;
-    const atlas = (this.atlas = new DataTexture(this.data, ATLAS_WIDTH, ATLAS_HEIGHT, RGBAFormat, HalfFloatType));
-    atlas.minFilter = atlas.magFilter = LinearFilter;
-    atlas.generateMipmaps = false;
-    atlas.name = "probe atlas";
+    this.atlas = probeTexture(this.data);
     this.firstLight = new Promise((resolve) => (this.resolveFirst = resolve));
     const texels = this.readSky();
     this.skyRead = texels.then(() => undefined, () => undefined);
@@ -1022,6 +1019,9 @@ export class PathTracer {
   }
 
   private finish(): void {
+    if (import.meta.env.MODE === "bake-walk") {
+      Object.assign(window, { walkBake: { data: this.data, samples: this.samplesPerProbe } });
+    }
     this.converged = true;
     const sorted = [...this.batchMs].sort((a, b) => a - b);
     const median = sorted.length ? sorted[sorted.length >> 1] : Number.NaN;

@@ -69,7 +69,7 @@ export class Player {
   stick = { x: 0, y: 0 };
   bob = $state(true);
   /** Called once per footfall while walking, at the bottom of the bob. */
-  onStep: (() => void) | null = null;
+  onStep: ((water: number) => void) | null = null;
 
   /** Smoothed view yaw. Assigning snaps the view (no easing). */
   get yaw(): number {
@@ -102,7 +102,7 @@ export class Player {
     this.aimPitch = clamp(this.aimPitch - dy * LOOK * scale, -PITCH, PITCH);
   }
 
-  update(dt: number, boxes: readonly Box[]): void {
+  update(dt: number, boxes: readonly Box[], footfall: (x: number, z: number) => number): void {
     this.time += dt;
     const t = this.time;
 
@@ -143,7 +143,13 @@ export class Player {
     const before = Math.floor(this.cycle / Math.PI);
     this.cycle += (travelled * Math.PI) / stride;
     this.weight = damp(this.weight, clamp(moving / WALK, 0, 1.3), 8, dt);
-    if (Math.floor(this.cycle / Math.PI) !== before && this.weight > 0.3) this.onStep?.();
+    if (Math.floor(this.cycle / Math.PI) !== before && this.weight > 0.3) {
+      // Place each shoe ahead along actual travel, including backward steps.
+      const side = before % 2 ? 0.1 : -0.1;
+      const reach = (stride * 0.28) / travelled;
+      const water = footfall(this.x + side * cos + (this.x - px) * reach, this.z - side * sin + (this.z - pz) * reach);
+      this.onStep?.(water);
+    }
     this.strafe = damp(this.strafe, clamp(fx, -1, 1) * Math.min(1, moving / WALK), 6, dt);
 
     if (!this.bob) {

@@ -15,7 +15,7 @@
  * Usage:
  *   const sound = new StreetSound();        // or new StreetSound({ hum: [[x, z], ...] })
  *   sound.start();                           // from a user gesture; also resumes
- *   player.onStep = () => sound.step();      // per footstep (optional puddle 0..1)
+ *   player.onStep = (water) => sound.step(water);
  *   sound.update(player.x, player.z, player.yaw); // EVERY FRAME, walker pose
  *   sound.suspend();                         // fades out, then suspends
  *
