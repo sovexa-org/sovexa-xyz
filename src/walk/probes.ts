@@ -16,9 +16,9 @@
  *
  * Atlas layout: one RGBA half-float texel per lobe, `nx * 6` wide (six slabs
  * of nx side by side) and `ny * nz` tall (each z slice is ny rows). The
- * shader filters x and y in hardware and blends two slices for z.
+ * same contiguous rows form a 3D texture with hardware trilinear filtering.
  */
-import { DataTexture, HalfFloatType, LinearFilter, RGBAFormat, ShaderChunk, type Material, type Mesh, type Object3D, type Texture } from "three";
+import { Data3DTexture, HalfFloatType, LinearFilter, RGBAFormat, ShaderChunk, type Material, type Mesh, type Object3D, type Texture } from "three";
 
 /** The grid, in world metres. y levels are uneven: fine near the ground. */
 export const GRID = {
@@ -34,7 +34,9 @@ export const ATLAS_WIDTH = GRID.nx * 6;
 export const ATLAS_HEIGHT = GRID.ys.length * GRID.nz;
 
 export function probeTexture(data: Uint16Array) {
-  const atlas = new DataTexture(data, ATLAS_WIDTH, ATLAS_HEIGHT, RGBAFormat, HalfFloatType);
+  const atlas = new Data3DTexture(data, ATLAS_WIDTH, GRID.ys.length, GRID.nz);
+  atlas.format = RGBAFormat;
+  atlas.type = HalfFloatType;
   atlas.minFilter = atlas.magFilter = LinearFilter;
   atlas.generateMipmaps = false;
   atlas.name = "probe atlas";
@@ -95,14 +97,10 @@ const fieldGLSL = /* glsl */ `
   varying vec3 vProbePos;
   uniform float probeOn;
   uniform float probeGain;
-  uniform highp sampler2D probeField;
+  uniform highp sampler3D probeField;
   ${yGLSL}
-  // One lobe, bilinear across x and y inside two z slices, blended between them.
-  vec3 probeLobe(vec2 xy, vec2 rows, float fz, float face) {
-    float x = (face * ${GRID.nx}.0 + xy.x + 0.5) / ${ATLAS_WIDTH}.0;
-    vec3 a = texture(probeField, vec2(x, (rows.x + xy.y + 0.5) / ${ATLAS_HEIGHT}.0)).rgb;
-    vec3 b = texture(probeField, vec2(x, (rows.y + xy.y + 0.5) / ${ATLAS_HEIGHT}.0)).rgb;
-    return mix(a, b, fz);
+  vec3 probeLobe(vec3 uvw, float face) {
+    return textureLod(probeField, vec3((face + uvw.x) / 6.0, uvw.yz), 0.0).rgb;
   }
   vec3 probeIrradiance(vec3 pos, vec3 n) {
     // Step off the surface so a wall reads the air in front of it, not the
@@ -110,13 +108,11 @@ const fieldGLSL = /* glsl */ `
     vec3 q = pos + 0.2 * n;
     vec3 count = vec3(${GRID.nx}.0, ${GRID.ys.length}.0, ${GRID.nz}.0);
     vec3 g = vec3((q.x - (${GRID.x0.toFixed(3)})) / ${GRID.step.toFixed(3)}, probeY(q.y), (q.z - (${GRID.z0.toFixed(3)})) / ${GRID.step.toFixed(3)});
-    g = clamp(g, vec3(0.0), count - 1.0);
-    float z0 = floor(g.z);
-    vec2 rows = vec2(z0, min(z0 + 1.0, count.z - 1.0)) * count.y;
-    float fz = g.z - z0;
-    vec3 x = probeLobe(g.xy, rows, fz, n.x >= 0.0 ? 0.0 : 1.0);
-    vec3 y = probeLobe(g.xy, rows, fz, n.y >= 0.0 ? 2.0 : 3.0);
-    vec3 z = probeLobe(g.xy, rows, fz, n.z >= 0.0 ? 4.0 : 5.0);
+    // Clamp to texel centres before the face offset so adjacent lobes never bleed.
+    vec3 uvw = (clamp(g, vec3(0.0), count - 1.0) + 0.5) / count;
+    vec3 x = probeLobe(uvw, n.x >= 0.0 ? 0.0 : 1.0);
+    vec3 y = probeLobe(uvw, n.y >= 0.0 ? 2.0 : 3.0);
+    vec3 z = probeLobe(uvw, n.z >= 0.0 ? 4.0 : 5.0);
     // Lobes hold cosine-weighted mean radiance; pi turns that into irradiance.
     return 3.14159265 * (x * n.x * n.x + y * n.y * n.y + z * n.z * n.z);
   }

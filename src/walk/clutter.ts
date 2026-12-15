@@ -656,6 +656,8 @@ export function groundClutter(seed = 1): Group {
           `#include <common>
           varying vec2 vFilmXZ;
           float filmWater = 0.0;
+          float joint = 0.0;
+          float aggregate = 0.0;
           float filmHash(vec2 p) {
             vec3 p3 = fract(vec3(p.xyx) * 0.1031);
             p3 += dot(p3, p3.yzx + 33.33);
@@ -670,7 +672,15 @@ export function groundClutter(seed = 1): Group {
           "#include <color_fragment>",
           `#include <color_fragment>
           {
-            float n = 0.6 * filmNoise(vFilmXZ * vec2(9.0, 1.6)) + 0.4 * filmNoise(vFilmXZ * vec2(23.0, 5.0) + 7.0);
+            aggregate = filmNoise(vFilmXZ * vec2(23.0, 5.0) + 7.0);
+            float n = 0.6 * filmNoise(vFilmXZ * vec2(9.0, 1.6)) + 0.4 * aggregate;
+            // Precast channel covers. Fade the narrow joints before they alias.
+            float slab = vFilmXZ.y / 0.6;
+            float footprint = fwidth(slab);
+            float gap = abs(fract(slab + 0.5) - 0.5);
+            joint = (1.0 - smoothstep(0.003, 0.012 + footprint, gap)) * (1.0 - smoothstep(0.02, 0.12, footprint));
+            float slabTone = filmHash(vec2(sign(vFilmXZ.x), floor(slab)));
+            diffuseColor.rgb *= (0.72 + 0.4 * slabTone + 0.16 * aggregate) * (1.0 - 0.72 * joint);
             // Water stands against the wall foot (the strip falls toward it).
             float atWall = smoothstep(${(STREET.half - 0.12).toFixed(2)}, ${(STREET.half - 0.02).toFixed(2)}, abs(vFilmXZ.x));
             filmWater = clamp(smoothstep(0.55, 0.75, n) + atWall * 0.6, 0.0, 1.0);
@@ -679,7 +689,8 @@ export function groundClutter(seed = 1): Group {
         )
         .replace(
           "#include <roughnessmap_fragment>",
-          "#include <roughnessmap_fragment>\nroughnessFactor = mix(roughnessFactor, 0.07, filmWater);",
+          `#include <roughnessmap_fragment>
+          roughnessFactor = mix(roughnessFactor + 0.18 * aggregate + 0.38 * joint, 0.07, filmWater);`,
         );
     };
     mat.customProgramCacheKey = () => "gutter-wet-film";

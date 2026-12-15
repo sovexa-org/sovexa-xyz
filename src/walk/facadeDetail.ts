@@ -76,6 +76,7 @@ import { mergeGeometries } from "three/examples/jsm/utils/BufferGeometryUtils.js
 import { boxPart, rodPart } from "./batchParts";
 import { upperFloorSurvey, type LotSite, type WindowSite } from "./balconies";
 import { LOTS, POLES, STREET } from "./layout";
+import { wetFixture } from "./weathering";
 
 /** Storey height, as in street.ts. */
 const FLOOR = 3;
@@ -1114,46 +1115,13 @@ function kitchenHood(c: Ctx): void {
 
 // ---- materials --------------------------------------------------------------
 
-/** Rain: surfaces facing up hold a film of water (glossy, darker), and
- * every surface carries faint vertical runs where water has tracked down. */
-function wet(mat: MeshStandardMaterial, top: number, darken: number, streak: number): void {
-  mat.onBeforeCompile = (shader) => {
-    shader.uniforms.wetTop = { value: top };
-    shader.uniforms.wetDarken = { value: darken };
-    shader.uniforms.wetStreak = { value: streak };
-    shader.vertexShader = shader.vertexShader
-      .replace("#include <common>", "#include <common>\nvarying vec3 vFdN;\nvarying vec3 vFdP;")
-      .replace("#include <beginnormal_vertex>", "#include <beginnormal_vertex>\nvFdN = mat3(modelMatrix) * objectNormal;")
-      .replace("#include <begin_vertex>", "#include <begin_vertex>\nvFdP = (modelMatrix * vec4(transformed, 1.0)).xyz;");
-    shader.fragmentShader = shader.fragmentShader.replace("#include <common>", `#include <common>
-      varying vec3 vFdN;
-      varying vec3 vFdP;
-      uniform float wetTop;
-      uniform float wetDarken;
-      uniform float wetStreak;`).replace(
-      "#include <roughnessmap_fragment>",
-      `#include <roughnessmap_fragment>
-      {
-        float wetUp = smoothstep(0.35, 0.85, (gl_FrontFacing ? 1.0 : -1.0) * normalize(vFdN).y);
-        float lane = floor((vFdP.x + vFdP.z) * 41.0);
-        float h = fract(sin(lane * 12.9898) * 43758.5453);
-        float run = smoothstep(0.2, 1.0, sin(vFdP.y * (1.3 + h * 2.0) + h * 40.0) * 0.5 + 0.5);
-        float s = wetStreak * h * run;
-        roughnessFactor = mix(roughnessFactor * (1.0 - 0.55 * s), wetTop, wetUp);
-        diffuseColor.rgb *= mix(1.0, wetDarken, wetUp) * (1.0 - 0.18 * s);
-      }`,
-    );
-  };
-  mat.customProgramCacheKey = () => "facade-detail-wet";
-}
-
 function materials(): Record<Bucket, MeshStandardMaterial> {
   const metal = new MeshStandardMaterial({ vertexColors: true, metalness: 0.7, roughness: 0.32 });
-  wet(metal, 0.1, 0.9, 1);
+  wetFixture(metal, 0.1, 0.9, 1);
   const plastic = new MeshStandardMaterial({ vertexColors: true, metalness: 0, roughness: 0.38 });
-  wet(plastic, 0.08, 0.85, 1);
+  wetFixture(plastic, 0.08, 0.85, 1);
   const concrete = new MeshStandardMaterial({ vertexColors: true, metalness: 0, roughness: 0.82 });
-  wet(concrete, 0.18, 0.7, 0.8);
+  wetFixture(concrete, 0.18, 0.7, 0.8);
   const seam = new MeshStandardMaterial({ vertexColors: true, metalness: 0, roughness: 0.5, polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -1 });
   const decal = new MeshStandardMaterial({
     map: decalAtlas(),

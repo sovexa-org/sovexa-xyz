@@ -31,6 +31,11 @@ export type SoundSource = readonly [x: number, z: number];
 export interface StreetSoundOptions {
   /** Points that hum (vending machines, light boxes). Default: the vending lots. */
   hum?: SoundSource[];
+  traffic?: number;
+  mains?: 50 | 60;
+  train?: boolean;
+  facadeDistance?: number;
+  footing?: "stone" | "asphalt" | "earth";
 }
 
 /** Master level before the limiter; kept modest. */
@@ -153,7 +158,7 @@ export class StreetSound {
   private train: Train | null = null;
   private nextTrain = 0;
 
-  constructor(options: StreetSoundOptions = {}) {
+  constructor(private readonly options: StreetSoundOptions = {}) {
     this.humSources = options.hum ?? defaultHum();
   }
 
@@ -249,7 +254,8 @@ export class StreetSound {
     if (this.muted || !this.started || !ctx || !white || !master || ctx.state !== "running") return;
     const t = ctx.currentTime + 0.005;
     const v = rand(0.8, 1.1);
-    const wet = clamp(1 - 0.45 * this.shelterHere() + 0.9 * puddle, 0.2, 1.9);
+    const damp = this.options.footing ? Math.min(1, this.intensity) : 1;
+    const wet = clamp(damp * (1 - 0.45 * this.shelterHere()) + 0.9 * puddle, 0, 1.9);
     this.stepSide = -this.stepSide;
     const pan = ctx.createStereoPanner();
     pan.pan.value = this.stepSide * rand(0.03, 0.09);
@@ -266,8 +272,9 @@ export class StreetSound {
     thud.start(t);
     thud.stop(t + 0.15);
 
-    // Sole on wet asphalt.
-    this.noiseHit(white, t, 0.002, 0.07, 0.16 * v, "lowpass", rand(700, 1100), 0.7, pan);
+    const tone = this.options.footing === "stone" ? 1.55 : this.options.footing === "earth" ? 0.68 : 1;
+    this.noiseHit(white, t, 0.002, 0.07, 0.16 * v, "lowpass", rand(700, 1100) * tone, 0.7, pan);
+    if (!wet) return;
     // Splash, slightly after the heel, longer when wetter.
     this.noiseHit(white, t + rand(0.008, 0.02), 0.012, rand(0.12, 0.2) * (0.7 + 0.3 * wet),
       0.1 * v * wet, "bandpass", rand(1700, 3200), rand(0.6, 1.1), pan);
@@ -405,9 +412,9 @@ export class StreetSound {
     this.drips = [];
     for (const s of [-1, 1]) {
       for (let z = 13; z > -46; z -= rand(0.9, 2.4)) {
-        const cover = canopy(s, z);
+        const cover = this.options.facadeDistance ? 0 : canopy(s, z);
         this.drips.push({
-          x: s * (cover >= 1 ? rand(2.0, 2.2) : rand(2.75, 2.95)),
+          x: s * (this.options.facadeDistance ?? (cover >= 1 ? rand(2.0, 2.2) : rand(2.75, 2.95))),
           z,
           period: rand(0.35, 2.4),
           next: 0,
@@ -426,7 +433,10 @@ export class StreetSound {
 
     // Traffic: deep rumble and wet tyre hiss, from the open end of the street.
     const tpan = ctx.createStereoPanner();
-    tpan.connect(city);
+    const road = ctx.createGain();
+    road.gain.value = this.options.traffic ?? 1;
+    tpan.connect(road);
+    road.connect(city);
     this.trafficPan = tpan;
     const traffic = ctx.createGain();
     traffic.gain.value = 0.8;
@@ -445,7 +455,7 @@ export class StreetSound {
     this.humBank = bank;
     for (const [f, a] of [[100, 0.02], [200, 0.011], [300, 0.006], [500, 0.0025], [120.3, 0.004]] as const) {
       const osc = ctx.createOscillator();
-      osc.frequency.value = f;
+      osc.frequency.value = f * (this.options.mains ?? 50) / 50;
       const g = ctx.createGain();
       g.gain.value = a;
       osc.connect(g).connect(bank);
@@ -701,7 +711,7 @@ export class StreetSound {
     }
 
     // Trains, and the crossing bell with most of them.
-    if (!this.train && now >= this.nextTrain) this.startTrain(now);
+    if (this.options.train !== false && !this.train && now >= this.nextTrain) this.startTrain(now);
     this.runTrain(now, until);
   }
 
@@ -715,7 +725,7 @@ export class StreetSound {
       const side = i === 0 ? -1 : 1;
       // Awnings on this side: full when under, falling off across the street.
       const gap = Math.max(0, 2.3 - side * this.x);
-      let level = canopy(side, this.z) / (1 + 3 * gap * gap);
+      let level = this.options.facadeDistance ? 0 : canopy(side, this.z) / (1 + 3 * gap * gap);
       if (this.shelterOverride !== null && side === (this.x >= 0 ? 1 : -1)) level = Math.max(level * 0.3, shelter);
       const drum = this.drumSides[i];
       drum.level = level;
@@ -793,7 +803,7 @@ export class StreetSound {
   private voice(t0: number): void {
     const ctx = this.ctx!, white = this.white!;
     const side = Math.random() < 0.5 ? -1 : 1;
-    const wx = side * 3.1, wz = this.z + rand(-12, 12);
+    const wx = side * (this.options.facadeDistance ?? 3.1), wz = this.z + rand(-12, 12);
     const { d, pan } = this.rel(wx, wz, 2);
     const dist = Math.hypot(d, 3.5);
     const tv = Math.random() < 0.45;

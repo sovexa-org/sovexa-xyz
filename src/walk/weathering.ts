@@ -638,3 +638,43 @@ export function weathered(material: MeshStandardMaterial, w: Weather): void {
   };
   material.customProgramCacheKey = () => `weathered-${kind()}-${w.floor}-${w.amount}`;
 }
+
+/** Rain: surfaces facing up hold a film of water (glossy, darker), and
+ * every surface carries faint vertical runs where water has tracked down. */
+export function wetFixture(mat: MeshStandardMaterial, top: number, darken: number, streak: number): void {
+  mat.onBeforeCompile = (shader) => {
+    shader.uniforms.fixtureNoise = { value: grimeNoise() };
+    shader.uniforms.wetTop = { value: top };
+    shader.uniforms.wetDarken = { value: darken };
+    shader.uniforms.wetStreak = { value: streak };
+    shader.vertexShader = shader.vertexShader
+      .replace("#include <common>", "#include <common>\nvarying vec3 vFdN;\nvarying vec3 vFdP;")
+      .replace("#include <beginnormal_vertex>", "#include <beginnormal_vertex>\nvFdN = mat3(modelMatrix) * objectNormal;")
+      .replace("#include <begin_vertex>", "#include <begin_vertex>\nvFdP = (modelMatrix * vec4(transformed, 1.0)).xyz;");
+    shader.fragmentShader = shader.fragmentShader.replace("#include <common>", `#include <common>
+      varying vec3 vFdN;
+      varying vec3 vFdP;
+      uniform sampler2D fixtureNoise;
+      uniform float wetTop;
+      uniform float wetDarken;
+      uniform float wetStreak;`).replace(
+      "#include <roughnessmap_fragment>",
+      `#include <roughnessmap_fragment>
+      {
+        vec3 n = (gl_FrontFacing ? 1.0 : -1.0) * normalize(vFdN);
+        float wetUp = smoothstep(0.35, 0.85, n.y);
+        // Project onto the dominant face so runs stay vertical and tops collect water.
+        vec2 uv = abs(n.y) > 0.7 ? vFdP.xz : vec2(abs(n.x) > abs(n.z) ? vFdP.z : vFdP.x, vFdP.y);
+        vec4 wear = texture2D(fixtureNoise, uv * 1.8);
+        vec4 runoff = texture2D(fixtureNoise, uv * vec2(1.2, 0.22));
+        float splash = 1.0 - smoothstep(0.02, 0.44, vFdP.y + (wear.r - 0.5) * 0.18);
+        float dirt = splash * (0.28 + 0.55 * runoff.b) + 0.35 * smoothstep(0.65, 0.92, wear.a);
+        float water = mix(wetStreak * smoothstep(0.47, 0.82, runoff.g), 1.0, wetUp);
+        float dry = roughnessFactor + 0.25 * dirt + 0.19 * (wear.a - 0.5);
+        roughnessFactor = mix(clamp(dry, 0.12, 1.0), wetTop, water);
+        diffuseColor.rgb *= mix(1.0, wetDarken, water) * (1.0 - 0.44 * dirt);
+      }`,
+    );
+  };
+  mat.customProgramCacheKey = () => "wet-fixture";
+}

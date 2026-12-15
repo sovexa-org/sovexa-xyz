@@ -33,7 +33,7 @@
  *   the layout of the probe atlas.
  * - WebGL cannot read WebGPU memory, so the resolved atlas is copied back
  *   (one readback in flight, at most every READBACK_MS and at the end) and
- *   uploaded into a half-float DataTexture the materials sample.
+ *   uploaded into a half-float volume the materials sample.
  *
  * Bounded work, so a slow or strict GPU cannot hang on it: every loop has a
  * cap from a uniform (rays per path, boxes per path, lights; a leaf holds at
@@ -45,7 +45,7 @@
  * the tracer frees everything; before the first light the page keeps its
  * flat fill, after it the light traced so far. A browser without WebGPU
  * gets the flat fill. */
-import { HalfFloatType, type DataTexture, type Object3D, type Texture, type WebGLRenderer, type WebGLRenderTarget } from "three";
+import { HalfFloatType, type Data3DTexture, type Object3D, type Texture, type WebGLRenderer, type WebGLRenderTarget } from "three";
 import { ATLAS_HEIGHT, ATLAS_WIDTH, GRID, probeTexture } from "./probes";
 import { packScene, type PackedScene } from "./bvh";
 import { collect, gatherLights } from "./lightscene";
@@ -626,7 +626,7 @@ export class PathTracer {
   }
 
   /** The atlas probes.ts samples; valid once `firstLight` resolves true. */
-  readonly atlas: DataTexture;
+  readonly atlas: Data3DTexture;
   /** Resolves true once every probe has its first ray and the atlas holds
    * them, or false if the tracer could not run (no WebGPU adapter, a shader
    * or pipeline error, a lost device): then it has freed everything and

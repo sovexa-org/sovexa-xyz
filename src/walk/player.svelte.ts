@@ -39,6 +39,7 @@ const damp = (from: number, to: number, rate: number, dt: number) => from + (to 
 const clamp = (v: number, lo: number, hi: number) => Math.max(lo, Math.min(hi, v));
 
 export class Player {
+  bounds = BOUNDS;
   x = START.x;
   z = START.z;
   y = EYE;
@@ -185,8 +186,8 @@ export class Player {
   }
 
   private resolve(axis: "x" | "z", boxes: readonly Box[]): void {
-    this.x = Math.max(BOUNDS.minX + RADIUS, Math.min(BOUNDS.maxX - RADIUS, this.x));
-    this.z = Math.max(BOUNDS.minZ + RADIUS, Math.min(BOUNDS.maxZ - RADIUS, this.z));
+    this.x = clamp(this.x, this.bounds.minX + RADIUS, this.bounds.maxX - RADIUS);
+    this.z = clamp(this.z, this.bounds.minZ + RADIUS, this.bounds.maxZ - RADIUS);
     for (const b of boxes) {
       const nx = Math.max(b.minX, Math.min(this.x, b.maxX));
       const nz = Math.max(b.minZ, Math.min(this.z, b.maxZ));

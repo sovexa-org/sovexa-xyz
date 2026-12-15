@@ -59,6 +59,31 @@ startup work before first paint and is distinct from Lighthouse TBT.
 
 ## Evaluation views
 
+### Regional walks
+
+Select a district in the menu or open `/walk/?district=kyoto&sky=Sunset`.
+Tokyo's original backstreet stays at `/walk/`. The district catalog in
+`regions/catalog.ts` owns each seed, initial light, audio profile and lazy
+generator import. The corresponding Markdown files record the references
+and which details were inferred. See `public/walk/regions/CREDITS.md` for
+the external asset registry.
+
+Build with Vite and run `node scripts/walk-regions.cjs` with a GPU-capable
+Playwright Chromium. Set `CHROMIUM_PATH` if needed. This checks the selector,
+enters every regional walk, moves and turns via touch, then switches to
+overcast and heavy rain. Inspect the three frames per district saved under
+`.tmp/walk-regions` or in the directory supplied as the first argument.
+Times include menu interaction and warm-cache navigation and should not be
+compared with the cold Tokyo startup benchmark.
+
+The new routes use a bounded central promenade, from z = 21 to -36 m and
+x = -2 to 2 m. Keep that corridor clear. Scenes target a standing eye height
+and share instanced geometry, PBR scans, HDR lighting, AO and procedural rain.
+These are visual studies. They do not have Tokyo's baked indirect light,
+live pedestrians, interactive terminals or object-level collision maps.
+
+### Tokyo backstreet
+
 The views are `?quality=high&view=x,z,yawDeg,pitchDeg`, rendered with
 `node scripts/walk-shots.cjs [names]`. Each view tests specific targets:
 
@@ -198,6 +223,19 @@ SwiftShader frames really are slow.
 Passed: no NaN or black areas in any tier, no shader or page errors, collision
 slides cleanly, head bob is subtle, and people keep clear of the player.
 
+### PBR reference checks
+
+The [Tokyo Platform material study](https://github.com/norio/tokyo-platform/blob/7108fac20b84eff79ce883fa3d9161f4b738f5e5/src/materials.ts)
+informs three checks for this lane.
+
+- In `vend` and `wall`, runoff narrows reflected highlights while road splash
+  dulls the lower panels. The marks stay fixed to the surface as the camera moves.
+- In `ground`, the concrete gutter joints break up the gloss and soften
+  with distance. Standing water smooths the reflection across the aggregate.
+- At the edge of the light volume, the six directional lobes stay separate.
+  The same probe bytes form a 72 × 21 × 121 texture. Hardware filters all
+  three axes in one sample per facing lobe.
+
 ### Baked indirect light
 
 Run `npm run bake:walk` after changing street sources and before building
@@ -225,11 +263,11 @@ browser without WebGPU (or without an adapter) keeps the flat sky fill, as
   Resolve: w·L / w per lobe, packed to half floats in the atlas layout.
 - WebGL cannot sample WebGPU memory: the resolved atlas (1.4 MB) is copied
   back with mapAsync, one readback in flight, at most every 250 ms and at the
-  end, and uploaded into a half-float DataTexture outside the frame's timed
+  end, and uploaded into a half-float Data3DTexture outside the frame's timed
   GPU work. Nothing in the frame task waits on the GPU.
-- The device and pipelines are opened while the assets download
-  (PathTracer.prepare in Walk.svelte); the scene is still read synchronously
-  when World makes the tracer, before the light budgets change it.
+- StreetSetup can open the device and pipelines during surface generation
+  if the bake is unavailable. World reads the scene synchronously when it
+  makes the tracer, before the light budgets change it.
 
 Bounded work, so a driver never sees one long job (Windows resets a GPU
 stuck for about 2 s):

@@ -4,9 +4,21 @@
   import type { Terminal } from "./layout";
   import { Player } from "./player.svelte";
   import { StreetSound } from "./sound";
+  import { districts, skies, type Sky } from "./regions/catalog";
 
+  const query = new URLSearchParams(import.meta.env.SSR ? "" : location.search);
+  const district = districts.find((d) => d.id === query.get("district"));
+  let sky = $state<Sky>(skies.find((s) => s === query.get("sky")) ?? district?.sky ?? "Sunset");
+  function travel(id: string) {
+    location.assign(id ? "?district=" + encodeURIComponent(id) : location.pathname);
+  }
   const player = new Player();
-  const sound = new StreetSound();
+  if (district) {
+    player.bounds = { minX:-2, maxX:2, minZ:-36, maxZ:21 };
+    player.x = player.eyeX = 0;
+    player.z = player.eyeZ = 12;
+  }
+  const sound = new StreetSound(district ? { hum: [], train:false, ...district.sound } : {});
   const weather = [
     { name: "RAIN OFF", intensity: 0 },
     { name: "DRIZZLE", intensity: 0.3 },
@@ -36,7 +48,7 @@
   });
   player.onStep = (water) => sound.step(water);
   // ?view=x,z,yaw,pitch (degrees) opens the lab at a given spot, for sharing a viewpoint.
-  const view = new URLSearchParams(import.meta.env.SSR ? "" : location.search).get("view")?.split(",").map(Number);
+  const view = query.get("view")?.split(",").map(Number);
   if (view && view.length >= 2 && view.every(Number.isFinite)) {
     [player.x, player.z] = view;
     // The camera reads the eye, which only follows x/z once the player moves.
@@ -54,6 +66,15 @@
   }
 
   onMount(() => {
+    if (district) {
+      const controller = new AbortController();
+      void import("./regions/render").then(({ renderDistrict }) => {
+        if (!controller.signal.aborted) return renderDistrict(surface, district, player,
+          () => ({ active, intensity, sky }), controller.signal, (f) => (progress = f),
+          () => (ready = true));
+      }).catch(fail);
+      return () => controller.abort();
+    }
     // Let the menu paint before evaluating the renderer. Only the one-shot
     // canvas placards need to wait for the terminal font.
     const font = document.fonts.load('500 32px "Terminal"').catch(() => undefined);
@@ -133,7 +154,7 @@
     // The soundscape follows the walker: panning, shelter under awnings, nearby hum.
     let raf = 0;
     const listen = () => {
-      sound.update(player.x, player.z, player.yaw);
+      sound.update(player.x, player.z, player.yaw, district ? 0 : undefined);
       raf = requestAnimationFrame(listen);
     };
     listen();
@@ -235,19 +256,36 @@
 {:else}
   <div class="intro">
     <div class="card">
-      <p class="dim">SOVEXA // 裏路地 BACKSTREET</p>
+      <p class="dim">SOVEXA // {district ? district.label : "裏路地 BACKSTREET"}</p>
       <h1>WALK THE STREET</h1>
-      <p>Follow the painted lines down a Tokyo backstreet to the idamcp and modified-weights cabinets outside the Sovexa shop.</p>
+      <p>{district?.description ?? "Follow the painted lines down a Tokyo backstreet to the idamcp and modified-weights cabinets outside the Sovexa shop."}</p>
+      <div class="settings places">
+        <label>DISTRICT
+          <select value={district?.id ?? ""} onchange={(e) => travel(e.currentTarget.value)}>
+            <option value="">Tokyo · Backstreet</option>
+            {#each districts as d}
+              <option value={d.id}>{d.label}</option>
+            {/each}
+          </select>
+        </label>
+        {#if district}
+          <label>LIGHT
+            <select bind:value={sky}>
+              {#each skies as s}<option>{s}</option>{/each}
+            </select>
+          </label>
+        {/if}
+      </div>
       <dl class="touch">
         <dt>LEFT THUMB</dt><dd>MOVE</dd>
         <dt>RIGHT THUMB</dt><dd>LOOK</dd>
-        <dt>TAP BUTTON</dt><dd>OPEN A TERMINAL</dd>
+        {#if !district}<dt>TAP BUTTON</dt><dd>OPEN A TERMINAL</dd>{/if}
       </dl>
       <dl class="keyboard">
         <dt>WASD</dt><dd>MOVE</dd>
         <dt>MOUSE</dt><dd>LOOK</dd>
         <dt>SHIFT</dt><dd>RUN</dd>
-        <dt>E / CLICK</dt><dd>OPEN A TERMINAL</dd>
+        {#if !district}<dt>E / CLICK</dt><dd>OPEN A TERMINAL</dd>{/if}
         <dt>ESC</dt><dd>PAUSE</dd>
       </dl>
       <div class="settings">
@@ -402,6 +440,12 @@
     border: 1px solid #555660;
     padding: 0.5rem;
   }
+
+  .places {
+    grid-template-columns: minmax(0, 1fr) auto;
+  }
+  .places label { min-width: 0; }
+  .places label:only-child { grid-column: 1 / -1; }
 
   .settings select, .settings button {
     display: block;

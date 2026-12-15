@@ -310,8 +310,9 @@ export function fascia(text: string, bg: string, ink: string, sub = ""): CanvasT
 /** A rectangle in texture space: u0, v0, u1, v1 (v up, as three samples it). */
 export type UVRect = [number, number, number, number];
 
-/** A made-up drinks company: its header panel, side livery and posters. */
+/** A drinks company: its header panel, side livery and posters. */
 export interface VendingBrand {
+  campaign: "tea" | "coffee" | "cola";
   jp: string;
   en: string;
   tag: string;
@@ -423,7 +424,7 @@ export function vendingStock(items: StockItem[]): CanvasTexture {
       ctx.translate(128, 106);
       ctx.scale(1, 1.7);
       ctx.font = `900 ${Math.min(40, 230 / chars.length)}px ${JP}`;
-      ctx.fillText(it.name, 0, 0);
+      ctx.fillText(it.name, 0, 0, 146);
       ctx.restore();
     }
     ctx.font = `600 14px ${JP}`;
@@ -594,9 +595,10 @@ export function vendingGlow(brands: VendingBrand[], rows: GlowRow[][], seed: num
     ctx.beginPath();
     ctx.rect(px, py, pw, ph);
     ctx.clip();
-    const variant = (seed + k) % 3;
+    const tea = b.campaign === "tea";
+    const coffee = b.campaign === "coffee";
     const bg = ctx.createLinearGradient(px, py, px + pw, py + ph);
-    const [c0, c1] = variant === 0 ? ["#0b4f9c", "#7fd3f0"] : variant === 1 ? ["#b3160e", "#ffb347"] : ["#1a100a", "#6b3a1c"];
+    const [c0, c1] = tea ? ["#08452c", "#8ebb50"] : coffee ? ["#1a100a", "#84532b"] : ["#810c16", "#ed2423"];
     bg.addColorStop(0, c0);
     bg.addColorStop(1, c1);
     ctx.fillStyle = bg;
@@ -609,23 +611,34 @@ export function vendingGlow(brands: VendingBrand[], rows: GlowRow[][], seed: num
       ctx.fill();
     }
     // A big bottle or can on the right.
-    ctx.fillStyle = variant === 2 ? "#d9b27a" : "#f4fbff";
+    ctx.fillStyle = coffee ? "#d9b27a" : "#f4fbff";
     ctx.beginPath();
-    if (variant === 0) {
+    if (tea) {
       ctx.roundRect(px + 236, py + 60, 62, 150, 18);
       ctx.roundRect(px + 254, py + 34, 26, 30, 4);
     } else ctx.roundRect(px + 232, py + 70, 70, 130, 10);
     ctx.fill();
     ctx.fillStyle = b.accent;
     ctx.fillRect(px + 232, py + 110, 70, 46);
+    const foil = ctx.createLinearGradient(px + 232, py, px + 302, py);
+    foil.addColorStop(0, "rgba(0,0,0,.43)");
+    foil.addColorStop(0.32, "rgba(255,255,255,.46)");
+    foil.addColorStop(0.63, "rgba(255,255,255,0)");
+    foil.addColorStop(1, "rgba(0,0,0,.5)");
+    ctx.fillStyle = foil;
+    ctx.fill();
+    ctx.fillStyle = b.bg;
+    ctx.font = `900 16px ${JP}`;
+    ctx.textAlign = "center";
+    ctx.fillText(b.en, px + 267, py + 133, 56);
     ctx.fillStyle = "#ffffff";
     ctx.textAlign = "left";
-    const lines = variant === 0 ? ["冷たい一本、", "どうぞ。"] : variant === 1 ? ["あったか〜い", "はじめました"] : ["夜ふかしの", "一杯に。"];
+    const lines = tea ? ["お〜いお茶", "緑茶"] : coffee ? ["挽きたての", "香り。"] : ["冷たい一本、", "どうぞ。"];
     ctx.font = `800 34px ${MINCHO}`;
     lines.forEach((l, i) => ctx.fillText(l, px + 18, py + 60 + i * 46));
     ctx.font = `700 18px ${JP}`;
     ctx.fillText(b.en, px + 18, py + 206);
-    if (variant === 1) {
+    if (coffee) {
       ctx.strokeStyle = "rgba(255,255,255,0.7)";
       ctx.lineWidth = 3;
       for (let i = 0; i < 3; i++) {

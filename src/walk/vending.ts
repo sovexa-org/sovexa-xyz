@@ -56,6 +56,7 @@ import {
   type UVRect,
   type VendingBrand,
 } from "./textures";
+import { wetFixture } from "./weathering";
 
 // ---- dimensions (machine-local metres: x across, y up, z out of the wall) --
 /** Cabinet footprint; the machine's centre sits `z` out from the wall. */
@@ -73,6 +74,7 @@ const SOLD_OUT = 0.09;
 // ---- the stock ---------------------------------------------------------------
 type Shape = "can" | "pet";
 interface Product extends StockItem {
+  supplier?: VendingBrand;
   shape: Shape;
   /** Radius and height scale of the base can / bottle. */
   scale: [number, number];
@@ -81,33 +83,33 @@ interface Product extends StockItem {
   hotOnly?: boolean;
 }
 
-/** Sixteen invented drinks, one per atlas cell. */
+const BRANDS = {
+  white: { campaign: "tea", jp: "伊藤園", en: "ITO EN", tag: "お〜いお茶", bg: "#f6f9fc", ink: "#007441", accent: "#94c65f" },
+  blue: { campaign: "coffee", jp: "サントリー", en: "SUNTORY", tag: "天然水  ・  BOSS", bg: "#063b92", ink: "#ffffff", accent: "#50c8ea" },
+  red: { campaign: "cola", jp: "コカ・コーラ", en: "Coca-Cola", tag: "コールドドリンク", bg: "#cf101c", ink: "#ffffff", accent: "#ffe6d8" },
+  dark: { campaign: "coffee", jp: "アサヒ飲料", en: "Asahi", tag: "WONDA  ・  十六茶", bg: "#102e58", ink: "#f6f8ff", accent: "#38aee6" },
+} satisfies Record<string, VendingBrand>;
+
+/** One cell per product. Unmarked staples can appear in any cabinet. */
 const PRODUCTS: Product[] = [
-  { name: "緑風", sub: "緑茶", size: "525ml", bg: "#3f8f2a", fg: "#f4ffe0", cap: "#2f7a2a", liquid: "#a5b84e", shape: "pet", scale: [1, 0.95], price: 160, hot: true },
-  { name: "雪解水", sub: "天然水", size: "550ml", bg: "#e8f4fb", fg: "#1268a8", cap: "#1d74c4", liquid: "#cfe6f2", shape: "pet", scale: [1.03, 0.97], price: 120 },
-  { name: "BLACK", sub: "黒岩珈琲", size: "185g", bg: "#141518", fg: "#d9b27a", cap: "#c7cbd0", liquid: "#2a1a10", shape: "can", scale: [0.82, 0.86], price: 130, hot: true },
-  { name: "微糖", sub: "朝の珈琲", size: "185g", bg: "#7a3b16", fg: "#ffe0a0", cap: "#c7cbd0", liquid: "#2a1a10", shape: "can", scale: [0.82, 0.86], price: 130, hot: true },
-  { name: "HAJIKE", sub: "強炭酸水", size: "350ml", bg: "#1240c8", fg: "#ffffff", cap: "#c7cbd0", liquid: "#dfe8ff", shape: "can", scale: [1, 1], price: 140 },
-  { name: "COLA", sub: "ズノー", size: "350ml", bg: "#a40f1a", fg: "#fff2e8", cap: "#c7cbd0", liquid: "#2a1208", shape: "can", scale: [1, 1], price: 140 },
+  { supplier: BRANDS.white, name: "お〜いお茶", sub: "伊藤園", size: "525ml", bg: "#3f8f2a", fg: "#f4ffe0", cap: "#2f7a2a", liquid: "#a5b84e", shape: "pet", scale: [1, 0.95], price: 160, hot: true },
+  { supplier: BRANDS.blue, name: "天然水", sub: "SUNTORY", size: "550ml", bg: "#e8f4fb", fg: "#1268a8", cap: "#1d74c4", liquid: "#cfe6f2", shape: "pet", scale: [1.03, 0.97], price: 120 },
+  { supplier: BRANDS.blue, name: "BOSS", sub: "無糖ブラック", size: "185g", bg: "#141518", fg: "#d9b27a", cap: "#c7cbd0", liquid: "#2a1a10", shape: "can", scale: [0.82, 0.86], price: 130, hot: true },
+  { supplier: BRANDS.dark, name: "WONDA", sub: "金の微糖", size: "185g", bg: "#7a3b16", fg: "#ffe0a0", cap: "#c7cbd0", liquid: "#2a1a10", shape: "can", scale: [0.82, 0.86], price: 130, hot: true },
+  { name: "SODA", sub: "強炭酸水", size: "350ml", bg: "#1240c8", fg: "#ffffff", cap: "#c7cbd0", liquid: "#dfe8ff", shape: "can", scale: [1, 1], price: 140 },
+  { supplier: BRANDS.red, name: "Coca-Cola", sub: "コカ・コーラ", size: "350ml", bg: "#a40f1a", fg: "#fff2e8", cap: "#c7cbd0", liquid: "#2a1208", shape: "can", scale: [1, 1], price: 140 },
   { name: "LEMON", sub: "レモン炭酸", size: "350ml", bg: "#f2d21c", fg: "#1d5a33", cap: "#c7cbd0", liquid: "#f6ec9a", shape: "can", scale: [1, 1], price: 140 },
-  { name: "PULSE", sub: "スポーツドリンク", size: "500ml", bg: "#9fdcf0", fg: "#0a3f9a", cap: "#1a4fb0", liquid: "#e6f3f7", shape: "pet", scale: [1, 0.95], price: 160 },
-  { name: "紅茶", sub: "夕暮れミルク", size: "430ml", bg: "#f0d2b0", fg: "#8a2a14", cap: "#ffffff", liquid: "#c88a55", shape: "pet", scale: [0.97, 0.88], price: 160, hot: true },
+  { supplier: BRANDS.red, name: "AQUARIUS", sub: "アクエリアス", size: "500ml", bg: "#9fdcf0", fg: "#0a3f9a", cap: "#1a4fb0", liquid: "#e6f3f7", shape: "pet", scale: [1, 0.95], price: 160 },
+  { name: "紅茶", sub: "ミルクティー", size: "430ml", bg: "#f0d2b0", fg: "#8a2a14", cap: "#ffffff", liquid: "#c88a55", shape: "pet", scale: [0.97, 0.88], price: 160, hot: true },
   { name: "ほうじ茶", sub: "香ばし焙煎", size: "500ml", bg: "#6b3a1c", fg: "#f6e7c8", cap: "#6b3a1c", liquid: "#8a4b1e", shape: "pet", scale: [1, 0.95], price: 160, hot: true },
-  { name: "麦茶", sub: "ノンカフェイン", size: "600ml", bg: "#e0b24a", fg: "#5a2a0c", cap: "#d8a23a", liquid: "#b0702a", shape: "pet", scale: [1.06, 1], price: 150 },
-  { name: "VOLT", sub: "ENERGY", size: "500ml", bg: "#101010", fg: "#b6ff2a", cap: "#c7cbd0", liquid: "#e8ff9a", shape: "can", scale: [1, 1.3], price: 210 },
+  { supplier: BRANDS.dark, name: "十六茶", sub: "ノンカフェイン", size: "600ml", bg: "#e0b24a", fg: "#5a2a0c", cap: "#d8a23a", liquid: "#b0702a", shape: "pet", scale: [1.06, 1], price: 150 },
+  { name: "ENERGY", sub: "炭酸飲料", size: "500ml", bg: "#101010", fg: "#b6ff2a", cap: "#c7cbd0", liquid: "#e8ff9a", shape: "can", scale: [1, 1.3], price: 210 },
   { name: "MELON", sub: "メロンソーダ", size: "350ml", bg: "#3fbf5a", fg: "#ffffff", cap: "#c7cbd0", liquid: "#7ee08e", shape: "can", scale: [1, 1], price: 140 },
   { name: "みかん", sub: "果汁30%", size: "350ml", bg: "#f07c1d", fg: "#ffffff", cap: "#c7cbd0", liquid: "#ffb04a", shape: "can", scale: [1, 1], price: 140 },
   { name: "コーン", sub: "ポタージュ", size: "185g", bg: "#f4d24a", fg: "#7a3a10", cap: "#c7cbd0", liquid: "#f4d24a", shape: "can", scale: [0.84, 0.88], price: 140, hot: true, hotOnly: true },
-  { name: "しるこ", sub: "あずき", size: "185g", bg: "#5a1e2a", fg: "#f3e2c8", cap: "#c7cbd0", liquid: "#5a1e2a", shape: "can", scale: [0.84, 0.88], price: 140, hot: true, hotOnly: true },
+  { supplier: BRANDS.white, name: "しるこ", sub: "伊藤園", size: "185g", bg: "#5a1e2a", fg: "#f3e2c8", cap: "#c7cbd0", liquid: "#5a1e2a", shape: "can", scale: [0.84, 0.88], price: 140, hot: true, hotOnly: true },
 ];
 
-/** Invented drinks companies, chosen to suit the body colour. */
-const BRANDS: Record<string, VendingBrand> = {
-  white: { jp: "あおぞら飲料", en: "AOZORA DRINKS", tag: "いつもの一本を、いつもの角で。", bg: "#f6f9fc", ink: "#1f5fd6", accent: "#46b4f0" },
-  blue: { jp: "ナギサ", en: "NAGISA BEVERAGE", tag: "冷たいの、あります。", bg: "#0e3f8a", ink: "#ffffff", accent: "#ffd23a" },
-  red: { jp: "ひだまり", en: "HIDAMARI DRINK", tag: "あったか〜い、はじめました。", bg: "#d11a1f", ink: "#ffffff", accent: "#ffe6a0" },
-  dark: { jp: "かぜまち珈琲", en: "KAZEMACHI COFFEE", tag: "夜の一杯", bg: "#2a1a12", ink: "#f3d9a4", accent: "#d2412c" },
-};
 function brandFor(body: string, i: number): VendingBrand {
   const c = new Color(body);
   if (c.r > 0.6 && c.g > 0.6 && c.b > 0.6) return i % 2 ? BRANDS.dark : BRANDS.white;
@@ -304,9 +306,15 @@ export function vendingBank(o: VendingOptions): VendingBank {
     Array.from({ length: ROWS }, (_r, r) => {
       // Winter: the bottom row of most machines is あったか〜い.
       const isHot = r === 0 && (k + o.seed) % 3 !== 2;
-      const pool = isHot ? hot : cold;
+      const pool = (isHot ? hot : cold).filter(({ p }) => !p.supplier || p.supplier === brands[k]);
       const start = Math.floor(rand() * pool.length);
-      const items = Array.from({ length: COLS }, (_c, c) => pool[(start + c * 3 + Math.floor(rand() * 2)) % pool.length]);
+      const items = Array.from({ length: COLS }, (_c, c) => pool[(start + c + Math.floor(rand() * 2)) % pool.length]);
+      // Reserve a pair of facing slots for the advertised range.
+      const featured = pool.filter(({ p }) => p.supplier === brands[k]);
+      if (featured.length) {
+        const slot = (start + r) % (COLS - 1);
+        items.fill(featured[r % featured.length], slot, slot + 2);
+      }
       const sold = items.map(() => rand() < SOLD_OUT);
       return { hot: isHot, items, sold };
     }),
@@ -319,6 +327,8 @@ export function vendingBank(o: VendingOptions): VendingBank {
   // ---- materials ----
   const paint = new MeshStandardMaterial({ vertexColors: true, roughness: 0.36, metalness: 0.3 });
   const skin = new MeshStandardMaterial({ map: skinArt.texture, roughness: 0.4, metalness: 0.2 });
+  wetFixture(paint, 0.13, 0.92, 0.7);
+  wetFixture(skin, 0.15, 0.94, 0.55);
   const glow = new MeshStandardMaterial({
     color: "#000000",
     emissive: new Color("#ffffff"),
